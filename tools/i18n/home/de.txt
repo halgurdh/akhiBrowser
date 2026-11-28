@@ -311,3 +311,4 @@ kq9	Bitte gib deinen Namen und eine gültige E-Mail-Adresse ein.
 nvvid	Erklärvideos
 vid1	Erklärvideos
 vid2	Kurze Videos, die zeigen, wie du AkhiBrowser einrichtest und nutzt: die Schutzfunktionen, die Eltern-PIN, die Familienlisten und mehr.
+vid3	Die Untertitel sind an, auf Deutsch, wo möglich. Andere Sprache? Tippe im Player auf das Zahnrad, dann Untertitel, Automatisch übersetzen, und wähle deine Sprache. Keine Untertitel? Tippe zuerst auf CC.

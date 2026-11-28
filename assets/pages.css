@@ -203,3 +203,4 @@ nav { position: relative; }
 /* /videos/: the playlist of how-to videos, 16:9 at any width */
 .home .video-list { margin: 28px 0 0; }
 .home .video-list iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; background: #000; }
+.home .video-subs { margin: 16px 0 0; font-size: .95rem; opacity: .85; }

@@ -311,3 +311,4 @@ kq9	Sila isi nama anda dan alamat e-mel yang sah.
 nvvid	Video panduan
 vid1	Video panduan
 vid2	Video pendek yang menunjukkan cara menetapkan dan menggunakan AkhiBrowser: perlindungan, PIN ibu bapa, senarai keluarga dan banyak lagi.
+vid3	Sari kata sudah dihidupkan, dalam bahasa Melayu jika ada. Bahasa lain? Ketik ikon gear dalam pemain, kemudian Sari kata, Terjemah automatik, dan pilih bahasa anda. Tiada sari kata? Ketik CC dahulu.
