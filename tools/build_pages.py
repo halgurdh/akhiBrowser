@@ -287,7 +287,7 @@ def menu_of(lang):
     markup = translated(HOME_MENU, lang)
     # the home page's sections, on the home page in this language
     markup = re.sub(r'href="#', 'href="%s#' % url_of(lang, ""), markup)
-    markup = re.sub(r'href="/((?:blog|compare|affiliate|money|privacy|setup|kit|faq|newsletter|delete-account)/[^"]*)"', lambda m: f'href="{url_of(lang, m.group(1))}"', markup)
+    markup = re.sub(r'href="/((?:blog|compare|affiliate|money|privacy|setup|videos|kit|faq|newsletter|delete-account)/[^"]*)"', lambda m: f'href="{url_of(lang, m.group(1))}"', markup)
     return markup
 
 
@@ -463,6 +463,7 @@ def main():
             home_page(lang, "money", "money/", early_scripts=SPONSORS_SCRIPT),
             home_page(lang, "privacy", "privacy/", scripts=TURNSTILE),
             home_page(lang, "setup", "setup/", scripts=TURNSTILE),
+            home_page(lang, "videos", "videos/", scripts=""),
             home_page(lang, "kit", "kit/", scripts=KIT_SCRIPT),
             compare_page(lang, COMPARE_BROWSERS, "compare/browsers/"),
             compare_page(lang, COMPARE, "compare/kahf-browser/"),

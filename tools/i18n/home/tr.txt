@@ -308,3 +308,6 @@ kq6	Sorunuz
 kq7	Sorumu gönder
 kq8	Teşekkürler! Bir iş günü içinde e-postayla yanıt veriyoruz.
 kq9	Lütfen adınızı ve geçerli bir e-posta adresi yazın.
+nvvid	Nasıl yapılır videoları
+vid1	Nasıl yapılır videoları
+vid2	AkhiBrowser'ı nasıl kuracağınızı ve kullanacağınızı gösteren kısa videolar: korumalar, ebeveyn PIN'i, aile listeleri ve daha fazlası.
