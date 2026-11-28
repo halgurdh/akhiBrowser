@@ -311,3 +311,4 @@ kq9	Mohon isi nama Anda dan alamat email yang valid.
 nvvid	Video panduan
 vid1	Video panduan
 vid2	Video singkat yang menunjukkan cara mengatur dan memakai AkhiBrowser: perlindungan, PIN orang tua, daftar keluarga, dan lainnya.
+vid3	Subtitel sudah aktif, dalam bahasa Indonesia jika tersedia. Bahasa lain? Ketuk ikon roda gigi di pemutar, lalu Subtitel, Terjemahkan otomatis, dan pilih bahasa Anda. Tidak ada subtitel? Ketuk CC dulu.

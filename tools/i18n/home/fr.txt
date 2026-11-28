@@ -311,3 +311,4 @@ kq9	Indiquez votre nom et une adresse e-mail valide, s’il vous plaît.
 nvvid	Vidéos explicatives
 vid1	Vidéos explicatives
 vid2	De courtes vidéos qui montrent comment configurer et utiliser AkhiBrowser : les protections, le code PIN parental, les listes de la famille et plus encore.
+vid3	Les sous-titres sont activés, en français quand c'est possible. Une autre langue ? Touchez la roue dentée dans le lecteur, puis Sous-titres, Traduire automatiquement, et choisissez votre langue. Pas de sous-titres ? Touchez d'abord CC.

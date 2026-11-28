@@ -311,3 +311,4 @@ kq9	Lütfen adınızı ve geçerli bir e-posta adresi yazın.
 nvvid	Nasıl yapılır videoları
 vid1	Nasıl yapılır videoları
 vid2	AkhiBrowser'ı nasıl kuracağınızı ve kullanacağınızı gösteren kısa videolar: korumalar, ebeveyn PIN'i, aile listeleri ve daha fazlası.
+vid3	Altyazılar açık, mümkünse Türkçe. Başka bir dil mi? Oynatıcıdaki dişli simgesine, sonra Altyazılar'a, Otomatik çevir'e dokunun ve dilinizi seçin. Altyazı yok mu? Önce CC'ye dokunun.

@@ -442,6 +442,9 @@ def home_page(lang, section, path, extra="", scripts=TURNSTILE + "\n" + FORM_CHE
     if lang != "en":
         # the license server answers in the page's language, also without the forms' script
         markup = re.sub(r'(<form class="affiliate"[^>]*>)', r'\1\n        <input type="hidden" name="lang" value="%s">' % lang, markup)
+    if section == "videos":
+        # the player and its subtitles in the page's language: YouTube's own, or translated automatically where it can
+        markup = re.sub(r'(youtube-nocookie\.com/embed/videoseries\?list=[\w-]+)', r'\1&amp;hl=%s&amp;cc_lang_pref=%s&amp;cc_load_policy=1' % (lang, lang), markup)
     body = f'<div class="home">\n{markup}\n{extra}</div>\n{cta(lang)}'
     return path, page(lang, path, f"{title} | AkhiBrowser", intro, body, scripts=scripts, early_scripts=early_scripts)
 
