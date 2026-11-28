@@ -156,6 +156,16 @@ addEventListener("pageshow", () => { menu.value = menu.querySelector("[selected]
   });
 })();
 </script>
-
+<script>
+(() => {
+  const lang = (navigator.language || "en").toLowerCase().split("-")[0];
+  const player = document.querySelector(".video-list iframe");
+  if (!player || lang === "en" || !/^[a-z]{2,3}$/.test(lang)) return;
+  const src = new URL(player.src);
+  src.searchParams.set("hl", lang);
+  src.searchParams.set("cc_lang_pref", lang);
+  player.src = src.toString();
+})();
+</script>
 </body>
 </html>

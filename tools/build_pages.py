@@ -433,6 +433,20 @@ def compare_page(lang, data, path):
     return path, page(lang, path, text["seo_title"], text["description"], body)
 
 
+# the English videos page is for everyone: the player and its subtitles in the visitor's own language
+VIDEO_LANG_SCRIPT = """<script>
+(() => {
+  const lang = (navigator.language || "en").toLowerCase().split("-")[0];
+  const player = document.querySelector(".video-list iframe");
+  if (!player || lang === "en" || !/^[a-z]{2,3}$/.test(lang)) return;
+  const src = new URL(player.src);
+  src.searchParams.set("hl", lang);
+  src.searchParams.set("cc_lang_pref", lang);
+  player.src = src.toString();
+})();
+</script>"""
+
+
 def home_page(lang, section, path, extra="", scripts=TURNSTILE + "\n" + FORM_CHECKS, early_scripts=""):
     """A section of index.html as its own page: its h2 is the page's title."""
     words = HOME_TEXTS[lang]
@@ -466,7 +480,7 @@ def main():
             home_page(lang, "money", "money/", early_scripts=SPONSORS_SCRIPT),
             home_page(lang, "privacy", "privacy/", scripts=TURNSTILE),
             home_page(lang, "setup", "setup/", scripts=TURNSTILE),
-            home_page(lang, "videos", "videos/", scripts=""),
+            home_page(lang, "videos", "videos/", scripts=VIDEO_LANG_SCRIPT if lang == "en" else ""),
             home_page(lang, "kit", "kit/", scripts=KIT_SCRIPT),
             compare_page(lang, COMPARE_BROWSERS, "compare/browsers/"),
             compare_page(lang, COMPARE, "compare/kahf-browser/"),
