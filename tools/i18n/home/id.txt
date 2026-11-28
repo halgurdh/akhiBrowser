@@ -308,3 +308,6 @@ kq6	Pertanyaan Anda
 kq7	Kirim pertanyaan saya
 kq8	Terima kasih! Kami membalas lewat email dalam satu hari kerja.
 kq9	Mohon isi nama Anda dan alamat email yang valid.
+nvvid	Video panduan
+vid1	Video panduan
+vid2	Video singkat yang menunjukkan cara mengatur dan memakai AkhiBrowser: perlindungan, PIN orang tua, daftar keluarga, dan lainnya.

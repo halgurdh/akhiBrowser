@@ -18,7 +18,7 @@ from langs import EXTRA, META, direction, home_texts, release_line
 ROOT = Path(__file__).resolve().parent.parent
 SITE = "https://akhibrowser.com"
 # pages that have a Dutch and an Arabic version at /nl/... and /ar/...
-PAGES = r"(?:blog|compare|affiliate|money|privacy|setup|kit|faq|newsletter|delete-account)/"
+PAGES = r"(?:blog|compare|affiliate|money|privacy|setup|videos|kit|faq|newsletter|delete-account)/"
 
 
 def texts(source, name):

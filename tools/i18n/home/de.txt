@@ -308,3 +308,6 @@ kq6	Deine Frage
 kq7	Frage senden
 kq8	Danke! Wir antworten innerhalb eines Werktags per E-Mail.
 kq9	Bitte gib deinen Namen und eine gültige E-Mail-Adresse ein.
+nvvid	Erklärvideos
+vid1	Erklärvideos
+vid2	Kurze Videos, die zeigen, wie du AkhiBrowser einrichtest und nutzt: die Schutzfunktionen, die Eltern-PIN, die Familienlisten und mehr.

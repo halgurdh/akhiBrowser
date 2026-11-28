@@ -308,3 +308,6 @@ kq6	Soalan anda
 kq7	Hantar soalan saya
 kq8	Terima kasih! Kami membalas melalui e-mel dalam satu hari bekerja.
 kq9	Sila isi nama anda dan alamat e-mel yang sah.
+nvvid	Video panduan
+vid1	Video panduan
+vid2	Video pendek yang menunjukkan cara menetapkan dan menggunakan AkhiBrowser: perlindungan, PIN ibu bapa, senarai keluarga dan banyak lagi.
