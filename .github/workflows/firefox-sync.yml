@@ -133,8 +133,7 @@ jobs:
           url=$(gh pr list --base firefox-daily --state open --json headRefName,url             --jq '[.[] | select(.headRefName | startswith("firefox-sync-fix-"))][0].url // empty')
           if [ -n "$url" ]; then
             echo "url=$url" >> "$GITHUB_OUTPUT"
-            echo "The Firefox sync waits for Claude's fix of the conflicts to be merged into firefox-daily: $url" > "$RUNNER_TEMP/wait.md"
-            bash .github/scripts/notify.sh "AkhiBrowser: Firefox sync waits for your approval" "$RUNNER_TEMP/wait.md"
+            echo "The Firefox sync waits for Claude's fix of the conflicts to be merged into firefox-daily: $url" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Conflicts without Claude
