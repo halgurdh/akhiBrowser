@@ -221,7 +221,7 @@ jobs:
                 echo "Microsoft Store: Microsoft Store when free couldn't be turned on; start it in akhi-branding" >> "$report"
               fi
             fi
-            bash .github/scripts/notify.sh "AkhiBrowser $VERSION: built, now signing" "$report"
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
           else
             {
               echo "The signing job of akhi-branding couldn't be started: add the secret AKHI_RELEASE_TOKEN to this repository,"

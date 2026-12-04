@@ -1,6 +1,6 @@
 # Every 30 minutes: the license server answers, the browser's update check (browser/extensions/akhi/lib/updates.js,
 # LATEST_RELEASE) answers, and akhibrowser.com is up. A failure opens an issue labelled uptime and mails the user
-# (notify.sh); while it stays down, a reminder at most every 12 hours; when all is back the issue closes with a mail.
+# (notify.sh); while it stays down, a reminder at most every 12 hours; when all is back the issue closes, without a mail.
 name: Uptime
 
 on:
@@ -82,5 +82,4 @@ jobs:
           elif [ -n "$number" ]; then
             echo "Everything answers again at $(date -u '+%F %H:%M') UTC." > "$RUNNER_TEMP/body.md"
             gh issue close "$number" --comment "$(cat "$RUNNER_TEMP/body.md")"
-            bash .github/scripts/notify.sh "AkhiBrowser: everything is back up" "$RUNNER_TEMP/body.md"
           fi

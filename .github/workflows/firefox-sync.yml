@@ -3,7 +3,7 @@
 # once stays solved; AkhiBrowser's main is merged into it first.
 # When firefox-daily has something main lacks, it's built for Linux, Android and Windows (akhi-linux.yml,
 # akhi-android.yml, akhi-windows.yml) and smoke tested on Linux and Windows, and main fast-forwards to it when all pass. A conflict is handed to Claude, whose fix comes as a pull request into firefox-daily to approve;
-# something AkhiBrowser removed coming back stops it. Each stop opens an issue and mails the user (notify.sh).
+# something AkhiBrowser removed coming back stops it. Each stop opens an issue and mails the user (notify.sh); progress and success only go in the run summary.
 # Secrets: AKHI_SUBMODULES_TOKEN (the build), AKHI_OPS_TOKEN (the mails), CLAUDE_CODE_OAUTH_TOKEN (conflicts, on the
 # Claude subscription: made with `claude setup-token`) or ANTHROPIC_API_KEY (conflicts, billed per use; without either
 # only the issue and the mail), AKHI_SUBMODULES_TOKEN also retries a refused push (with contents and workflows write, merges that change
@@ -287,7 +287,7 @@ jobs:
           git fetch -q origin main "$SHA"
           if ! git merge-base --is-ancestor origin/main "$SHA"; then
             echo "main moved while firefox-daily $short was built, so it can't fast-forward. The next daily sync merges main in and tries again." > "$RUNNER_TEMP/r.md"
-            bash .github/scripts/notify.sh "AkhiBrowser: Firefox update waits for the next sync" "$RUNNER_TEMP/r.md"
+            cat "$RUNNER_TEMP/r.md" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if ! { git push origin "$SHA:refs/heads/main" 2> "$RUNNER_TEMP/push.log" || { [ -n "${{ secrets.AKHI_SUBMODULES_TOKEN }}" ] && git -c http.https://github.com/.extraheader= push "https://x-access-token:${{ secrets.AKHI_SUBMODULES_TOKEN }}@github.com/$GITHUB_REPOSITORY.git" "$SHA:refs/heads/main" 2>> "$RUNNER_TEMP/push.log"; }; }; then
@@ -298,4 +298,4 @@ jobs:
             exit 1
           fi
           echo "main is now at $short: the latest Firefox merged, built for Linux, Android and Windows, and smoke tested on Linux and Windows. The next release takes it." > "$RUNNER_TEMP/r.md"
-          bash .github/scripts/notify.sh "AkhiBrowser: Firefox update is in main" "$RUNNER_TEMP/r.md"
+          cat "$RUNNER_TEMP/r.md" >> "$GITHUB_STEP_SUMMARY"
