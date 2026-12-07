@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What leaves your device | AkhiBrowser</title>
-<meta name="description" content="Your history, pages and images stay on your device. Nothing of what you do goes to us, and no telemetry, studies or crash reports go to Mozilla. A browser still has to talk to a few services, so here they all are.">
+<meta name="description" content="Your browsing history, pages and images stay on your device unless you choose to sync data. Websites and some services still receive information when the browser connects to them. Mozilla telemetry, studies and crash reports are off by default. Here&#x27;s what else may leave your device.">
 <link rel="canonical" href="https://akhibrowser.com/privacy/">
 <link rel="alternate" hreflang="en" href="https://akhibrowser.com/privacy/">
 <link rel="alternate" hreflang="nl" href="https://akhibrowser.com/nl/privacy/">
@@ -21,7 +21,7 @@
 <link rel="alternate" hreflang="x-default" href="https://akhibrowser.com/privacy/">
 <meta name="theme-color" content="#03282e">
 <meta property="og:title" content="What leaves your device | AkhiBrowser">
-<meta property="og:description" content="Your history, pages and images stay on your device. Nothing of what you do goes to us, and no telemetry, studies or crash reports go to Mozilla. A browser still has to talk to a few services, so here they all are.">
+<meta property="og:description" content="Your browsing history, pages and images stay on your device unless you choose to sync data. Websites and some services still receive information when the browser connects to them. Mozilla telemetry, studies and crash reports are off by default. Here&#x27;s what else may leave your device.">
 <meta property="og:image" content="https://akhibrowser.com/assets/og.png">
 <meta property="og:url" content="https://akhibrowser.com/privacy/">
 <meta property="og:type" content="article">
@@ -86,18 +86,23 @@
 <div class="home">
 
       <h1 data-t="t40">What leaves your device</h1>
-      <p class="intro" data-t="t41">Your history, pages and images stay on your device. Nothing of what you do goes to us, and no telemetry, studies or crash reports go to Mozilla. A browser still has to talk to a few services, so here they all are.</p>
+      <p class="intro" data-t="t41">Your browsing history, pages and images stay on your device unless you choose to sync data. Websites and some services still receive information when the browser connects to them. Mozilla telemetry, studies and crash reports are off by default. Here's what else may leave your device.</p>
       <ul class="flows">
         <li data-t="t42"><strong>Site names, to Cloudflare.</strong> To block adult sites at the network level, the browser looks up names through Cloudflare's family DNS, so Cloudflare sees the names of the sites you visit.</li>
         <li data-t="t43"><strong>Downloads.</strong> uBlock Origin from addons.mozilla.org, ad block lists, and video codecs from Mozilla, Cisco and Google.</li>
         <li data-t="t44"><strong>What's new.</strong> After an update, the start page asks GitHub once for that version's release notes. Nothing about you is sent.</li>
         <li data-t="t90"><strong>An anonymous count, to us.</strong> Once a day the browser counts itself: its version, its system, whether Premium is on and the country the request comes from (not your address), with no id and nothing of what you visit. Turn it off in the settings, under Count me anonymously.</li>
-        <li data-t="t45"><strong>A Premium key, if you enter one.</strong> It's checked with our license server, with a random install id, so a key works on 3 devices at a time. The server keeps only hashes of the key and the install id, never your browsing data. If you give an email address (to receive your key, for a gift or for the Family parent report), it's used for that; the <a href="https://github.com/halgurdh/akhiBrowser/blob/main/PRIVACY.md">privacy policy</a> says what is kept.</li>
+        <li data-t="t45"><strong>A Premium key, if you enter one.</strong> It's checked with our license server and a random install id to enforce your plan's device limit. The server keeps hashes of the key and install id, not your browsing data. If you give an email address (to receive your key, for a gift or for the Family parent report), it's used for that; the <a href="https://github.com/halgurdh/akhiBrowser/blob/main/PRIVACY.md">privacy policy</a> says what is kept.</li>
         <li data-t="nws1"><strong>Newsletter.</strong> Only if you sign up on <a href="/newsletter/">akhibrowser.com/newsletter</a> (or tick the box in a checkout) and confirm by mail: the license server keeps your address, its language and the dates, to send a verse of the Quran and what's new once a week, and once 10% off Family Premium. Each mail has a link to stop; the address is never shared.</li>
 <li data-t="t55"><strong>Website analytics.</strong> Nothing of Google loads until you press Allow in the banner; after that the site loads Google Tag Manager, so Google receives the connection's IP address and technical request information. Google Analytics only counts visits and clicks (on a download button or a plan) after you press Allow in the banner; until then no analytics cookie is set. When you buy a plan after allowing it, your anonymous Google Analytics id goes with the checkout, so the purchase (plan and amount, never your email or key) is counted for the visit. After you allow it, the Reddit pixel also loads, so Reddit can see that a visit, a click on a download button, a confirmed newsletter sign-up or an application to become an affiliate or partner came from one of its ads (Reddit sets its own cookie for this). If you came from an ad on Reddit and, after allowing it, click a download button or buy a plan, the license server tells Reddit that the ad led to a download (Reddit's click id and the store, plus your IP address and browser's user agent) or a purchase (Reddit's click id, the plan's amount and currency). The same goes for signing up for the newsletter (once you confirm it) or applying to become an affiliate or partner: Reddit's click id, an event id, your IP address and user agent, never your name or email. If you install the Android app from Google Play after such a click, the Play link carries Reddit's click id, and the app sends it once to the license server with a random id for that install, so Reddit can count installs from its ads (Reddit's click id, that id, your IP address and user agent). Turning off "Count me anonymously" in the app stops this too. <a href="#cookies">Change your choice</a>. See <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</li>
       </ul>
       <p class="note" data-t="t46"><a href="https://github.com/halgurdh/akhiBrowser/blob/main/PRIVACY.md">Privacy policy</a></p>
     
+
+<h2>How this relates to Google Play Data safety</h2>
+<p>Keeping browsing data on your device does not mean that no information is ever sent. For example, websites and Cloudflare's DNS service receive connection information, and search engines receive your searches. If you choose to sync, your selected data goes to Mozilla. The browser also sends an optional anonymous count, as described above.</p>
+<p>Purchases through Google Play are handled by Google Play. If you request a key for another device, the purchase token and product are sent to our license server for verification. A parent can also choose to provide an email address for Family reports. Website purchases are handled by Stripe; we do not receive your payment details.</p>
+<p>Google Play's Data safety section describes categories of data that may be collected or shared in different circumstances. See the <a href="https://play.google.com/store/apps/details?id=org.akhibrowser">Google Play listing</a> for its disclosures and the <a href="https://github.com/halgurdh/akhiBrowser/blob/main/PRIVACY.md">full privacy policy</a> for details about the services and choices involved.</p>
 </div>
 <aside class="cta"><h2>Get AkhiBrowser</h2><p>A private browser for Muslims, built on Firefox. On the Microsoft Store for Windows and on Google Play for Android. The protections are free.</p><a class="btn" href="/#download">Get AkhiBrowser</a></aside>
 </main>

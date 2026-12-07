@@ -459,6 +459,13 @@ def home_page(lang, section, path, extra="", scripts=TURNSTILE + "\n" + FORM_CHE
     if section == "videos":
         # the player and its subtitles in the page's language: YouTube's own, or translated automatically where it can
         markup = re.sub(r'(youtube-nocookie\.com/embed/videoseries\?list=[\w-]+)', r'\1&amp;hl=%s&amp;cc_lang_pref=%s&amp;cc_load_policy=1' % (lang, lang), markup)
+    if section == "privacy" and lang == "en":
+        extra += """
+<h2>How this relates to Google Play Data safety</h2>
+<p>Keeping browsing data on your device does not mean that no information is ever sent. For example, websites and Cloudflare's DNS service receive connection information, and search engines receive your searches. If you choose to sync, your selected data goes to Mozilla. The browser also sends an optional anonymous count, as described above.</p>
+<p>Purchases through Google Play are handled by Google Play. If you request a key for another device, the purchase token and product are sent to our license server for verification. A parent can also choose to provide an email address for Family reports. Website purchases are handled by Stripe; we do not receive your payment details.</p>
+<p>Google Play's Data safety section describes categories of data that may be collected or shared in different circumstances. See the <a href="https://play.google.com/store/apps/details?id=org.akhibrowser">Google Play listing</a> for its disclosures and the <a href="https://github.com/halgurdh/akhiBrowser/blob/main/PRIVACY.md">full privacy policy</a> for details about the services and choices involved.</p>
+"""
     body = f'<div class="home">\n{markup}\n{extra}</div>\n{cta(lang)}'
     return path, page(lang, path, f"{title} | AkhiBrowser", intro, body, scripts=scripts, early_scripts=early_scripts)
 

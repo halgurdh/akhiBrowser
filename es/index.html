@@ -186,6 +186,11 @@ h2 { font-size: clamp(28px, 3.6vw, 38px); color: var(--gold); }
 .intro { margin-top: 12px; color: var(--soft); max-width: 42em; }
 .plans-compare { margin: 32px 0 8px; }
 .plans-compare .shot { display: block; width: 100%; max-width: 1100px; height: auto; border-radius: 20px; }
+.english-only { display: none; }
+html:lang(en) .english-only { display: block; }
+.plan-summary { margin: 24px 0; padding: 18px 22px; border: 1px solid rgba(244, 190, 52, .45); border-radius: 12px; max-width: 46em; }
+.plan-summary h3 { margin-top: 0; }
+.plan-summary li + li { margin-top: 10px; }
 
 .list { margin: 36px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 32px 48px; }
 .list h3 { font-size: 19px; margin-bottom: 6px; }
@@ -812,6 +817,16 @@ footer .powered a:hover { text-decoration: underline; }
       <h2 data-t="t47">Premium, si lo quieres</h2>
       <p class="intro" data-t="t48">Todas las protecciones de arriba siguen siendo gratuitas. Premium es para ti: más control sobre las imágenes y una web más tranquila. Family Premium es para padres: todo lo de Premium, más el control parental, en hasta diez dispositivos. Cada función está desactivada hasta que la activas, y sus datos se quedan en el dispositivo.</p>
       <p class="intro" data-t="t48b">Premium solo está en el navegador AkhiBrowser, con una clave de licencia. La extensión gratuita de AkhiBrowser para Chrome y Firefox tiene las protecciones gratuitas de arriba, sin Premium. El navegador también aporta lo que una extensión no puede: sin telemetría, estudios ni informes de fallos para Mozilla, uBlock Origin integrado y protección estricta contra el rastreo.</p>
+      <div class="plan-summary english-only">
+        <h3>Choose the plan for you</h3>
+        <ul>
+          <li><strong>Free:</strong> Block ads, trackers and adult sites, blur images, remove music from videos and see prayer times.</li>
+          <li><strong>Premium:</strong> Everything in Free, plus more control over image blurring and a calmer YouTube experience. Website prices: €3.99 monthly, €39 yearly or €119 once for lifetime.</li>
+          <li><strong>Family Premium:</strong> Everything in Premium, plus parental controls, a PIN, time limits and an on-device activity summary. Website price: €59.99 yearly; a card subscription starts with 3 days free. A Family key works on up to 10 devices.</li>
+        </ul>
+        <p>On Android, open AkhiBrowser's Premium settings to see Google Play's price in your currency before buying. Website checkout shows the price before payment; monthly, yearly and Family plans can be paid by card as subscriptions, or once by iDEAL or PayPal without renewal. <a href="#cancel">See how to manage or cancel.</a></p>
+        <p><a href="#watch">See the family controls in the screenshots</a> and <a href="/es/setup/">read the guide for parents</a>. Filters can miss things and do not replace parental supervision.</p>
+      </div>
       <figure class="plans-compare">
         <img class="shot" src="/assets/plans.webp" srcset="/assets/plans.webp 1x, /assets/plans@2x.webp 2x" width="1600" height="900" loading="lazy" decoding="async" alt="Los planes de AkhiBrowser comparados. Gratis: anuncios y rastreadores bloqueados, sitios haram bloqueados, sin música en los vídeos, horarios de oración y versículo, 0 €. Premium: todo lo de Gratis, elegir a quién difuminar, modo estricto, una web más tranquila; 3,99 € al mes, 39 € al año o 119 € de por vida. Family Premium: todo lo de Premium, control parental y PIN, resumen de actividad, pausa de oración, comprobación halal y de riba; 59,99 € al año, 3 días gratis, 10 dispositivos. Escuela / Mezquita: todo lo de Family, una clave de licencia, hasta 500 dispositivos, 30 € al mes." data-a="alt:aPlans">
       </figure>

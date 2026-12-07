@@ -186,6 +186,11 @@ h2 { font-size: clamp(28px, 3.6vw, 38px); color: var(--gold); }
 .intro { margin-top: 12px; color: var(--soft); max-width: 42em; }
 .plans-compare { margin: 32px 0 8px; }
 .plans-compare .shot { display: block; width: 100%; max-width: 1100px; height: auto; border-radius: 20px; }
+.english-only { display: none; }
+html:lang(en) .english-only { display: block; }
+.plan-summary { margin: 24px 0; padding: 18px 22px; border: 1px solid rgba(244, 190, 52, .45); border-radius: 12px; max-width: 46em; }
+.plan-summary h3 { margin-top: 0; }
+.plan-summary li + li { margin-top: 10px; }
 
 .list { margin: 36px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 32px 48px; }
 .list h3 { font-size: 19px; margin-bottom: 6px; }
@@ -810,8 +815,18 @@ footer .powered a:hover { text-decoration: underline; }
   <section id="premium">
     <div class="wrap">
       <h2 data-t="t47">Premium, if you want it</h2>
-      <p class="intro" data-t="t48">Every protection above stays free. Premium is for you: more control over images and a calmer web. Family Premium is for parents: everything in Premium, plus the parent controls, on up to ten devices. Each feature is off until you turn it on, and its data stays on the device.</p>
-      <p class="intro" data-t="t48b">Premium is only in the AkhiBrowser browser, with a license key. The free AkhiBrowser extension for Chrome and Firefox has the free protections above, without Premium. The browser also brings what an extension can't: no telemetry, studies or crash reports to Mozilla, uBlock Origin built in, and strict tracking protection.</p>
+      <p class="intro" data-t="t48">Every protection above stays free. Premium is for you: more control over images and a calmer web. Family Premium is for parents: everything in Premium, plus parent controls, on up to ten devices.</p>
+      <p class="intro" data-t="t48b">Premium is available in the AkhiBrowser browser through Google Play or with a license key. The free AkhiBrowser extension for Chrome and Firefox has the free protections above, without Premium. The browser also brings uBlock Origin built in and strict tracking protection; Mozilla telemetry, studies and crash reports are off by default.</p>
+      <div class="plan-summary english-only">
+        <h3>Choose the plan for you</h3>
+        <ul>
+          <li><strong>Free:</strong> Block ads, trackers and adult sites, blur images, remove music from videos and see prayer times.</li>
+          <li><strong>Premium:</strong> Everything in Free, plus more control over image blurring and a calmer YouTube experience. Website prices: €3.99 monthly, €39 yearly or €119 once for lifetime.</li>
+          <li><strong>Family Premium:</strong> Everything in Premium, plus parental controls, a PIN, time limits and an on-device activity summary. Website price: €59.99 yearly; a card subscription starts with 3 days free. A Family key works on up to 10 devices.</li>
+        </ul>
+        <p>On Android, open AkhiBrowser's Premium settings to see Google Play's price in your currency before buying. Website checkout shows the price before payment; monthly, yearly and Family plans can be paid by card as subscriptions, or once by iDEAL or PayPal without renewal. <a href="#cancel">See how to manage or cancel.</a></p>
+        <p><a href="#watch">See the family controls in the screenshots</a> and <a href="/setup/">read the guide for parents</a>. Filters can miss things and do not replace parental supervision.</p>
+      </div>
       <figure class="plans-compare">
         <img class="shot" src="assets/plans.webp" srcset="assets/plans.webp 1x, assets/plans@2x.webp 2x" width="1600" height="900" loading="lazy" decoding="async" alt="The AkhiBrowser plans compared. Free: ads and trackers blocked, haram sites blocked, no music in videos, prayer times and verse, €0. Premium: everything in Free, choose who to blur, strict mode, a calmer web; €3.99 a month, €39 a year or €119 lifetime. Family Premium: everything in Premium, parent controls and PIN, activity summary, prayer pause, halal and riba check; €59.99 a year, 3 days free, 10 devices. School / Mosque: everything in Family, one licence key, up to 500 devices, €30 a month." data-a="alt:aPlans">
       </figure>
@@ -2175,13 +2190,13 @@ Please keep the key within our community.</span>
   <section id="privacy">
     <div class="wrap">
       <h2 data-t="t40">What leaves your device</h2>
-      <p class="intro" data-t="t41">Your history, pages and images stay on your device. Nothing of what you do goes to us, and no telemetry, studies or crash reports go to Mozilla. A browser still has to talk to a few services, so here they all are.</p>
+      <p class="intro" data-t="t41">Your browsing history, pages and images stay on your device unless you choose to sync data. Websites and some services still receive information when the browser connects to them. Mozilla telemetry, studies and crash reports are off by default. Here's what else may leave your device.</p>
       <ul class="flows">
         <li data-t="t42"><strong>Site names, to Cloudflare.</strong> To block adult sites at the network level, the browser looks up names through Cloudflare's family DNS, so Cloudflare sees the names of the sites you visit.</li>
         <li data-t="t43"><strong>Downloads.</strong> uBlock Origin from addons.mozilla.org, ad block lists, and video codecs from Mozilla, Cisco and Google.</li>
         <li data-t="t44"><strong>What's new.</strong> After an update, the start page asks GitHub once for that version's release notes. Nothing about you is sent.</li>
         <li data-t="t90"><strong>An anonymous count, to us.</strong> Once a day the browser counts itself: its version, its system, whether Premium is on and the country the request comes from (not your address), with no id and nothing of what you visit. Turn it off in the settings, under Count me anonymously.</li>
-        <li data-t="t45"><strong>A Premium key, if you enter one.</strong> It's checked with our license server, with a random install id, so a key works on 3 devices at a time. The server keeps only hashes of the key and the install id, never your browsing data. If you give an email address (to receive your key, for a gift or for the Family parent report), it's used for that; the <a href="https://github.com/halgurdh/akhiBrowser/blob/main/PRIVACY.md">privacy policy</a> says what is kept.</li>
+        <li data-t="t45"><strong>A Premium key, if you enter one.</strong> It's checked with our license server and a random install id to enforce your plan's device limit. The server keeps hashes of the key and install id, not your browsing data. If you give an email address (to receive your key, for a gift or for the Family parent report), it's used for that; the <a href="https://github.com/halgurdh/akhiBrowser/blob/main/PRIVACY.md">privacy policy</a> says what is kept.</li>
         <li data-t="nws1"><strong>Newsletter.</strong> Only if you sign up on <a href="/newsletter/">akhibrowser.com/newsletter</a> (or tick the box in a checkout) and confirm by mail: the license server keeps your address, its language and the dates, to send a verse of the Quran and what's new once a week, and once 10% off Family Premium. Each mail has a link to stop; the address is never shared.</li>
 <li data-t="t55"><strong>Website analytics.</strong> Nothing of Google loads until you press Allow in the banner; after that the site loads Google Tag Manager, so Google receives the connection's IP address and technical request information. Google Analytics only counts visits and clicks (on a download button or a plan) after you press Allow in the banner; until then no analytics cookie is set. When you buy a plan after allowing it, your anonymous Google Analytics id goes with the checkout, so the purchase (plan and amount, never your email or key) is counted for the visit. After you allow it, the Reddit pixel also loads, so Reddit can see that a visit, a click on a download button, a confirmed newsletter sign-up or an application to become an affiliate or partner came from one of its ads (Reddit sets its own cookie for this). If you came from an ad on Reddit and, after allowing it, click a download button or buy a plan, the license server tells Reddit that the ad led to a download (Reddit's click id and the store, plus your IP address and browser's user agent) or a purchase (Reddit's click id, the plan's amount and currency). The same goes for signing up for the newsletter (once you confirm it) or applying to become an affiliate or partner: Reddit's click id, an event id, your IP address and user agent, never your name or email. If you install the Android app from Google Play after such a click, the Play link carries Reddit's click id, and the app sends it once to the license server with a random id for that install, so Reddit can count installs from its ads (Reddit's click id, that id, your IP address and user agent). Turning off "Count me anonymously" in the app stops this too. <a href="#cookies">Change your choice</a>. See <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</li>
       </ul>
