@@ -186,6 +186,11 @@ h2 { font-size: clamp(28px, 3.6vw, 38px); color: var(--gold); }
 .intro { margin-top: 12px; color: var(--soft); max-width: 42em; }
 .plans-compare { margin: 32px 0 8px; }
 .plans-compare .shot { display: block; width: 100%; max-width: 1100px; height: auto; border-radius: 20px; }
+.english-only { display: none; }
+html:lang(en) .english-only { display: block; }
+.plan-summary { margin: 24px 0; padding: 18px 22px; border: 1px solid rgba(244, 190, 52, .45); border-radius: 12px; max-width: 46em; }
+.plan-summary h3 { margin-top: 0; }
+.plan-summary li + li { margin-top: 10px; }
 
 .list { margin: 36px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 32px 48px; }
 .list h3 { font-size: 19px; margin-bottom: 6px; }
@@ -812,6 +817,16 @@ footer .powered a:hover { text-decoration: underline; }
       <h2 data-t="t47">İstersen Premium</h2>
       <p class="intro" data-t="t48">Yukarıdaki her koruma ücretsiz kalır. Premium senin için: görseller üzerinde daha fazla kontrol ve daha sakin bir web. Family Premium ebeveynler için: Premium'daki her şey, artı ebeveyn denetimleri, en fazla on cihazda. Her özellik sen açana kadar kapalıdır ve verileri cihazda kalır.</p>
       <p class="intro" data-t="t48b">Premium yalnızca AkhiBrowser tarayıcısında, bir lisans anahtarıyla vardır. Chrome ve Firefox için ücretsiz AkhiBrowser uzantısı, Premium olmadan yukarıdaki ücretsiz korumalara sahiptir. Tarayıcı ayrıca bir uzantının yapamadıklarını getirir: Mozilla'ya telemetri, çalışma veya çökme raporu yok, yerleşik uBlock Origin ve sıkı izleme koruması.</p>
+      <div class="plan-summary english-only">
+        <h3>Choose the plan for you</h3>
+        <ul>
+          <li><strong>Free:</strong> Block ads, trackers and adult sites, blur images, remove music from videos and see prayer times.</li>
+          <li><strong>Premium:</strong> Everything in Free, plus more control over image blurring and a calmer YouTube experience. Website prices: €3.99 monthly, €39 yearly or €119 once for lifetime.</li>
+          <li><strong>Family Premium:</strong> Everything in Premium, plus parental controls, a PIN, time limits and an on-device activity summary. Website price: €59.99 yearly; a card subscription starts with 3 days free. A Family key works on up to 10 devices.</li>
+        </ul>
+        <p>On Android, open AkhiBrowser's Premium settings to see Google Play's price in your currency before buying. Website checkout shows the price before payment; monthly, yearly and Family plans can be paid by card as subscriptions, or once by iDEAL or PayPal without renewal. <a href="#cancel">See how to manage or cancel.</a></p>
+        <p><a href="#watch">See the family controls in the screenshots</a> and <a href="/tr/setup/">read the guide for parents</a>. Filters can miss things and do not replace parental supervision.</p>
+      </div>
       <figure class="plans-compare">
         <img class="shot" src="/assets/plans.webp" srcset="/assets/plans.webp 1x, /assets/plans@2x.webp 2x" width="1600" height="900" loading="lazy" decoding="async" alt="AkhiBrowser planlarının karşılaştırması. Ücretsiz: reklamlar ve izleyiciler engellendi, haram siteler engellendi, videolarda müzik yok, namaz vakitleri ve ayet, 0 €. Premium: Ücretsiz&#x27;deki her şey, kimin bulanık olacağını seç, sıkı mod, daha sakin bir web; ayda 3,99 €, yılda 39 € veya ömür boyu 119 €. Family Premium: Premium&#x27;daki her şey, ebeveyn denetimleri ve PIN, etkinlik özeti, namaz molası, helal ve faiz kontrolü; yılda 59,99 €, 3 gün ücretsiz, 10 cihaz. Okul / Cami: Family&#x27;deki her şey, tek lisans anahtarı, en fazla 500 cihaz, ayda 30 €." data-a="alt:aPlans">
       </figure>
