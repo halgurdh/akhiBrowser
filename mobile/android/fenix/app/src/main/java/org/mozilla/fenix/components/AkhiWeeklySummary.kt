@@ -23,8 +23,9 @@ import java.time.temporal.TemporalAdjusters
 
 /**
  * The weekly summary of the settings (weeklySummary), also while the browser is closed: on Sunday evening, how many
- * unsafe pages were blocked in the last seven days. The built-in extension counts them per day on the device and sends
- * the counts with the home screen card (lib/home_card.js, lib/weekly.js); nothing is shown in a week without any.
+ * unsafe pages were blocked in the last seven days, with broad categories. The built-in extension counts them per day
+ * on the device and sends the counts with the home screen card (lib/home_card.js, lib/weekly.js); nothing is shown in a
+ * week without any.
  */
 internal object AkhiWeeklySummary {
     private const val PREFERENCES = "akhi"
@@ -34,10 +35,38 @@ internal object AkhiWeeklySummary {
     private const val REQUEST_CODE = 7315
     private const val WEEK_DAYS = 7
     private const val HOUR = 18
+    private val CATEGORIES = listOf("content", "security", "family", "prayer", "other")
 
     /** The pages blocked in the [WEEK_DAYS] days up to [today], its epoch day, from [counts] by epoch day. */
     fun weekTotal(counts: Map<Long, Int>, today: Long): Int =
         counts.filterKeys { it > today - WEEK_DAYS && it <= today }.values.sum()
+
+    /** Weekly counts by broad category, from [weekly]'s local daily counts. */
+    internal fun weekBreakdown(weekly: JSONObject, today: Long): Map<String, Int> {
+        val days = weekly.optJSONObject("categories") ?: return emptyMap()
+        val totals = mutableMapOf<String, Int>()
+        days.keys().forEach { day ->
+            val epochDay = day.toLongOrNull() ?: return@forEach
+            if (epochDay <= today - WEEK_DAYS || epochDay > today) return@forEach
+            val categories = days.optJSONObject(day) ?: return@forEach
+            CATEGORIES.forEach { category ->
+                val count = categories.optInt(category)
+                if (count > 0) totals[category] = totals.getOrDefault(category, 0) + count
+            }
+        }
+        return totals
+    }
+
+    /** Localized, compact category counts for the expanded notification. */
+    internal fun breakdownText(weekly: JSONObject, today: Long): String {
+        val labels = weekly.optJSONObject("categoryLabels") ?: JSONObject()
+        val breakdown = weekBreakdown(weekly, today)
+        return CATEGORIES.mapNotNull { category ->
+            val count = breakdown[category] ?: return@mapNotNull null
+            val label = labels.optString(category).ifEmpty { category.replaceFirstChar { it.uppercase() } }
+            "$label: $count"
+        }.joinToString(" · ")
+    }
 
     /** The next Sunday at [HOUR]:00 after [now], in its time zone. */
     fun nextTime(now: ZonedDateTime): ZonedDateTime {
@@ -90,7 +119,8 @@ internal object AkhiWeeklySummary {
     internal fun show(context: Context) {
         val cardText = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(CONTENT, null)
         val weekly = weeklyOf(cardText)
-        val total = weekly?.let { weekTotal(countsOf(it), LocalDate.now().toEpochDay()) } ?: 0
+        val today = LocalDate.now().toEpochDay()
+        val total = weekly?.let { weekTotal(countsOf(it), today) } ?: 0
         if (weekly != null && weekly.optBoolean("on") && total > 0 && AkhiPrayerReminder.canNotify(context)) {
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
@@ -103,10 +133,17 @@ internal object AkhiWeeklySummary {
             val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
                 PendingIntent.getActivity(context, REQUEST_CODE, it, PendingIntent.FLAG_IMMUTABLE)
             }
+            val text = weekly.optString("text").replace("{count}", total.toString())
+            val breakdown = breakdownText(weekly, today)
             val notification = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_status_logo)
                 .setContentTitle(weekly.optString("title").ifEmpty { "AkhiBrowser" })
-                .setContentText(weekly.optString("text").replace("{count}", total.toString()))
+                .setContentText(text)
+                .setStyle(
+                    Notification.BigTextStyle().bigText(
+                        listOf(text, breakdown).filter(String::isNotEmpty).joinToString("\n"),
+                    ),
+                )
                 .setAutoCancel(true)
                 .apply { if (open != null) setContentIntent(open) }
                 .build()
