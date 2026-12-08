@@ -371,6 +371,18 @@ def cta(lang):
     return f"""<aside class="cta"><h2>{ui['cta_title']}</h2><p>{ui['cta_text']}</p><a class="btn" href="{url_of(lang, '')}#download">{ui['download']}</a></aside>"""
 
 
+UPDATED = {"en": "updated", "nl": "bijgewerkt", "ar": "تم التحديث", "de": "aktualisiert", "fr": "mis à jour", "es": "actualizado",
+           "tr": "güncellendi", "id": "diperbarui", "ms": "dikemas kini", "ur": "اپ ڈیٹ", "fa": "به‌روزرسانی", "ckb": "نوێکراوەتەوە"}
+
+
+def updated(lang, article):
+    """The date an article was last changed, in its text too, when it differs from the date it was published."""
+    mod = article.get("modified")
+    if not mod or mod == article["date"]:
+        return ""
+    return f' · {UPDATED.get(lang, "updated")} <time datetime="{mod}">{mod}</time>'
+
+
 def article_page(lang, article):
     text = article[lang]
     path = f"blog/{article['slug']}/"
@@ -390,7 +402,7 @@ def article_page(lang, article):
     body = f"""<article>
 <p class="crumb"><a href="{url_of(lang, 'blog/')}">{UI[lang]['blog']}</a></p>
 <h1>{live(text['title'])}</h1>
-<p class="date"><time datetime="{article['date']}">{article['date']}</time></p>
+<p class="date"><time datetime="{article['date']}">{article['date']}</time>{updated(lang, article)}</p>
 {live(text['body'])}
 </article>
 {cta(lang)}"""
@@ -420,13 +432,13 @@ def compare_page(lang, data, path):
     body = f"""<article>
 <h1>{text['title']}</h1>
 <p class="lead">{text['lead']}</p>
+{text['after']}
 <div class="table"><table>
 <thead><tr>{head}</tr></thead>
 <tbody>
 {rows}
 </tbody>
 </table></div>
-{text['after']}
 <p class="note">{text['sources_label']} {sources}</p>
 </article>
 {cta(lang)}"""
@@ -474,6 +486,46 @@ def write(lang, path, content):
     target = ROOT / url_of(lang, path).lstrip("/") / "index.html"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8", newline="\n")
+
+
+def llms_txt():
+    """/llms.txt: a short markdown map of what AkhiBrowser is, who it is for, and the pages that answer the common questions."""
+    arts = "\n".join(
+        f"- [{plain(a['en']['title'])}]({SITE}/blog/{a['slug']}/): {plain(a['en']['description'])}"
+        for a in sorted(ARTICLES, key=lambda a: a["date"], reverse=True)
+    )
+    cmp = "\n".join(
+        f"- [{plain(d['en']['title'])}]({SITE}/{path}): {plain(d['en']['description'])}"
+        for d, path in ((COMPARE, "compare/kahf-browser/"), (COMPARE_BROWSERS, "compare/browsers/"))
+    )
+    langs = ", ".join(f"[{NAMES[l]}]({SITE}/{l}/)" for l in LANGS if l != "en")
+    return f"""# AkhiBrowser
+
+> AkhiBrowser is a free halal web browser for Muslims and Muslim families, built on Firefox, that blocks adult and haram sites, blurs images until they are checked, and removes background music from videos, all on your own device.
+
+- Who it is for: Muslims and Muslim parents who want a cleaner web on Windows or Android, and schools and mosques.
+- Who it is not for (yet): iPhone, iPad and Mac users; iOS and macOS are on the roadmap with no date.
+- Price: the protections are free. Optional Premium is €3.99 a month, €39 a year or €119 once; Family Premium (parent controls on up to ten devices) is €59.99 a year.
+- Get it: Windows (Microsoft Store), Android (Google Play), and as a Firefox add-on.
+- Privacy: filtering and image checks run on the device; browsing history, pages and images stay on the device unless you turn on sync. Site names go to Cloudflare's family DNS to block adult sites.
+
+## Main pages
+- [Home]({SITE}/): what AkhiBrowser does, features, pricing and downloads
+- [Setup]({SITE}/setup/): install it and set it up for a family
+- [FAQ]({SITE}/faq/): common questions
+- [Privacy]({SITE}/privacy/): what the browser sends, and what it does not
+- [For schools and mosques]({SITE}/kit/)
+- [How-to videos]({SITE}/videos/)
+
+## Comparisons
+{cmp}
+
+## Articles
+{arts}
+
+## Other languages
+{langs}
+"""
 
 
 def main():
@@ -525,6 +577,7 @@ def main():
         f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{sitemap}\n</urlset>\n',
         encoding="utf-8", newline="\n",
     )
+    (ROOT / "llms.txt").write_text(llms_txt(), encoding="utf-8", newline="\n")
     (ROOT / "robots.txt").write_text(
         f"User-agent: *\nDisallow: /tools/\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8", newline="\n"
     )
