@@ -1,0 +1,33 @@
+# AkhiBrowser
+
+> AkhiBrowser is a free halal web browser for Muslims and Muslim families, built on Firefox, that blocks adult and haram sites, blurs images until they are checked, and removes background music from videos, all on your own device.
+
+- Who it is for: Muslims and Muslim parents who want a cleaner web on Windows or Android, and schools and mosques.
+- Who it is not for (yet): iPhone, iPad and Mac users; iOS and macOS are on the roadmap with no date.
+- Price: the protections are free. Optional Premium is €3.99 a month, €39 a year or €119 once; Family Premium (parent controls on up to ten devices) is €59.99 a year.
+- Get it: Windows (Microsoft Store), Android (Google Play), and as a Firefox add-on.
+- Privacy: filtering and image checks run on the device; browsing history, pages and images stay on the device unless you turn on sync. Site names go to Cloudflare's family DNS to block adult sites.
+
+## Main pages
+- [Home](https://akhibrowser.com/): what AkhiBrowser does, features, pricing and downloads
+- [Setup](https://akhibrowser.com/setup/): install it and set it up for a family
+- [FAQ](https://akhibrowser.com/faq/): common questions
+- [Privacy](https://akhibrowser.com/privacy/): what the browser sends, and what it does not
+- [For schools and mosques](https://akhibrowser.com/kit/)
+- [How-to videos](https://akhibrowser.com/videos/)
+
+## Comparisons
+- [AkhiBrowser and Kahf Browser compared](https://akhibrowser.com/compare/kahf-browser/): A side-by-side look at AkhiBrowser and Kahf Browser: price, platforms, filtering, images, music removal, prayer times and parental controls, from each browser's own pages.
+- [AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome compared](https://akhibrowser.com/compare/browsers/): Which browser filters haram content, blurs images, removes background music and has parent controls? AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome side by side.
+
+## Articles
+- [The 10 best apps for a safe, halal online life in 2027](https://akhibrowser.com/blog/best-apps-safe-halal-online-life/): Ten apps that cover what a browser can't: private email, passwords, halal investing, Islamic books and clothing, and learning together.
+- [The best halal browsers in 2026, compared](https://akhibrowser.com/blog/best-halal-browsers/): An honest comparison of the halal browsers you can use in 2026: AkhiBrowser, Kahf Browser and Tahir Browser, plus what happened to SalamWeb. Platforms, price and features.
+- [What is a halal browser, and do you need one?](https://akhibrowser.com/blog/what-is-a-halal-browser/): What a halal browser does, what it can't do, and how to choose one: site blocking, SafeSearch, image blurring and privacy explained.
+- [How to block haram content on your phone and computer](https://akhibrowser.com/blog/block-haram-content/): A step-by-step way to block adult, gambling and alcohol content: browser filters, SafeSearch, family DNS and device controls, and what each one misses.
+- [How to remove background music from videos in your browser](https://akhibrowser.com/blog/remove-background-music-from-videos/): How on-device voice separation takes background music out of online videos and keeps the speech, where it works well, and where it struggles.
+- [Parental controls for Muslim families: a simple setup](https://akhibrowser.com/blog/parental-controls-for-muslim-families/): A simple setup for parents: a filtering browser, a PIN, approved sites for young children, bedtime and school hours, and what no browser can control.
+- [Why prayer times differ between apps and mosques](https://akhibrowser.com/blog/why-prayer-times-differ/): Why Fajr and Isha can differ by more than half an hour between apps: calculation methods explained, with a real example from Almere in the Netherlands.
+
+## Other languages
+[Nederlands](https://akhibrowser.com/nl/), [العربية](https://akhibrowser.com/ar/), [Deutsch](https://akhibrowser.com/de/), [Français](https://akhibrowser.com/fr/), [Español](https://akhibrowser.com/es/), [Türkçe](https://akhibrowser.com/tr/), [Bahasa Indonesia](https://akhibrowser.com/id/), [Bahasa Melayu](https://akhibrowser.com/ms/), [اردو](https://akhibrowser.com/ur/), [فارسی](https://akhibrowser.com/fa/), [کوردی](https://akhibrowser.com/ckb/)
