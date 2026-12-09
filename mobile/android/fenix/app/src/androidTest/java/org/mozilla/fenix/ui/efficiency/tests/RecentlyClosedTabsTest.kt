@@ -23,7 +23,6 @@ class RecentlyClosedTabsTest : BaseTest() {
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/2195812
-    // Converted from legacy RecentlyClosedTabsTest.deleteRecentlyClosedTabsItemTest
     @SmokeTest
     @Test
     fun deleteRecentlyClosedTabsItemTest() {
@@ -35,12 +34,11 @@ class RecentlyClosedTabsTest : BaseTest() {
         on.home.navigateToPage()
         on.recentlyClosedTabs.navigateToPage()
         on.recentlyClosedTabs.verifyRecentlyClosedItem(website.title, website.url.toString())
-        on.recentlyClosedTabs.deleteRecentlyClosedItem()
+        on.recentlyClosedTabs.deleteRecentlyClosedItem(website.url.toString())
         on.recentlyClosedTabs.verifyEmptyRecentlyClosedList()
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/1065414
-    // Converted from legacy RecentlyClosedTabsTest.openRecentlyClosedItemTest
     @SmokeTest
     @Test
     fun openRecentlyClosedItemTest() {

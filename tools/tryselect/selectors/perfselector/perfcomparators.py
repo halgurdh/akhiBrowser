@@ -102,7 +102,7 @@ def get_github_pull_request_info(link):
         https://github.com/mozilla-mobile/firefox-android/pull/1627,
         https://github.com/mozilla-mobile/firefox-android/pull/1876/commits/17c7350cc37a4a85cea140a7ce54e9fd037b5365 #noqa
 
-    and returns the Github link, branch, and revision of the commit.
+    and returns the Github link, revision, and branch of the commit.
     """
     from urllib.parse import urlparse
 
@@ -191,15 +191,14 @@ class BenchmarkComparator(BasePerfComparator):
             base-branch=main
             base-revision=17c7350cc37a4a85cea140a7ce54e9fd037b5365
 
-        Otherwise, we'll use the default mach try perf
-        base behaviour.
+        If neither is provided, BadComparatorArgs is raised.
 
         TODO: Get the information automatically from a commit link. Github
         API doesn't provide the branch name from a link like that.
         """
         base_info = self._get_benchmark_info("base-")
 
-        # If no options were provided, use the default BasePerfComparator behaviour
+        # If no options were provided, fail
         if not any(v is not None for v in base_info.values()):
             raise BadComparatorArgs(
                 f"Could not find the correct base-revision arguments in: {self.comparator_args}"
@@ -215,7 +214,7 @@ class BenchmarkComparator(BasePerfComparator):
         """
         new_info = self._get_benchmark_info("new-")
 
-        # If no options were provided, use the default BasePerfComparator behaviour
+        # If no options were provided, fail
         if not any(v is not None for v in new_info.values()):
             raise BadComparatorArgs(
                 f"Could not find the correct new-revision arguments in: {self.comparator_args}"

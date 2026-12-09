@@ -24,12 +24,14 @@
 #include "nsIDocumentViewerEdit.h"
 #include "nsIFormControl.h"
 #include "nsIFrame.h"
+#include "nsIOService.h"
 #include "nsISelectionController.h"
 #include "nsISupports.h"
 #include "nsISupportsPrimitives.h"
 #include "nsPIDOMWindow.h"
 #include "nsServiceManagerUtils.h"
 #include "nsURLHelper.h"
+#include "nsUnicharUtils.h"
 #include "nsWidgetsCID.h"
 #include "nsXPCOM.h"
 
@@ -39,7 +41,6 @@
 #include "nsIInterfaceRequestorUtils.h"
 
 #ifdef XP_WIN
-#  include "mozilla/StaticPrefs_clipboard.h"
 #  include "nsCExternalHandlerService.h"
 #  include "nsEscape.h"
 #  include "nsIMIMEInfo.h"
@@ -55,10 +56,13 @@
 #include "mozilla/IntegerRange.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/PresShell.h"
+#include "mozilla/StaticPrefs_clipboard.h"
 #include "mozilla/TextEditor.h"
+#include "mozilla/TextUtils.h"
 #include "mozilla/dom/Element.h"
 #include "mozilla/dom/HTMLInputElement.h"
 #include "mozilla/dom/Selection.h"
+#include "mozilla/glean/DomMetrics.h"
 
 using namespace mozilla;
 using namespace mozilla::dom;
@@ -314,9 +318,22 @@ nsString nsCopySupport::GetDocumentSourceURL(
     return EmptyString();
   }
 
+  bool isPrivate = aDocument.IsInPrivateBrowsing();
+  if (isPrivate ? StaticPrefs::clipboard_copyFullSourceURL_pbmode()
+                : StaticPrefs::clipboard_copyFullSourceURL()) {
+    if (nsIURI* uri = aDocument.GetDocumentURI()) {
+      nsCOMPtr<nsIURI> exposableURI =
+          mozilla::net::nsIOService::CreateExposableURI(uri);
+      nsAutoCString spec;
+      if (NS_SUCCEEDED(exposableURI->GetSpec(spec))) {
+        return NS_ConvertUTF8toUTF16(spec);
+      }
+    }
+  }
+
   // In private browsing mode only return about:internet like
   // WinUtils::MaybeWriteFileZoneIdSync.
-  if (aDocument.IsInPrivateBrowsing()) {
+  if (isPrivate) {
     return u"about:internet"_ns;
   }
 
@@ -343,6 +360,63 @@ nsresult nsCopySupport::AppendSourceURL(nsITransferable& aTransferable,
   return AppendString(&aTransferable, aSourceURL, kURLPrivateMime);
 }
 
+void nsCopySupport::PotentiallyRecordClickFixClipboardWrite(
+    nsITransferable& aTransferable) {
+  static const struct {
+    const char16_t* mPrefix;
+    const char* mLabel;
+  } kClickFixPrefixes[] = {
+      {u"cmd", "cmd"},
+      {u"msiexec", "msiexec"},
+      {u"powershell", "powershell"},
+      {u"pcalua", "pcalua"},
+      {u"irm", "irm"},
+      {u"mshta", "mshta"},
+      {u"conhost", "conhost"},
+      {u"iex", "iex"},
+      {u"echo", "echo"},
+      {u"Start-Process", "start_process"},
+      {u"rundll32", "rundll32"},
+      {u"curl", "curl"},
+      {u"/bin/bash", "bin_bash"},
+      {u"runas", "runas"},
+  };
+
+  nsCOMPtr<nsISupports> data;
+  if (NS_FAILED(
+          aTransferable.GetTransferData(kTextMime, getter_AddRefs(data)))) {
+    return;
+  }
+  nsCOMPtr<nsISupportsString> supportsString = do_QueryInterface(data);
+  if (!supportsString) {
+    return;
+  }
+  nsAutoString text;
+  supportsString->GetData(text);
+
+  const nsDependentSubstring trimmed =
+      nsContentUtils::TrimWhitespace<nsContentUtils::IsHTMLWhitespaceOrNBSP>(
+          text, /* aTrimTrailing = */ false);
+  for (const auto& entry : kClickFixPrefixes) {
+    const nsDependentString prefix(entry.mPrefix);
+    if (!StringBeginsWith(trimmed, prefix,
+                          nsASCIICaseInsensitiveStringComparator)) {
+      continue;
+    }
+    // Require a token boundary so that e.g. "echoes" doesn't match "echo".
+    if (trimmed.Length() > prefix.Length()) {
+      const char16_t next = trimmed[prefix.Length()];
+      if (IsAsciiAlphanumeric(next) || next == u'_') {
+        continue;
+      }
+    }
+    glean::security::clickfix_clipboard_write
+        .Get(nsDependentCString(entry.mLabel))
+        .Add(1);
+    return;
+  }
+}
+
 static nsresult PutToClipboard(
     const EncodedDocumentWithContext& aEncodedDocumentWithContext,
     nsIClipboard::ClipboardType aClipboardID, Document& aDocument) {
@@ -354,6 +428,11 @@ static nsresult PutToClipboard(
   nsCOMPtr<nsITransferable> transferable;
   rv = CreateTransferable(aEncodedDocumentWithContext, aDocument, transferable);
   NS_ENSURE_SUCCESS(rv, rv);
+
+  if (aClipboardID == nsIClipboard::kGlobalClipboard &&
+      aDocument.IsRunningExecCommandByContent()) {
+    nsCopySupport::PotentiallyRecordClickFixClipboardWrite(*transferable);
+  }
 
   rv = clipboard->SetData(transferable, nullptr, aClipboardID,
                           aDocument.GetWindowContext());
@@ -972,6 +1051,11 @@ bool nsCopySupport::FireClipboardEvent(
       if (NS_FAILED(
               AppendSourceURL(*transferable, GetDocumentSourceURL(*doc)))) {
         return false;
+      }
+
+      if (*aClipboardType == nsIClipboard::kGlobalClipboard &&
+          doc->NodePrincipal()->GetIsContentPrincipal()) {
+        PotentiallyRecordClickFixClipboardWrite(*transferable);
       }
 
       // put the transferable on the clipboard

@@ -396,6 +396,16 @@ void MacroAssembler::andPtr(Imm32 imm, const Address& dest) {
   storePtr(scratch2, dest);
 }
 
+void MacroAssembler::andNot32(Register lhs, Register rhs, Register dest) {
+  MOZ_ASSERT(HasZbbExtension());
+  andn(dest, lhs, rhs);
+}
+
+void MacroAssembler::andNot64(Register64 lhs, Register64 rhs, Register64 dest) {
+  MOZ_ASSERT(HasZbbExtension());
+  andn(dest.reg, lhs.reg, rhs.reg);
+}
+
 void MacroAssembler::branch8(Condition cond, const Address& lhs, Imm32 rhs,
                              Label* label) {
   UseScratchRegisterScope temps(this);
@@ -1593,9 +1603,22 @@ void MacroAssembler::inc64(AbsoluteAddress dest) {
   sd(scratch2, address.base, address.offset);
 }
 
+void MacroAssembler::load8SignExtendToPtr(const Address& src, Register dest) {
+  load8SignExtend(src, dest);
+}
+
+void MacroAssembler::load16SignExtendToPtr(const Address& src, Register dest) {
+  load16SignExtend(src, dest);
+}
+
 void MacroAssembler::load32SignExtendToPtr(const Address& src, Register dest) {
   load32(src, dest);
 }
+
+void MacroAssembler::load32ZeroExtendToPtr(const Address& src, Register dest) {
+  ma_load(dest, src, SizeWord, ZeroExtend);
+}
+
 void MacroAssembler::loadAbiReturnAddress(Register dest) { movePtr(ra, dest); }
 
 void MacroAssembler::lshift32(Register src, Register dest) {

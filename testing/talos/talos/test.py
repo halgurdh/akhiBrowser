@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-import os
+from pathlib import Path
 
 from talos import filter
 
@@ -91,9 +91,9 @@ class Test:
         return "\n".join(lines)
 
 
-# ts-style startup tests (ts, twinopen, ts_cold, etc)
-# The overall test number is calculated by excluding the max opening time
-# and taking an average of the remaining numbers.
+# ts-style startup tests (ts_paint, sessionrestore, etc)
+# Unless a test overrides filters, the result is the median of the cycles
+# after the first one is dropped.
 class TsBase(Test):
     """abstract base class for ts-style tests"""
 
@@ -163,9 +163,9 @@ class TsBase(Test):
 @register_test()
 class ts_paint(TsBase):
     """
-    Launches tspaint_test.html with the current timestamp in the url,
-    waits for [MozAfterPaint and onLoad] to fire, then records the end
-    time and calculates the time to startup.
+    Launches tspaint_test.html, waits for MozAfterPaint to fire, then
+    reports firstPaint2 - process start from the startup info as the time
+    to startup.
     """
 
     cycles = 20
@@ -303,11 +303,10 @@ class sessionrestore_many_windows(sessionrestore):
 
 # pageloader tests(tp5, etc)
 
-# The overall test number is determined by first calculating the median
-# page load time for each page in the set (excluding the max page load
-# per individual page). The max median from that set is then excluded and
-# the average is taken; that becomes the number reported to the tinderbox
-# waterfall.
+# Each page value is the test's filters applied to its replicates (usually
+# ignore_first + median). The suite value is computed in
+# Output.construct_results (geometric mean of the page values unless a
+# benchmark-specific score applies).
 
 
 class PageloaderTest(Test):
@@ -509,7 +508,7 @@ class tabswitch(PageloaderTest):
     timeout = 1200
     tploadnocache = True
     preferences = {
-        "addon.test.tabswitch.urlfile": os.path.join("${talos}", "tests", "tp5o.html"),
+        "addon.test.tabswitch.urlfile": str(Path("${talos}", "tests", "tp5o.html")),
         "addon.test.tabswitch.webserver": "${webserver}",
         "addon.test.tabswitch.maxurls": -1,
     }
@@ -1011,7 +1010,7 @@ class tp5n(PageloaderTest):
 @register_test()
 class tp5o(PageloaderTest):
     """
-    Derived from the tp5n pageset, this is the 49 most reliable webpages.
+    Derived from the tp5n pageset, this is the 51 most reliable webpages.
     """
 
     tpcycles = 1
@@ -1406,7 +1405,7 @@ class perf_reftest(PageloaderTest):
     """
 
     base_vs_ref = (
-        True  # compare the two test pages with eachother and report comparison
+        True  # compare the two test pages with each other and report comparison
     )
     tpmanifest = "${talos}/tests/perf-reftest/perf_reftest.manifest"
     tpcycles = 1
@@ -1470,8 +1469,8 @@ class displaylist_mutate(PageloaderTest):
 @register_test()
 class rasterflood_svg(PageloaderTest):
     """
-    Test modifying single items in a large display list. Measure transaction speed
-    to the compositor.
+    Test expensive SVG rasterization (filtered, rotating, resizing shapes)
+    over many animation frames.
     """
 
     tpmanifest = "${talos}/tests/gfx/rasterflood_svg.manifest"
@@ -1522,7 +1521,7 @@ class rasterflood_gradient(PageloaderTest):
 @register_test()
 class about_preferences_basic(PageloaderTest):
     """
-    Base class for about_preferences test
+    Measures the load time of the about:preferences categories.
     """
 
     tpmanifest = "${talos}/tests/about-preferences/about_preferences_basic.manifest"

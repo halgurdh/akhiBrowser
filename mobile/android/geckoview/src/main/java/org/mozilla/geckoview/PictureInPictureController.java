@@ -16,8 +16,27 @@ import org.mozilla.gecko.util.ThreadUtils;
  */
 @ExperimentalGeckoViewApi
 public class PictureInPictureController {
-  /** Public constructor for PictureInPictureController. */
-  public PictureInPictureController() {}
+  private PictureInPictureController() {}
+
+  /** Details of the video a picture-in-picture window is requested for. */
+  public static class VideoDetails {
+    /** Width of the video in CSS pixels. */
+    public final int videoWidth;
+
+    /** Height of the video in CSS pixels. */
+    public final int videoHeight;
+
+    /** Empty constructor for tests. */
+    protected VideoDetails() {
+      videoWidth = 0;
+      videoHeight = 0;
+    }
+
+    /* package */ VideoDetails(final @NonNull GeckoBundle bundle) {
+      videoWidth = bundle.getInt("videoWidth", 0);
+      videoHeight = bundle.getInt("videoHeight", 0);
+    }
+  }
 
   /**
    * Session picture-in-picture drives the picture-in-picture window for the video a single session
@@ -28,6 +47,8 @@ public class PictureInPictureController {
     private static final String EXIT_EVENT = "GeckoView:PictureInPicture:Exit";
     private static final String LAUNCH_EVENT = "GeckoView:PictureInPicture:Launch";
     private static final String CLOSE_EVENT = "GeckoView:PictureInPicture:Close";
+    private static final String AVAILABLE_EVENT = "GeckoView:PictureInPicture:Available";
+    private static final String RESIZE_EVENT = "GeckoView:PictureInPicture:Resize";
 
     private final GeckoSession mSession;
     private final Handler mHandler;
@@ -130,10 +151,13 @@ public class PictureInPictureController {
        *     opens a single session and is only good until this request is answered or superseded.
        *     Might be empty if Gecko failed to generate one, in which case no window should be
        *     opened.
+       * @param videoDetails Details of the video.
        */
       @UiThread
       default void onEnterPictureInPicture(
-          final @NonNull GeckoSession session, final @NonNull String placementToken) {}
+          final @NonNull GeckoSession session,
+          final @NonNull String placementToken,
+          final @NonNull VideoDetails videoDetails) {}
 
       /**
        * Called when the picture-in-picture window created for {@code session} should be closed.
@@ -142,6 +166,26 @@ public class PictureInPictureController {
        */
       @UiThread
       default void onExitPictureInPicture(final @NonNull GeckoSession session) {}
+
+      /**
+       * Called once per page load, the first time any frame of the page in {@code session} has a
+       * video that {@link #request} can show in a picture-in-picture window.
+       *
+       * @param session The session the video belongs to.
+       */
+      @UiThread
+      default void onPictureInPictureAvailable(final @NonNull GeckoSession session) {}
+
+      /**
+       * Called when the video shown in the picture-in-picture window created for {@code session}
+       * changes size, as when the page plays another video in the same element.
+       *
+       * @param session The session the picture-in-picture window was created for.
+       * @param videoDetails Details of the video at its new size.
+       */
+      @UiThread
+      default void onPictureInPictureResized(
+          final @NonNull GeckoSession session, final @NonNull VideoDetails videoDetails) {}
     }
 
     /* package */ static class Handler extends GeckoSessionHandler<Delegate> {
@@ -149,7 +193,10 @@ public class PictureInPictureController {
       private final GeckoSession mSession;
 
       private Handler(final GeckoSession session) {
-        super("GeckoViewPictureInPicture", session, new String[] {LAUNCH_EVENT, CLOSE_EVENT});
+        super(
+            "GeckoViewPictureInPicture",
+            session,
+            new String[] {LAUNCH_EVENT, CLOSE_EVENT, AVAILABLE_EVENT, RESIZE_EVENT});
         mSession = session;
       }
 
@@ -160,9 +207,17 @@ public class PictureInPictureController {
           final GeckoBundle message,
           final EventCallback callback) {
         if (LAUNCH_EVENT.equals(event)) {
-          delegate.onEnterPictureInPicture(mSession, message.getString("placementToken", ""));
+          delegate.onEnterPictureInPicture(
+              mSession,
+              message.getString("placementToken", ""),
+              new VideoDetails(message.getBundle("videoDetails")));
         } else if (CLOSE_EVENT.equals(event)) {
           delegate.onExitPictureInPicture(mSession);
+        } else if (AVAILABLE_EVENT.equals(event)) {
+          delegate.onPictureInPictureAvailable(mSession);
+        } else if (RESIZE_EVENT.equals(event)) {
+          delegate.onPictureInPictureResized(
+              mSession, new VideoDetails(message.getBundle("videoDetails")));
         }
       }
     }

@@ -243,6 +243,11 @@ void L10nMutations::FlushPendingTranslations() {
     return;
   }
 
+  // Translations that can be formatted without waiting are resolved sync, run
+  // their promise reactions now before this tick's layout and paint.
+  RefPtr<Document> doc = GetDocument();
+  nsAutoMicroTaskForDocument mt(doc);
+
   nsTArray<OwningNonNull<Element>> elements;
   for (auto& elem : mPendingElements) {
     if (elem->HasAttr(nsGkAtoms::datal10nid)) {

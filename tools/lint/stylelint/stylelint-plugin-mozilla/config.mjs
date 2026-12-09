@@ -95,9 +95,6 @@ const BackgroundColor = {
   ],
   allowAlias: [...SYSTEM_COLORS],
   allowedTokens: [
-    "--dragover-tab-group-color-invert",
-    "--dragover-tab-group-color-pale",
-    "--dragover-tab-group-color",
     "--fc-accent-color",
     "--fc-background",
     "--fc-button-background-active",
@@ -146,12 +143,6 @@ const BackgroundColor = {
     "--newtab-weather-background-color",
     "--sidebar-background-color",
     "--sidebar-box-background",
-    "--tab-group-color-invert",
-    "--tab-group-color-pale",
-    "--tab-group-color",
-    "--tab-group-background-color",
-    "--tab-group-text-color",
-    "--tab-group-background-color-hover",
     "--tab-icon-fill-loading",
     "--tabgroup-swatch-color-invert",
     "--tabgroup-swatch-color",
@@ -239,6 +230,7 @@ const Fill = {
     "white",
     "black",
   ],
+  allowAlias: [...SYSTEM_COLORS],
   allowedTokens: [...versatileColorTokens],
   allowFunctions: ["url"],
   tokenTypes: ["icon-color"],
@@ -250,6 +242,8 @@ const Fill = {
     "outline",
   ],
   customFixes: customColorFixes,
+  customSuggestions: systemColorSuggestions,
+  warnSystemColors: true,
 };
 
 /** @type {PropertyTypeConfig} */
@@ -453,6 +447,7 @@ const Stroke = {
     "white",
     "black",
   ],
+  allowAlias: [...SYSTEM_COLORS],
   allowFunctions: ["url"],
   allowedTokens: [...versatileColorTokens],
   tokenTypes: ["icon-color"],
@@ -464,6 +459,8 @@ const Stroke = {
     "outline",
   ],
   customFixes: customColorFixes,
+  customSuggestions: systemColorSuggestions,
+  warnSystemColors: true,
 };
 
 /**
@@ -562,6 +559,7 @@ export const propertyConfig = {
   },
   "border-block-width": {
     validTypes: [BorderWidth],
+    shorthand: true,
   },
   "border-block-color": {
     validTypes: [BorderColor],
@@ -602,6 +600,7 @@ export const propertyConfig = {
   },
   "border-inline-width": {
     validTypes: [BorderWidth],
+    shorthand: true,
   },
   "border-inline-color": {
     validTypes: [BorderColor],

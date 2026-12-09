@@ -31,6 +31,7 @@ object BrowserPageSelectors : SelectorContainer {
         SIGN_IN_TO_SUMMARIZE_BOTTOM_SHEET,
         TRANSLATION_BANNER,
         OPEN_IN_APP_CFR,
+        ERROR_PAGE,
     }
 
     val ENGINE_VIEW =
@@ -66,6 +67,18 @@ object BrowserPageSelectors : SelectorContainer {
             strategy = SelectorStrategy.UIAUTOMATOR_WITH_RAW_RES_ID,
             value = "errorTryAgain",
             description = "Error page 'Try Again' button",
+            groups = setOf(Group.ERROR_PAGE),
+        )
+
+    // Reloading an already-loaded page while offline yields either this page or the "no internet" one. If Gecko
+    // still has the host cached, the connect fails with NS_ERROR_CONNECTION_REFUSED and this page shows; if it
+    // has flushed it, the lookup fails with NS_ERROR_UNKNOWN_HOST, which AppRequestInterceptor.improveErrorType()
+    // rewrites to the "no internet" page.
+    val CONNECTION_FAILURE_ERROR_TITLE =
+        Selector(
+            strategy = SelectorStrategy.UIAUTOMATOR_WITH_TEXT_CONTAINS,
+            value = getStringResource(errorpagesR.string.mozac_browser_errorpages_connection_failure_title),
+            description = "Connection failure error page title",
         )
 
     // The Play control on the media test pages (video's custom <button>Play</button> and audio's native

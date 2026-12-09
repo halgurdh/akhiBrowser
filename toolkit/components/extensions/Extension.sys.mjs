@@ -67,6 +67,7 @@ const lazy = XPCOMUtils.declareLazy({
   PERMISSION_L10N: "resource://gre/modules/ExtensionPermissionMessages.sys.mjs",
   permissionToL10nId:
     "resource://gre/modules/ExtensionPermissionMessages.sys.mjs",
+  GuardSets: "resource://gre/modules/ExtensionPermissions.sys.mjs",
   QuarantinedDomains: "resource://gre/modules/ExtensionPermissions.sys.mjs",
 
   resourceProtocol: () =>
@@ -3758,7 +3759,7 @@ export class Extension extends ExtensionData {
   }
 
   get manifestCacheKey() {
-    return [this.id, this.version, Services.locale.appLocaleAsBCP47];
+    return [this.id, this.version, Services.locale.appLocale];
   }
 
   saveStartupData() {
@@ -3844,6 +3845,10 @@ export class Extension extends ExtensionData {
     return this.policy.privateBrowsingAllowed;
   }
 
+  get ownGuards() {
+    return lazy.GuardSets.getOwn(this);
+  }
+
   canAccessWindow(window) {
     return this.policy.canAccessWindow(window);
   }
@@ -3895,6 +3900,7 @@ export class Extension extends ExtensionData {
       ignoreQuarantine: this.ignoreQuarantine,
       hasRecommendedState: this.hasRecommendedState,
       temporarilyInstalled: this.temporarilyInstalled,
+      ownGuards: this.ownGuards,
     };
   }
 
@@ -4050,7 +4056,7 @@ export class Extension extends ExtensionData {
       let locales = await this.promiseLocales();
 
       let matches = Services.locale.negotiateLanguages(
-        Services.locale.appLocalesAsBCP47,
+        Services.locale.appLocales,
         Array.from(locales.keys()),
         this.defaultLocale
       );

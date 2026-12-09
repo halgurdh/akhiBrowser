@@ -12,20 +12,29 @@ import stat
 import sys
 import tarfile
 import tempfile
+import urllib.parse
+import urllib.request
 import zipfile
 from collections import defaultdict
 
 import buildconfig
 import mozfile
 import mozpack.path as mozpath
-import requests
 
 from mozbuild.base import MozbuildObject
 from mozbuild.vendor.host_base import TagNotFound
+from mozbuild.vendor.moz_yaml import (
+    get_stages,
+    load_moz_yaml,
+    stage_commit_message,
+    stage_patch_patterns,
+)
 from mozbuild.vendor.rewrite_mozbuild import (
+    MozBuildFileAlreadyListedException,
     MozBuildFileNotListedException,
     MozBuildRewriteException,
     add_file_to_moz_build_file,
+    moz_build_mentions_file,
     remove_file_from_moz_build_file,
 )
 
@@ -89,14 +98,11 @@ def list_of_paths_to_readable_string(paths):
         elif len(val) < 3:
             final_string += ", ".join([os.path.join(key, v) for v in val]) + ", "
         elif len(val) < 10:
-            final_string += "%s items in %s: %s and %s, " % (
-                len(val),
-                key,
-                ", ".join(val[0:-1]),
-                val[-1],
+            final_string += (
+                f"{len(val)} items in {key}: {', '.join(val[0:-1])} and {val[-1]}, "
             )
         else:
-            final_string += "%s (omitted) items in %s, " % (len(val), key)
+            final_string += f"{len(val)} (omitted) items in {key}, "
 
     if final_string[-2:] == ", ":
         final_string = final_string[:-2]
@@ -132,9 +138,29 @@ def safe_extract_tar(tar, path=".", *, numeric_owner=False):
     tar.extractall(path, members=_files(tar, path), numeric_owner=numeric_owner)
 
 
+class MozBuildUpdateError(Exception):
+    """update_moz_build couldn't update every moz.build file. `mach vendor` exits
+    with -1 for it, to distinguish it from other failures."""
+
+
+def stage_changes(added, removed, changed_before):
+    """The files a stage added and removed, given the files added and removed
+    in the working directory now, and changed_before, the (added, removed) files
+    from before the stage ran."""
+    added_before, removed_before = changed_before
+    # An earlier stage removed these, and this one put them back
+    restored = {f for f in removed_before - set(removed) if os.path.exists(f)}
+    # An earlier stage added these, and this one removed them
+    undone = {f for f in added_before - set(added) if not os.path.exists(f)}
+    return (
+        sorted((set(added) - added_before) | restored),
+        sorted((set(removed) - removed_before) | undone),
+    )
+
+
 class VendorManifest(MozbuildObject):
     def should_perform_step(self, step):
-        return step not in self.manifest["vendoring"].get("skip-vendoring-steps", [])
+        return step not in self.manifest["vendoring"].get("skip-steps", [])
 
     def vendor(
         self,
@@ -146,36 +172,39 @@ class VendorManifest(MozbuildObject):
         check_for_update,
         force,
         add_to_exports,
-        patch_mode,
+        stages,
+        commit,
         new_files_only,
     ):
+        """Vendor the library.
+
+        `stages` lists the indexes of the stages to run, in order. If `commit` is
+        set, each stage that changes something is committed with its message.
+        """
         self.manifest = manifest
         self.yaml_file = yaml_file
         self._extract_directory = throwe
         self.logInfo = functools.partial(self.log, logging.INFO, "vendor")
-        self.patch_mode = patch_mode
         self.new_files_only = new_files_only
+        self.stages = get_stages(manifest)
         if "vendor-directory" not in self.manifest["vendoring"]:
             self.manifest["vendoring"]["vendor-directory"] = os.path.dirname(
                 self.yaml_file
             )
 
         # ==========================================================
-        # If we're only patching; do that
-        if "patches" in self.manifest["vendoring"] and patch_mode == "only":
-            self.import_local_patches(
-                self.manifest["vendoring"]["patches"],
-                os.path.dirname(self.yaml_file),
-                self.manifest["vendoring"]["vendor-directory"],
-            )
-            self.run_vendoring_actions(revision, "post-patch-actions")
+        # Later stages build on the first, which recorded the revision it brought
+        # in, so there's nothing to look up.
+        flavor = self.manifest["vendoring"].get("flavor", "regular")
+        if flavor != "rust" and not check_for_update and 0 not in stages:
+            in_tree = load_moz_yaml(self.yaml_file, verify=False)["origin"]["revision"]
+            self.run_stages(stages, in_tree, None, add_to_exports, commit)
             return
 
         # ==========================================================
         self.source_host = self.get_source_host()
 
         ref_type = self.manifest["vendoring"].get("tracking", "commit")
-        flavor = self.manifest["vendoring"].get("flavor", "regular")
         # Individiual files are special
 
         if revision == "tip":
@@ -211,27 +240,18 @@ class VendorManifest(MozbuildObject):
             return
         elif flavor != "individual-file" and check_for_update:
             # Only print the new revision to stdout
-            print("%s %s" % (new_revision, timestamp))
+            print(f"{new_revision} {timestamp}")
             return
 
         # ==========================================================
         if new_files_only:
-            # Some steps don't make sense for new_files_only.
-            self.manifest["vendoring"].setdefault("skip-vendoring-steps", [])
-            self.manifest["vendoring"]["skip-vendoring-steps"] += [
-                "spurious-check",
-                "update-moz-yaml",
-            ]
+            # The revision doesn't change.
+            self.manifest["vendoring"].setdefault("skip-steps", [])
+            self.manifest["vendoring"]["skip-steps"] += ["update-moz-yaml"]
 
         # ==========================================================
-        if flavor == "regular":
-            self.process_regular(
-                new_revision, timestamp, ignore_modified, add_to_exports
-            )
-        elif flavor == "individual-files":
-            self.process_individual(
-                new_revision, timestamp, ignore_modified, add_to_exports
-            )
+        if flavor in ("regular", "individual-files"):
+            self.run_stages(stages, new_revision, timestamp, add_to_exports, commit)
         elif flavor == "rust":
             self.process_rust(
                 command_context,
@@ -301,83 +321,119 @@ class VendorManifest(MozbuildObject):
             )
             download_file_revision(upstream_path, new_revision, destination)
 
-    def process_regular_or_individual(
-        self, is_individual, new_revision, timestamp, ignore_modified, add_to_exports
-    ):
-        if self.should_perform_step("fetch"):
-            if is_individual:
-                self.fetch_individual(new_revision)
-            else:
-                self.fetch_and_unpack(new_revision)
-        else:
-            self.logInfo({}, "Skipping fetching upstream source.")
+    def stage_label(self, index):
+        return f"Stage {index + 1}/{len(self.stages)} ({self.stages[index]['name']})"
 
-        self.logInfo({}, "Checking for update actions")
-        self.run_vendoring_actions(new_revision, "update-actions")
+    def error_label(self, index):
+        return self.stage_label(index) if len(self.stages) > 1 else None
 
-        if self.patch_mode == "check":
-            self.import_local_patches(
-                self.manifest["vendoring"].get("patches", []),
-                os.path.dirname(self.yaml_file),
-                self.manifest["vendoring"]["vendor-directory"],
-            )
-        elif "patches" in self.manifest["vendoring"] and not self.new_files_only:
-            # Remind the user
-            self.log(
-                logging.WARNING,
-                "vendor",
+    def run_stages(self, indexes, revision, timestamp, add_to_exports, commit):
+        if not self.stages:
+            self.logInfo(
                 {},
-                "Patches present in manifest!!! Please run "
-                "'./mach vendor --patch-mode only' after commiting changes.",
+                "There are no stages to run: this library skips the fetch and "
+                "defines no stages of its own.",
             )
+            return
+
+        for index in indexes:
+            message = stage_commit_message(self.manifest, index, revision)
+            if len(self.stages) > 1:
+                self.logInfo(
+                    {"stage": self.stage_label(index), "message": message},
+                    "{stage}: {message}",
+                )
+            try:
+                self.run_stage(index, revision, timestamp, add_to_exports)
+            except Exception:
+                if len(self.stages) > 1:
+                    self.log(
+                        logging.ERROR,
+                        "vendor",
+                        {"stage": self.stage_label(index)},
+                        "{stage} failed.",
+                    )
+                raise
+            if commit:
+                self.commit_stage(index, message)
+
+        self.logInfo({"rev": revision}, "Updated to '{rev}'.")
+
+    def run_stage(self, index, revision, timestamp, add_to_exports):
+        stage = self.stages[index]
+        vendor_dir = self.manifest["vendoring"]["vendor-directory"]
+        yaml_dir = os.path.dirname(self.yaml_file)
+        # update_moz_build() must only see this stage's changes, not those of the
+        # stages before it, which may still be in the working directory.
+        changed_before = self.changed_files()
+
+        if "patches" in stage:
+            self.import_local_patches(
+                stage["patches"], yaml_dir, vendor_dir, self.error_label(index)
+            )
+        elif "actions" in stage:
+            self.run_vendoring_actions(revision, stage["actions"], index)
+        else:
+            self.fetch(revision)
+        self._extract_directory = throwe
 
         if self.should_perform_step("hg-add"):
             self.logInfo({}, "Registering changes with version control.")
-            self.repository.add_remove_files(
-                self.manifest["vendoring"]["vendor-directory"],
-                os.path.dirname(self.yaml_file),
-            )
+            self.repository.add_remove_files(vendor_dir, yaml_dir)
         else:
             self.logInfo({}, "Skipping registering changes.")
 
-        if self.should_perform_step("spurious-check"):
-            self.logInfo({}, "Checking for a spurious update.")
-            self.spurious_check(new_revision, ignore_modified)
-        else:
-            self.logInfo({}, "Skipping the spurious update check.")
-
-        if self.should_perform_step("update-moz-yaml"):
-            self.logInfo({}, "Updating moz.yaml.")
-            self.update_yaml(new_revision, timestamp)
-        else:
-            self.logInfo({}, "Skipping updating the moz.yaml file.")
-
         # individual flavor does not need this step, but performing it should
         # always be a no-op
+        moz_build_error = None
         if self.should_perform_step("update-moz-build"):
             self.logInfo({}, "Updating moz.build files")
-            self.update_moz_build(
-                self.manifest["vendoring"]["vendor-directory"],
-                os.path.dirname(self.yaml_file),
-                add_to_exports,
-            )
+            try:
+                self.update_moz_build(
+                    vendor_dir, yaml_dir, add_to_exports, changed_before
+                )
+            except MozBuildUpdateError as e:
+                # The stage's files are in place, so still record the revision
+                moz_build_error = e
         else:
             self.logInfo({}, "Skipping update of moz.build files")
 
-        self.logInfo({"rev": new_revision}, "Updated to '{rev}'.")
+        if index == 0:
+            if self.should_perform_step("update-moz-yaml"):
+                self.logInfo({}, "Updating moz.yaml.")
+                self.update_yaml(revision, timestamp)
+            else:
+                self.logInfo({}, "Skipping updating the moz.yaml file.")
 
-    def process_regular(self, new_revision, timestamp, ignore_modified, add_to_exports):
-        is_individual = False
-        self.process_regular_or_individual(
-            is_individual, new_revision, timestamp, ignore_modified, add_to_exports
-        )
+        if self.should_perform_step("hg-add"):
+            # So the moz.build and moz.yaml edits are registered like the rest of the
+            # stage, rather than by the next stage
+            self.repository.add_remove_files(vendor_dir, yaml_dir)
 
-    def process_individual(
-        self, new_revision, timestamp, ignore_modified, add_to_exports
-    ):
-        is_individual = True
-        self.process_regular_or_individual(
-            is_individual, new_revision, timestamp, ignore_modified, add_to_exports
+        if moz_build_error:
+            raise moz_build_error
+
+    def commit_stage(self, index, message):
+        if self.repository.working_directory_clean():
+            self.logInfo(
+                {"stage": self.stage_label(index)},
+                "{stage} changed nothing, so there is nothing to commit.",
+            )
+            return
+        self.repository.commit(message, include_unstaged=True)
+        self.logInfo({"message": message}, "Committed '{message}'.")
+
+    def fetch(self, revision):
+        if self.manifest["vendoring"].get("flavor", "regular") == "individual-files":
+            self.fetch_individual(revision)
+        else:
+            self.fetch_and_unpack(revision)
+
+    def changed_files(self):
+        # Staged, like the changes update_moz_build compares these with
+        return (
+            set(self.repository.get_changed_files("A", mode="staged")),
+            set(self.repository.get_changed_files("D", mode="staged")),
         )
 
     def get_source_host(self):
@@ -491,10 +547,11 @@ class VendorManifest(MozbuildObject):
             tmpextractdir = tempfile.TemporaryDirectory()
             try:
                 if url.startswith("file://"):
-                    with open(url[len("file://") :], "rb") as tarinput:
+                    path = urllib.request.url2pathname(urllib.parse.urlparse(url).path)
+                    with open(path, "rb") as tarinput:
                         tmptarfile.write(tarinput.read())
                 else:
-                    req = requests.get(url, stream=True)
+                    req = self.source_host.session.get(url, stream=True)
                     req.raise_for_status()
                     for data in req.iter_content(4096):
                         tmptarfile.write(data)
@@ -507,10 +564,20 @@ class VendorManifest(MozbuildObject):
                     self.logInfo({}, "Retaining wanted in-tree files.")
                     to_keep = self.convert_patterns_to_paths(
                         vendor_dir,
-                        self.manifest["vendoring"].get("keep", [])
-                        + DEFAULT_KEEP_FILES
-                        + self.manifest["vendoring"].get("patches", []),
+                        self.manifest["vendoring"].get("keep", []) + DEFAULT_KEEP_FILES,
                     )
+                    # The patches of every stage, which may live in the vendor
+                    # directory.
+                    patches = [
+                        p for stage in self.stages for p in stage_patch_patterns(stage)
+                    ]
+                    to_keep += [
+                        mozpath.normsep(os.path.relpath(p))
+                        for p in self.convert_patterns_to_paths(
+                            os.path.dirname(self.yaml_file), patches
+                        )
+                    ]
+                    to_keep = set(mozpath.normpath(p) for p in to_keep)
                 else:
                     self.logInfo({}, "Skipping retention of in-tree files.")
                     to_keep = []
@@ -519,7 +586,7 @@ class VendorManifest(MozbuildObject):
                 # We use double asterisk wildcard here to get complete list of recursive contents
                 for path in self.convert_patterns_to_paths(vendor_dir, ["**"]):
                     norm_path = mozpath.normsep(path)
-                    if norm_path not in to_keep:
+                    if mozpath.normpath(norm_path) not in to_keep:
                         mozfile.remove(norm_path)
 
                 self.logInfo({"vd": vendor_dir}, "Unpacking upstream files for {vd}.")
@@ -666,7 +733,8 @@ class VendorManifest(MozbuildObject):
                     )
                 else:
                     self.logInfo({}, "Skipping copying contents into tree.")
-                    self._extract_directory = lambda: tmpextractdir.name
+                # For the rest of the fetch stage's actions
+                self._extract_directory = lambda: tmpextractdir.name
             except Exception as e:
                 tmpextractdir.cleanup()
                 raise e
@@ -677,8 +745,8 @@ class VendorManifest(MozbuildObject):
 
         replaced = 0
         replacements = [
-            ["  release:", " %s (%s)." % (revision, timestamp)],
-            ["  revision:", " %s" % (revision)],
+            ["  release:", f" {revision} ({timestamp})."],
+            ["  revision:", f" {revision}"],
         ]
 
         for i in range(0, len(yaml)):
@@ -702,44 +770,18 @@ class VendorManifest(MozbuildObject):
         with open(self.yaml_file, "wb") as f:
             f.write(("".join(yaml)).encode("utf-8"))
 
-    def spurious_check(self, revision, ignore_modified):
-        changed_files = set([
-            os.path.abspath(f) for f in self.repository.get_changed_files(mode="staged")
-        ])
-        generated_files = set([
-            self.get_full_path(f)
-            for f in self.manifest["vendoring"].get("generated", [])
-        ])
-        changed_files = set(changed_files) - generated_files
-        if not changed_files:
-            self.logInfo({"r": revision}, "Upstream {r} hasn't modified files locally.")
-            # We almost certainly won't be here if ignore_modified was passed, because a modified
-            # local file will show up as a changed_file, but we'll be safe anyway.
-            if not ignore_modified and generated_files:
-                for g in generated_files:
-                    self.repository.clean_directory(g)
-            elif generated_files:
-                self.log(
-                    logging.CRITICAL,
-                    "vendor",
-                    {"files": generated_files},
-                    "Because you passed --ignore-modified we are not cleaning your"
-                    + " working directory, but the following files were probably"
-                    + " spuriously edited and can be reverted: {files}",
+    def run_vendoring_actions(self, revision, actions, stage_index):
+        for action in actions:
+            if action["action"] == "fetch":
+                self.fetch(revision)
+            elif action["action"] == "apply-patches":
+                self.import_local_patches(
+                    action["patches"],
+                    os.path.dirname(self.yaml_file),
+                    self.get_full_path(action.get("directory", "{vendor_dir}")),
+                    self.error_label(stage_index),
                 )
-            sys.exit(-2)
-
-        self.logInfo(
-            {"rev": revision, "num": len(changed_files)},
-            "Version '{rev}' has changed {num} files.",
-        )
-
-    def run_vendoring_actions(self, revision, actions_type="update-actions"):
-        if actions_type not in self.manifest["vendoring"]:
-            return
-
-        for action in self.manifest["vendoring"][actions_type]:
-            if action["action"] == "copy-file":
+            elif action["action"] == "copy-file":
                 src = self.get_full_path(action["from"])
                 dst = self.get_full_path(action["to"])
 
@@ -776,8 +818,8 @@ class VendorManifest(MozbuildObject):
 
                 if not os.path.isdir(src):
                     raise Exception(
-                        "Cannot move from a source directory %s that is not a directory"
-                        % src
+                        f"Cannot move from a source directory {src} "
+                        "that is not a directory"
                     )
                 os.makedirs(dst, exist_ok=True)
 
@@ -865,7 +907,12 @@ class VendorManifest(MozbuildObject):
             else:
                 assert False, "Unknown action supplied (how did this pass validation?)"
 
-    def update_moz_build(self, vendoring_dir, moz_yaml_dir, add_to_exports):
+    def update_moz_build(
+        self, vendoring_dir, moz_yaml_dir, add_to_exports, changed_before=None
+    ):
+        """Add and remove the vendored files in moz.build files. If
+        changed_before, the (added, removed) files from changed_files() before
+        the stage ran, is given, only the stage's own changes count."""
         if vendoring_dir == moz_yaml_dir:
             vendoring_dir = moz_yaml_dir = None
 
@@ -875,8 +922,14 @@ class VendorManifest(MozbuildObject):
         header_suffixes = (".h", ".hpp")
         tracked_suffixes = source_suffixes + header_suffixes
 
-        files_removed = self.repository.get_changed_files(diff_filter="D")
-        files_added = self.repository.get_changed_files(diff_filter="A")
+        # Registering the vendored changes with version control has staged them
+        # on Git, so they are no longer in the unstaged diff.
+        files_removed = self.repository.get_changed_files("D", mode="staged")
+        files_added = self.repository.get_changed_files("A", mode="staged")
+        if changed_before is not None:
+            files_added, files_removed = stage_changes(
+                files_added, files_removed, changed_before
+            )
 
         # Filter the files added to just source files we track in moz.build files.
         files_added = [f for f in files_added if f.endswith(source_suffixes)]
@@ -905,10 +958,28 @@ class VendorManifest(MozbuildObject):
             "Found {added} files added and {removed} files removed.",
         )
 
+        # Find the removed files that no moz.build mentions before adding any:
+        # an added file with the same name would make them look listed. The
+        # removals still come last, as a renamed file's old entry helps place it.
+        not_listed_message = (
+            "{f} is not listed in any moz.build file, nothing to remove"
+        )
+        files_to_remove = []
+        unlisted_files_by_name = {}
+        for f in files_removed:
+            if moz_build_mentions_file(f, moz_yaml_dir, vendoring_dir):
+                files_to_remove.append(f)
+            else:
+                unlisted_files_by_name.setdefault(os.path.basename(f), f)
+                self.logInfo({"f": f}, not_listed_message)
+
         should_abort = False
         for f in files_added:
             try:
                 add_file_to_moz_build_file(f, moz_yaml_dir, vendoring_dir)
+            except MozBuildFileAlreadyListedException as e:
+                self.logInfo({"message": str(e)}, "{message}, so it isn't added again")
+                continue
             except MozBuildRewriteException:
                 self.log(
                     logging.ERROR,
@@ -917,15 +988,27 @@ class VendorManifest(MozbuildObject):
                     "Could not add {f} to the appropriate moz.build file",
                 )
                 should_abort = True
+                continue
 
-        for f in files_removed:
+            # An added file with the same name as an unlisted removed file may be
+            # that file moved, which nothing built before, so report it for review.
+            removed = unlisted_files_by_name.get(os.path.basename(f))
+            if removed:
+                self.log(
+                    logging.ERROR,
+                    "vendor",
+                    {"f": f, "removed": removed},
+                    "Added {f} to a moz.build file, but it has the same name as "
+                    + "{removed}, which no moz.build file listed. Check whether it "
+                    + "should be built.",
+                )
+                should_abort = True
+
+        for f in files_to_remove:
             try:
                 remove_file_from_moz_build_file(f, moz_yaml_dir, vendoring_dir)
             except MozBuildFileNotListedException:
-                self.logInfo(
-                    {"f": f},
-                    "{f} is not listed in any moz.build file, nothing to remove",
-                )
+                self.logInfo({"f": f}, not_listed_message)
             except MozBuildRewriteException:
                 self.log(
                     logging.ERROR,
@@ -943,10 +1026,9 @@ class VendorManifest(MozbuildObject):
                 "This is a deficiency in ./mach vendor . "
                 + "Please review the affected files before committing.",
             )
-            # Exit with -1 to distinguish this from the Exception case of exiting with 1
-            sys.exit(-1)
+            raise MozBuildUpdateError("Could not update every moz.build file")
 
-    def import_local_patches(self, patches, yaml_dir, vendor_dir):
+    def import_local_patches(self, patches, yaml_dir, vendor_dir, stage_label=None):
         self.logInfo({}, "Importing local patches...")
         try:
             for patch in self.convert_patterns_to_paths(yaml_dir, patches):
@@ -998,8 +1080,9 @@ class VendorManifest(MozbuildObject):
                         os.unlink(reject_path)
 
         except Exception as e:
-            msgs = [f"Could not apply {patch}, possible reasons:"]
-            msgs.append(" - You ran --patch-mode=only before running --patch-mode=none")
+            prefix = f"{stage_label}: " if stage_label else ""
+            msgs = [f"{prefix}Could not apply {patch}, possible reasons:"]
+            msgs.append(" - You ran this stage before the stages it builds on")
             msgs.append(" - You tried to apply the patches twice")
             msgs.append(
                 " - The library update has modified the files so the patch no longer applies cleanly"

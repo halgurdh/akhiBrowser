@@ -146,7 +146,6 @@ set_config("MOZ_OPTIMIZE", moz_optimize)
 @depends(
     target, moz_optimize, configured_moz_optimize_flags, forced_pgo_optimization_level
 )
-@imports(_from="mozshellutil", _import="split")
 def moz_optimize_flags(
     target, moz_optimize, configured_moz_optimize_flags, forced_pgo_optimization_level
 ):
@@ -909,18 +908,25 @@ def using_buildcache(ccache, ccache_is_buildcache):
     return ccache and ccache_is_buildcache
 
 
+def get_sccache_version(path):
+    return Version(check_cmd_output(path, "--version").rstrip().split()[-1])
+
+
+@depends(ccache, when=using_sccache)
+def sccache_version(ccache):
+    return get_sccache_version(ccache)
+
+
 option(env="RUSTC_WRAPPER", nargs=1, help="Wrap rust compilation with given tool")
 
 
-@depends(ccache, ccache_is_sccache, "RUSTC_WRAPPER")
+@depends(ccache, sccache_version, "RUSTC_WRAPPER")
 @imports(_from="textwrap", _import="dedent")
 @imports("os")
-def check_sccache_version(ccache, ccache_is_sccache, rustc_wrapper):
+def check_sccache_version(ccache, sccache_version, rustc_wrapper):
     sccache_min_version = Version("0.2.13")
 
-    def check_version(path):
-        out = check_cmd_output(path, "--version")
-        version = Version(out.rstrip().split()[-1])
+    def check_version(path, version):
         if version < sccache_min_version:
             die(
                 dedent(
@@ -936,13 +942,13 @@ def check_sccache_version(ccache, ccache_is_sccache, rustc_wrapper):
                 version,
             )
 
-    if ccache and ccache_is_sccache:
-        check_version(ccache)
+    if sccache_version:
+        check_version(ccache, sccache_version)
 
     if rustc_wrapper and (
         os.path.splitext(os.path.basename(rustc_wrapper[0]))[0].lower() == "sccache"
     ):
-        check_version(rustc_wrapper[0])
+        check_version(rustc_wrapper[0], get_sccache_version(rustc_wrapper[0]))
 
 
 set_config("MOZ_USING_CCACHE", using_ccache)
@@ -1017,6 +1023,13 @@ option(
     env="SCCACHE_BASEDIRS",
     nargs=1,
     help="Base directories sccache rewrites to relative paths for cache keys",
+)
+
+option(
+    env="SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS",
+    nargs=1,
+    help="Environment variables sccache keeps verbatim in Rust cache keys "
+    "despite SCCACHE_BASEDIRS",
 )
 
 
@@ -1336,12 +1349,20 @@ target_multiarch_dir = multiarch_dir(target)
 host_multiarch_dir = multiarch_dir(host)
 
 
+@depends_if(sccache_version)
+def sccache_basedirs_safe(version):
+    # Before 0.20, the preprocessor cache, on by default with the local disk
+    # cache, could hand one checkout's object file to another whose headers
+    # differ: https://github.com/mozilla/sccache/issues/2863
+    return version >= "0.20.0"
+
+
 @depends(
     build_environment,
     target_sysroot.path,
     valid_windows_sdk_dir,
     vc_path,
-    when=using_sccache & moz_automation,
+    when=sccache_basedirs_safe,
 )
 @imports("os")
 def default_sccache_basedirs(build_env, sysroot_path, windows_sdk_dir, vc_path):
@@ -1350,11 +1371,6 @@ def default_sccache_basedirs(build_env, sysroot_path, windows_sdk_dir, vc_path):
     # same cache entries instead of missing on differing absolute paths. These
     # are the same directories as the path remapping below: the object and
     # source directories, plus the sysroot and SDKs.
-    #
-    # This is limited to automation, whose remote cache doesn't use
-    # preprocessor cache mode. Combined with the local disk cache, it can hand
-    # one checkout's object file to another whose headers differ:
-    # https://github.com/mozilla/sccache/issues/2863
     basedirs = [build_env.topobjdir, build_env.topsrcdir]
     if sysroot_path:
         basedirs.append(sysroot_path)
@@ -1373,6 +1389,20 @@ def sccache_basedirs(basedirs, default_basedirs, using_sccache):
 
     # Don't override a value the developer set explicitly.
     return basedirs[0] if basedirs else default_basedirs
+
+
+@depends("SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS", sccache_basedirs, using_sccache)
+def sccache_basedirs_verbatim_env_deps(value, basedirs, using_sccache):
+    if not using_sccache:
+        return
+    if value.origin != "default":
+        return value[0] if value else None
+    # sccache strips the base directories from the values of environment
+    # variables a crate reads with env!, so without this, a crate embedding
+    # its own path would be reused from another checkout with that
+    # checkout's path in it.
+    if basedirs:
+        return "CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH"
 
 
 @template
@@ -1397,6 +1427,7 @@ def compiler_cache_config(**kwargs):
 
 compiler_cache_environment = compiler_cache_config(
     SCCACHE_BASEDIRS=sccache_basedirs,
+    SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=sccache_basedirs_verbatim_env_deps,
     SCCACHE_CLIENT_SIDE=sccache_client_side,
     SCCACHE_DIR=sccache_dir,
     SCCACHE_MAX_FRAME_LENGTH=sccache_max_frame_length,
@@ -1544,7 +1575,6 @@ def compiler(
         compiler_cache_environment,
     )
     @checking("whether %s can be used" % what, lambda x: bool(x))
-    @imports(_from="mozshellutil", _import="quote")
     @imports("os")
     def valid_compiler(
         configure_cache,
@@ -1961,7 +1991,6 @@ def select_linker_tmpl(host_or_target):
     @deps
     @checking(f"for {host_or_target_str} linker", lambda x: x.KIND)
     @imports("os")
-    @imports("shutil")
     def select_linker(
         linker, c_compiler, developer_options, toolchain_flags, target, stdcxx_compat
     ):
@@ -2158,13 +2187,18 @@ def linker_ldflags_tmpl(host_or_target):
                     android_sysroot, target.toolchain, android_version
                 ),
             ]
-        if (
-            developer_options
-            and linker
-            and linker.KIND == "lld"
-            and target.kernel != "WINNT"
-        ):
-            flags.append("-Wl,-O0")
+        if linker and linker.KIND == "lld" and target.kernel != "WINNT":
+            # Unlocks lld's branch-to-branch optimization, which only seem profitable on Linux.
+            if (
+                not developer_options
+                and target.kernel == "Linux"
+                and target.os == "GNU"
+            ):
+                level = 2
+            else:
+                level = 0
+            flags.append(f"-Wl,-O{level}")
+
         return flags
 
     return linker_ldflags
@@ -3012,18 +3046,29 @@ def security_hardening_cflags(
             flags.append("-fstack-protector-strong")
             ldflags.append("-fstack-protector-strong")
 
+            # fstack-clash-protection -----------------------------
+            # Probe each page of a large stack allocation so it can't jump over
+            # the guard page.  clang doesn't support it on Windows/macOS/iOS/
+            # OpenBSD.  The table gives, per target CPU, the minimum clang and
+            # gcc version supporting the flag: the common CPUs are covered by the
+            # minimum compilers we accept (clang 19, gcc 11.1), while riscv64 and
+            # loongarch64 gained support later.
+            clash_protection_min_version = {
+                "x86": {"clang": "19", "gcc": "11.1"},
+                "x86_64": {"clang": "19", "gcc": "11.1"},
+                "ppc64": {"clang": "19", "gcc": "11.1"},
+                "s390x": {"clang": "19", "gcc": "11.1"},
+                "aarch64": {"clang": "19", "gcc": "11.1"},
+                "riscv64": {"clang": "22.1.8", "gcc": "14"},
+                "loongarch64": {"clang": "23.1.0", "gcc": "14"},
+            }
+            min_version = clash_protection_min_version.get(target.cpu, {}).get(
+                c_compiler.type
+            )
             if (
-                c_compiler.type == "clang"
-                and target.os not in ("WINNT", "OSX", "OpenBSD", "iOS")
-                and (
-                    (
-                        c_compiler.version >= "11.0.1"
-                        and target.cpu in ("x86", "x86_64", "ppc64", "s390x")
-                    )
-                    or (c_compiler.version >= "18.1.0" and target.cpu == "aarch64")
-                    or (c_compiler.version >= "22.1.8" and target.cpu == "riscv64")
-                    or (c_compiler.version >= "23.1.0" and target.cpu == "loongarch64")
-                )
+                target.os not in ("WINNT", "OSX", "OpenBSD", "iOS")
+                and min_version
+                and c_compiler.version >= min_version
             ):
                 flags.append("-fstack-clash-protection")
                 ldflags.append("-fstack-clash-protection")
@@ -3247,7 +3292,6 @@ set_define("MOZ_CODE_COVERAGE", code_coverage)
 
 @depends(target, c_compiler, build_environment, moz_automation, when=code_coverage)
 @imports("os")
-@imports("re")
 @imports(_from="__builtin__", _import="open")
 def coverage_cflags(target, c_compiler, build_env, moz_automation):
     cflags = ["--coverage"]
@@ -3533,8 +3577,17 @@ def defines_cpp_flags(c_compiler, build_environment, build_project):
     return ["-DMOZILLA_CLIENT", flag, f"{build_environment.topobjdir}/{config_h}"]
 
 
-set_config("OS_COMPILE_CFLAGS", defines_cpp_flags)
-set_config("OS_COMPILE_CXXFLAGS", defines_cpp_flags)
+@depends(defines_cpp_flags, c_compiler)
+def os_compile_flags(defines_cpp_flags, c_compiler):
+    flags = list(defines_cpp_flags)
+    # Disable new optimization that causes performance regressions.
+    if c_compiler.type in ("clang", "clang-cl") and c_compiler.version >= "23.1.0":
+        flags.append("-mllvm=-slp-copyable-elements=false")
+    return flags
+
+
+set_config("OS_COMPILE_CFLAGS", os_compile_flags)
+set_config("OS_COMPILE_CXXFLAGS", os_compile_flags)
 
 
 # Support various fuzzing options
@@ -3751,9 +3804,7 @@ set_config("AR_FLAGS", target_ar_config.flags)
 @depends(c_compiler, extra_toolchain_flags, target_ar, target_ar_config)
 @checking("whether ar supports response files")
 @imports("os")
-@imports(_from="__builtin__", _import="FileNotFoundError")
 @imports(_from="__builtin__", _import="open")
-@imports(_from="mozbuild.configure.util", _import="LineIO")
 def ar_supports_response_files(c_compiler, extra_toolchain_flags, ar, ar_config):
     lib_path = list_path = None
     with create_temporary_file(suffix=".o") as obj_path:

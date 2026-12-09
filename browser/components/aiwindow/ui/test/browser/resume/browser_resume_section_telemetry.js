@@ -5,25 +5,26 @@
 
 let win;
 
+useFilePrefs(RESUME_ACTIVITY_PREFS);
+
 add_setup(async function () {
-  await SpecialPowers.pushPrefEnv({ set: RESUME_ACTIVITY_PREFS });
   win = await openSharedAIWindow();
 });
 
 describe("Resume section telemetry", () => {
-  let sandbox;
   let stubs;
 
-  beforeEach(() => {
-    sandbox = sinon.createSandbox();
-    Services.fog.testResetFOG();
+  useTelemetry();
+
+  afterEach(() => {
+    ResumeActivity.clearSectionHiddenForSession();
   });
+
+  const sandbox = useSandbox();
 
   afterEach(async () => {
     await stubs?.cleanup();
     stubs = null;
-    sandbox.restore();
-    _resetResumeSectionHiddenForTesting();
   });
 
   describe("with three cards", () => {
@@ -90,15 +91,10 @@ describe("Resume section telemetry", () => {
       await waitForDisplayed(aiWindow);
       const card = section.shadowRoot.querySelector("smartwindow-resume-card");
 
-      // The close button only appears while the card is hovered.
-      EventUtils.synthesizeMouseAtCenter(
-        card,
-        { type: "mousemove" },
-        card.documentGlobal
-      );
-      synthesizeClick(card.shadowRoot.querySelector(".resume-card-dismiss"));
+      await clickResumeCardMenuItem(card, "aiwindow-resume-card-dismiss-menu");
 
-      await TestUtils.waitForCondition(
+      await waitForChange(
+        section.shadowRoot,
         () =>
           section.shadowRoot.querySelectorAll("smartwindow-resume-card")
             .length === 2,
@@ -124,8 +120,9 @@ describe("Resume section telemetry", () => {
       aiWindow = await openOnlyAIWindowTab(win);
       ({ section } = await waitForResumeCard(aiWindow));
       await waitForDisplayed(aiWindow);
-      Services.fog.testResetFOG();
     });
+
+    useTelemetry();
 
     it("does not record cards that finish loading", async () => {
       // A restored chat hides the section while its cards are still loading.
@@ -177,7 +174,7 @@ describe("Resume section telemetry", () => {
 
     beforeEach(async () => {
       stubs = await stubResumeActivityGeneration(sandbox);
-      ResumeActivity.dismissMemory("memory-1");
+      ResumeActivity.dismissMemory(stubs.memories[0].id);
       aiWindow = await openOnlyAIWindowTab(win);
     });
 

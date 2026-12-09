@@ -620,7 +620,15 @@
   gen_boilerplate: false
 
 - name: AssertClass
-  gen_boilerplate: false
+  operands:
+    object: Object
+  arguments:
+    clasp: const JSClass*
+  type_policy: none
+  alias_set: none
+  guard: true
+  generate_lir: true
+  lir_temps: 1
 
 - name: AssertShape
   operands:
@@ -1159,6 +1167,15 @@
   possibly_calls: true
   generate_lir: true
 
+- name: CloneObject
+  operands:
+    value: Value
+  arguments:
+    propertyCount: uint32_t
+  result_type: Object
+  possibly_calls: true
+  generate_lir: true
+
 - name: ToPropertyKeyCache
   operands:
     input: Value
@@ -1387,7 +1404,17 @@
   gen_boilerplate: false
 
 - name: BigIntPtrBitNot
-  gen_boilerplate: false
+  operands:
+    input: IntPtr
+  type_policy: none
+  result_type: IntPtr
+  movable: true
+  folds_to: custom
+  congruent_to: if_operands_equal
+  alias_set: none
+  can_recover: true
+  clone: true
+  generate_lir: true
 
 - name: Int32ToStringWithBase
   operands:
@@ -2365,7 +2392,19 @@
   gen_boilerplate: false
 
 - name: StoreHoleValueElement
-  gen_boilerplate: false
+  doc: |
+    Stores MagicValue(JS_ELEMENTS_HOLE) and marks the elements as non-packed.
+  operands:
+    elements: Elements
+    index: Int32
+  type_policy: none
+  result_type: None
+  alias_set:
+    store:
+      - Element
+      - ObjectFields
+  clone: true
+  generate_lir: true
 
 - name: StoreElementHole
   gen_boilerplate: false
@@ -3893,7 +3932,23 @@
   lir_result_type: none
 
 - name: Generator
-  gen_boilerplate: false
+  doc: |
+    Allocate the generator object for a frame.
+  operands:
+    callee: Object
+    environmentChain: Object
+    argsObject: Value
+  result_type: Object
+  possibly_calls: true
+  generate_lir: true
+
+- name: ModuleGenerator
+  operands:
+    module: Object
+    environmentChain: Object
+  result_type: Object
+  possibly_calls: true
+  generate_lir: true
 
 - name: CanSkipAwait
   operands:
@@ -4024,6 +4079,14 @@
   result_type: Object
   # May throw if prototype is neither an object nor null.
   guard: true
+  possibly_calls: true
+  generate_lir: true
+
+- name: CloneObjectCopyInto
+  operands:
+    target: Object
+    source: Value
+  result_type: Object
   possibly_calls: true
   generate_lir: true
 
@@ -5052,22 +5115,33 @@
 - name: WasmPrepareResume
   doc: |
     Prepares a resume: validates the continuation (null/resumable checks that
-    trap on failure) and returns the destination paramsArea pointer (the resumer's
-    resumeParamsArea for a fresh continuation, or the suspender's advertised
-    suspendResultsArea for a suspended one). Emitted for every resume, so the
-    resumability check happens here. resumeParamsArea is an MWasmStackResultArea
-    (empty when the cont takes no params), read via ->base() at codegen.
+    trap on failure) and returns the resume target's unboundParamsArea, where
+    the params not bound by cont.bind are written. Emitted for every resume, so
+    the resumability check happens here.
   operands:
     cont: WasmAnyRef
-    resumeParamsArea: StackResults
   arguments:
     trapSiteDesc: wasm::TrapSiteDesc
   result_type: Pointer
   guard: true
   type_policy: none
+  generate_lir: true
 
 - name: WasmResume
   gen_boilerplate: false
+
+# Advances the resume target's unboundParamsArea by boundBytes and moves the
+# ContStack from inputCont to outputCont.
+- name: WasmFinishContBind
+  operands:
+    inputCont: WasmAnyRef
+    outputCont: WasmAnyRef
+  arguments:
+    boundBytes: uint32_t
+  guard: true
+  type_policy: none
+  generate_lir: true
+  lir_temps: 1
 #endif
 
 - name: WasmSelect

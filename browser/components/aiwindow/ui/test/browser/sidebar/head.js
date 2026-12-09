@@ -3,30 +3,22 @@
 
 "use strict";
 
-/* import-globals-from ../head.js */
+/* import-globals-from ../head-common.js */
 Services.scriptloader.loadSubScript(
-  new URL("../head.js", getRootDirectory(gTestPath)).href,
+  new URL("head-common.js", getRootDirectory(gTestPath)).href,
   this
 );
 
-const { MockEngineManager } = ChromeUtils.importESModule(
-  "resource://testing-common/AIWindowTestUtils.sys.mjs"
-);
-
 /**
- * Opens the Smart Window a file's tests share, with model requests mocked.
- * Both are cleaned up after the file's tests.
+ * Shares one Smart Window among the tests of the enclosing `describe`, with
+ * the sidebar opening by default. Each test starts on a fresh Smart Window tab.
  *
- * @returns {Promise<{win: ChromeWindow, mockEngine: MockEngineManager}>}
+ * @param {object} [options] - As for `useSharedAIWindow()`.
+ * @returns {AIWindowTestPage}
  */
-async function openSidebarTestWindow() {
-  await SpecialPowers.pushPrefEnv({
-    set: [["browser.smartwindow.sidebar.openByDefault", true]],
-  });
-  const mockEngine = new MockEngineManager();
-  registerCleanupFunction(() => mockEngine.cleanupMocks());
-  const win = await openSharedAIWindow();
-  return { win, mockEngine };
+function useSidebarTestWindow(options) {
+  useFilePrefs([["browser.smartwindow.sidebar.openByDefault", true]]);
+  return useSharedAIWindow(options);
 }
 
 /**

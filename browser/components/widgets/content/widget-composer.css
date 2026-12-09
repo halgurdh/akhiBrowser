@@ -31,14 +31,9 @@
 }
 
 .tip {
-  --promo-border-color-vibrant: color-mix(in lch, currentColor 12%, transparent);
   --font-size-heading-medium: 1em;
   font-size: var(--font-size-small);
   margin-block-end: var(--space-xxlarge);
-
-  @media (prefers-contrast) {
-    --promo-border-color-vibrant: var(--border-color);
-  }
 
   @media (forced-colors) {
     --promo-background-color-vibrant: var(--background-color-canvas);
@@ -55,14 +50,8 @@
 }
 
 .tip-body {
-  & ul {
-    margin-block: 0;
-    padding-inline-start: var(--space-large);
-  }
-
-  & p {
-    margin-block: 0;
-  }
+  margin-block: 0;
+  padding-inline-start: var(--space-large);
 }
 
 .examples {
@@ -228,9 +217,17 @@
   }
 }
 
+.chips,
 textarea,
 .actions {
   position: relative;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xsmall);
+  margin: var(--space-medium) var(--space-large) 0;
 }
 
 textarea {

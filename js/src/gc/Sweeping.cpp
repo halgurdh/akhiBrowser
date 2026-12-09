@@ -952,9 +952,7 @@ void GCRuntime::moveToNextSweepGroup() {
 
   if (abortSweepAfterCurrentGroup) {
     markTask.join();
-    for (auto& marker : markers) {
-      marker->reset();
-    }
+    resetMarkingWork();
 
     // Abort collection of subsequent sweep groups.
     for (SweepGroupZonesIter zone(this); !zone.done(); zone.next()) {
@@ -966,6 +964,9 @@ void GCRuntime::moveToNextSweepGroup() {
       WeakMapBase::unmarkZone(zone);
 #ifdef DEBUG
       zone->cellsToAssertNotGray().clearAndFree();
+#endif
+#ifdef JS_GC_CONCURRENT_MARKING
+      zone->objectsToShrinkSlots().clearAndFree();
 #endif
     }
 
@@ -1695,6 +1696,19 @@ void GCRuntime::sweepEmbeddingWeakPointers(JS::GCContext* gcx) {
   callFinalizeCallbacks(gcx, JSFINALIZE_GROUP_START);
 }
 
+#ifdef JS_GC_CONCURRENT_MARKING
+void GCRuntime::shrinkSlotsDeferredWhileMarking(Zone* zone) {
+  MOZ_ASSERT(zone->isGCSweeping());
+
+  auto& objects = zone->objectsToShrinkSlots();
+  for (NativeObject* obj : objects) {
+    MOZ_ASSERT(!IsAboutToBeFinalizedUnbarriered(obj));
+    obj->shrinkSlotsAfterConcurrentMarking(nursery());
+  }
+  objects.clearAndFree();
+}
+#endif
+
 IncrementalProgress GCRuntime::beginSweepingSweepGroup(JS::GCContext* gcx,
                                                        SliceBudget& budget) {
   /*
@@ -1848,6 +1862,9 @@ IncrementalProgress GCRuntime::beginSweepingSweepGroup(JS::GCContext* gcx,
     constexpr AllocKinds backgroundKinds =
         BackgroundObjectFinalizePhase + BackgroundTrivialFinalizePhase;
     initBackgroundSweep(zone, gcx, backgroundKinds);
+#ifdef JS_GC_CONCURRENT_MARKING
+    shrinkSlotsDeferredWhileMarking(zone);
+#endif
   }
 
   MOZ_ASSERT(!sweepZone);

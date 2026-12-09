@@ -78,6 +78,8 @@ tags = "os_integration"
 
 ["browser_bookmark_menu_ctrl_click.js"]
 
+["browser_bookmark_menu_drag_into_subfolder.js"]
+
 ["browser_bookmark_open_all_in_tabs.js"]
 
 ["browser_bookmark_popup.js"]
@@ -96,9 +98,6 @@ support-files = ["bookmarklet_windowOpen_dummy.html"]
 ["browser_bookmarksProperties.js"]
 
 ["browser_bookmarks_change_title.js"]
-skip-if = [
-  "os == 'mac' && os_version == '15.30' && arch == 'aarch64' && opt", # Bug 1961550
-]
 
 ["browser_bookmarks_change_url.js"]
 

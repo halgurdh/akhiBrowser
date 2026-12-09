@@ -19,7 +19,7 @@ import mozilla.components.feature.tab.collections.Tab as ComponentTab
 import mozilla.components.feature.tab.collections.TabCollection
 import mozilla.components.feature.tab.collections.ext.invoke
 import mozilla.components.feature.tabs.TabsUseCases
-import mozilla.components.service.nimbus.messaging.Message
+import mozilla.components.service.nimbus.messaging.MessageAction
 import mozilla.telemetry.glean.private.NoExtras
 import org.mozilla.fenix.GleanMetrics.Collections
 import org.mozilla.fenix.GleanMetrics.HomeBookmarks
@@ -66,11 +66,14 @@ interface SessionControlController {
     /** @see [CollectionInteractor.onToggleCollectionExpanded] */
     fun handleToggleCollectionExpanded(collection: TabCollection, expand: Boolean)
 
+    /** @see [MessageCardInteractor.onMessageDisplayed] */
+    fun handleMessageDisplayed(id: String)
+
     /** @see [MessageCardInteractor.onMessageClicked] */
-    fun handleMessageClicked(message: Message)
+    fun handleMessageClicked(id: String, actionName: MessageController.ActionName, messageAction: MessageAction)
 
     /** @see [MessageCardInteractor.onMessageClosedClicked] */
-    fun handleMessageClosed(message: Message)
+    fun handleMessageClosed(id: String)
 
     /** @see [WallpaperInteractor.showWallpapersOnboardingDialog] */
     fun handleShowWallpapersOnboardingDialog(state: WallpaperState): Boolean
@@ -254,12 +257,20 @@ class DefaultSessionControlController(
         )
     }
 
-    override fun handleMessageClicked(message: Message) {
-        messageController.onMessagePressed(message)
+    override fun handleMessageDisplayed(id: String) {
+        messageController.onMessageDisplayed(id)
     }
 
-    override fun handleMessageClosed(message: Message) {
-        messageController.onMessageDismissed(message)
+    override fun handleMessageClicked(
+        id: String,
+        actionName: MessageController.ActionName,
+        messageAction: MessageAction,
+    ) {
+        messageController.onMessagePressed(id, actionName, messageAction)
+    }
+
+    override fun handleMessageClosed(id: String) {
+        messageController.onMessageDismissed(id)
     }
 
     override fun handleReportSessionMetrics(state: AppState) {

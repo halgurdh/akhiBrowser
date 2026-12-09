@@ -20,6 +20,7 @@
 #include "jsapi.h"
 
 #include "gc/GC.h"
+#include "gc/Scheduling.h"
 #include "jit/Ion.h"  // js::jit::CPUFlagsHaveBeenComputed
 #include "jit/JitOptions.h"
 #include "jit/Simulator.h"
@@ -51,6 +52,11 @@ bool shell::enableToSource = false;
 bool shell::dumpEntrainedVariables = false;
 bool shell::OOM_printAllocationCount = false;
 #endif
+
+static constexpr size_t MB = 1024 * 1024;
+
+const size_t DefaultMainThreadNurseryMaxBytes = JS::DefaultNurseryMaxBytes;
+const size_t DefaultWorkerNurseryMaxBytes = JS::DefaultNurseryMaxBytes;
 
 #ifndef __wasi__
 MOZ_RUNINIT Vector<const char*, 5, SystemAllocPolicy>
@@ -251,9 +257,6 @@ bool shell::InitOptionParser() {
       !gOptions.addStringOption(
           '\0', "ion-range-analysis", "on/off",
           "Range analysis (default: on, off to disable)") ||
-      !gOptions.addStringOption(
-          '\0', "ion-instruction-reordering", "on/off",
-          "Instruction reordering (default: off, on to enable)") ||
       !gOptions.addStringOption(
           '\0', "ion-optimize-shapeguards", "on/off",
           "Eliminate redundant shape guards (default: on, off to disable)") ||
@@ -542,9 +545,14 @@ bool shell::InitOptionParser() {
                              "NUMBER of instructions.",
                              -1) ||
 #endif
-      !gOptions.addIntOption('\0', "nursery-size", "SIZE-MB",
-                             "Set the maximum nursery size in MB",
-                             JS::DefaultNurseryMaxBytes / 1024 / 1024) ||
+      !gOptions.addIntOption(
+          '\0', "nursery-size", "SIZE-MB",
+          "Set the maximum nursery size for the main runtime in MB",
+          DefaultMainThreadNurseryMaxBytes / MB) ||
+      !gOptions.addIntOption(
+          '\0', "worker-nursery-size", "SIZE-MB",
+          "Set the maximum nursery size for the worker threads in MB",
+          DefaultWorkerNurseryMaxBytes / MB) ||
 #ifdef JS_GC_ZEAL
       !gOptions.addStringOption('z', "gc-zeal", "LEVEL(;LEVEL)*[,N]",
                                 gc::ZealModeHelpText) ||
@@ -609,8 +617,6 @@ bool shell::InitOptionParser() {
           "Enable WebAssembly js-string-builtins proposal.") ||
       !gOptions.addBoolOption('\0', "enable-iterator-sequencing",
                               "Enable Iterator Sequencing") ||
-      !gOptions.addBoolOption('\0', "enable-error-iserror",
-                              "Enable Error.isError") ||
       !gOptions.addBoolOption('\0', "enable-error-stack-trace-limit",
                               "Enable Error.stackTraceLimit") ||
       !gOptions.addBoolOption('\0', "enable-iterator-range",
@@ -746,6 +752,26 @@ static bool SetGCParameterFromArg(JSContext* cx, const char* arg) {
   }
 
   return true;
+}
+
+static bool CheckNurserySizeOption(const char* name, bool isMainThreadOption) {
+  int sizeMB = gOptions.getIntOption(name);
+  size_t maxMB = gc::MaxNurseryBytesParam / MB;
+  if (sizeMB <= 0 || size_t(sizeMB) > maxMB) {
+    fprintf(stderr, "Error: --%s must be between 1 and %zu\n", name, maxMB);
+    if (sizeMB == 0 && isMainThreadOption) {
+      fprintf(stderr,
+              "The nursery can be disabled by passing the --no-ggc option\n");
+    }
+    return false;
+  }
+  return true;
+}
+
+static size_t NurserySizeOptionBytes(const char* name) {
+  int sizeMB = gOptions.getIntOption(name);
+  MOZ_ASSERT(sizeMB > 0 && size_t(sizeMB) <= gc::MaxNurseryBytesParam / MB);
+  return size_t(sizeMB) * MB;
 }
 
 static bool SetGlobalJITOptions();
@@ -911,9 +937,6 @@ bool shell::SetGlobalOptionsPreJSInit() {
   // If you're adding a new feature, consider using --setpref instead.
   if (gOptions.getBoolOption("enable-atomics-pause")) {
     JS::Prefs::setAtStartup_experimental_atomics_pause(true);
-  }
-  if (gOptions.getBoolOption("enable-error-iserror")) {
-    JS::Prefs::set_experimental_error_iserror(true);
   }
 
   bool symbolsAsWeakMapKeys = true;
@@ -1321,6 +1344,15 @@ bool shell::SetMainThreadContextOptions(JSContext* cx) {
   }
 #endif  // __wasi__
 
+  // Validate both nursery sizes here so that an invalid worker nursery size is
+  // reported at startup rather than when a worker is created.
+  if (!CheckNurserySizeOption("nursery-size", true) ||
+      !CheckNurserySizeOption("worker-nursery-size", false)) {
+    return false;
+  }
+  JS_SetGCParameter(cx, JSGC_MAX_NURSERY_BYTES,
+                    NurserySizeOptionBytes("nursery-size"));
+
   enableToSource = !gOptions.getBoolOption("disable-tosource");
 
   if (const char* str = gOptions.getStringOption("shared-memory")) {
@@ -1364,7 +1396,9 @@ bool shell::SetMainThreadContextOptions(JSContext* cx) {
 }
 
 bool shell::SetWorkerContextOptions(JSContext* cx) {
-  // TODO: Worker-specific options will go here.
+  JS_SetGCParameter(cx, JSGC_MAX_NURSERY_BYTES,
+                    NurserySizeOptionBytes("worker-nursery-size"));
+
   return SetCommonContextOptions(cx);
 }
 
@@ -1461,7 +1495,7 @@ static bool SetGlobalJITOptions() {
   if (const char* str = gOptions.getStringOption("spectre-mitigations")) {
     if (strcmp(str, "on") == 0) {
 #if defined(JS_CODEGEN_RISCV64) || defined(JS_CODEGEN_LOONG64) || \
-    defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_WASM32)
+    defined(JS_CODEGEN_MIPS64)
       // MacroAssembler::spectreZeroRegister and MacroAssembler::spectreMovePtr
       // are not implemented for these targets.
       fprintf(
@@ -1591,17 +1625,6 @@ static bool SetGlobalJITOptions() {
       jit::JitOptions.disableRedundantGCBarriers = true;
     } else {
       return OptionFailure("ion-optimize-gcbarriers", str);
-    }
-  }
-
-  if (const char* str =
-          gOptions.getStringOption("ion-instruction-reordering")) {
-    if (strcmp(str, "on") == 0) {
-      jit::JitOptions.disableInstructionReordering = false;
-    } else if (strcmp(str, "off") == 0) {
-      jit::JitOptions.disableInstructionReordering = true;
-    } else {
-      return OptionFailure("ion-instruction-reordering", str);
     }
   }
 
@@ -1935,15 +1958,6 @@ static bool SetContextJITOptions(JSContext* cx) {
 
 static bool SetContextGCOptions(JSContext* cx) {
   JS_SetGCParameter(cx, JSGC_MAX_BYTES, 0xffffffff);
-
-  size_t nurseryBytes = gOptions.getIntOption("nursery-size") * 1024L * 1024L;
-  if (nurseryBytes == 0) {
-    fprintf(stderr, "Error: --nursery-size parameter must be non-zero.\n");
-    fprintf(stderr,
-            "The nursery can be disabled by passing the --no-ggc option.\n");
-    return false;
-  }
-  JS_SetGCParameter(cx, JSGC_MAX_NURSERY_BYTES, nurseryBytes);
 
   size_t availMemMB = gOptions.getIntOption("available-memory");
   if (availMemMB > 0) {

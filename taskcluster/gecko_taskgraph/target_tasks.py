@@ -58,6 +58,7 @@ UNCOMMON_TRY_TASK_LABELS = [
     r"-artifact[/-]",  # Artifact build test jobs - Bug 1945658
     r"-ccov",
     r"-profiling-",  # talos/raptor profiling jobs are run too often
+    r"-test-verify-path",  # Expensive, bug 2098497
     r"-32-.*-webgpu",  # webgpu gets little benefit from these tests.
     r"-asan-.*-webgpu",
     r"-tsan-.*-webgpu",
@@ -872,8 +873,6 @@ def target_tasks_custom_car_perf_testing(full_task_graph, parameters, graph_conf
         attributes = task.attributes
         if attributes.get("unittest_suite") != "raptor":
             return False
-        if attributes.get("ab_profiles"):
-            return False
 
         try_name = attributes.get("raptor_try_name")
         if "network-bench" in try_name and "linux" not in platform:
@@ -928,7 +927,7 @@ def target_tasks_general_perf_testing(full_task_graph, parameters, graph_config)
             return False
 
         # Bug 1867669 - Temporarily disable all live site tests
-        if "live" in try_name and "sheriffed" not in try_name:
+        if "live" in try_name:
             return False
 
         if "network-bench" in try_name:
@@ -937,10 +936,6 @@ def target_tasks_general_perf_testing(full_task_graph, parameters, graph_config)
         # Desktop selection
         if accept_raptor_desktop_build(platform):
             # Select some browsertime tasks as desktop smoke-tests
-            if "responsiveness" in try_name and "chrome" in try_name:
-                # Disabled chrome responsiveness tests temporarily in bug 1898351
-                # due to frequent failures
-                return False
             # Bug 1961141 - Disable unity webgl for chrome windows
             if "chrome-unity-webgl" in try_name and "windows11" in platform:
                 return False
@@ -990,8 +985,6 @@ def target_tasks_general_perf_testing(full_task_graph, parameters, graph_config)
                 if "-power" in try_name:
                     return True
 
-            if "geckoview" in try_name:
-                return False
             # Select browsertime-specific tests
             if "browsertime" in try_name:
                 # Don't run android CaR sp tests as we already have a cron for this.
@@ -1006,35 +999,6 @@ def target_tasks_general_perf_testing(full_task_graph, parameters, graph_config)
                 if "motionmark" in try_name and "1-3" in try_name:
                     if "chrome-m" in try_name:
                         return True
-        return False
-
-    return [l for l, t in full_task_graph.tasks.items() if filter(t)]
-
-
-@register_target_task("geckoview-perftest")
-def target_tasks_geckoview_perftest(full_task_graph, parameters, graph_config):
-    """
-    Select tasks required for running geckoview tests 2 times a week.
-    """
-
-    def filter(task):
-        platform = task.attributes.get("test_platform")
-        attributes = task.attributes
-        if attributes.get("unittest_suite") != "raptor":
-            return False
-
-        if accept_raptor_android_build(platform):
-            try_name = attributes.get("raptor_try_name")
-            # Bug 2014270 - Disable speedometer2 on production branches
-            if "speedometer2" in try_name:
-                return False
-            if "geckoview" in try_name and "browsertime" in try_name:
-                if "hw-s24" in platform and "speedometer3" not in try_name:
-                    return False
-                if "live" in try_name and "cnn-amp" not in try_name:
-                    return False
-                return True
-
         return False
 
     return [l for l, t in full_task_graph.tasks.items() if filter(t)]
@@ -1607,9 +1571,6 @@ def target_tasks_daily_beta_perf(full_task_graph, parameters, graph_config):
                     return True
                 if "benchmark" in try_name:
                     return True
-        elif accept_raptor_android_build(platform):
-            if "browsertime" and "geckoview" in try_name:
-                return False
 
         return False
 
@@ -1667,9 +1628,6 @@ def target_tasks_weekly_release_perf(full_task_graph, parameters, graph_config):
                     return True
                 if "youtube-playback" in try_name:
                     return True
-        elif accept_raptor_android_build(platform):
-            if "browsertime" and "geckoview" in try_name:
-                return False
 
         return False
 
@@ -1814,7 +1772,9 @@ def target_tasks_perftest_fenix_startup(full_task_graph, parameters, graph_confi
     Select perftest tasks we want to run daily for fenix startup
     """
     # Bug 2070794 - the shopify applink tests perma-fails on the bitbar p6 and s24
+    # Bug 2088754 - the shopify applink tests perma-fails on the a55
     FENIX_STARTUP_EXCLUDED_LABELS = {
+        "perftest-android-hw-a55-aarch64-shippable-startup-fenix-shopify-applink-startup",
         "perftest-android-hw-p6-aarch64-shippable-startup-fenix-shopify-applink-startup",
         "perftest-android-hw-s24-aarch64-shippable-startup-fenix-shopify-applink-startup",
     }

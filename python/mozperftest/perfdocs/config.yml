@@ -4,7 +4,7 @@
 ---
 name: mozperftest
 manifest: None
-static-only: False
+static-only: false
 suites:
     netwerk/test/perf:
         description: "Performance tests from the 'network/test/perf' folder."
@@ -101,6 +101,7 @@ suites:
         tests:
             "browser_ml_engine_perf.js": ""
             "browser_ml_engine_multi_perf.js": ""
+            "browser_ml_embeddings_batch_perf.js": ""
             "ML Semantic History Search": ""
             "browser_ml_suggest_feature_perf.js": ""
             "browser_ml_suggest_inference.js": ""
@@ -139,7 +140,9 @@ suites:
             "browser_removeManySpellingErrors.js": ""
             "browser_implicitRoleARIAExpanded.js": ""
             "browser_panManySVGShapes.js": ""
+            "browser_shadowHostManyChildren.js": ""
             "browser_testCSSVisibilityChange.js": ""
+            "browser_addClickListenersToHiddenNodes.js": ""
 
     toolkit/components/places/tests/browser/performance:
         description: "Performance tests for Toolkit: Places"

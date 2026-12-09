@@ -23,6 +23,9 @@ function handlerCount(path) {
 }
 
 ChromeUtils.importESModule("resource://gre/modules/AppConstants.sys.mjs");
+const { TestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/TestUtils.sys.mjs"
+);
 
 // Bug 1805371: Tests that require FaultyServer can't currently be built
 // with system NSS.
@@ -85,7 +88,7 @@ add_task(
     let countOfMlkem = handlerCount("/callback/4588");
     let countOfX25519 = handlerCount("/callback/29");
 
-    let chan = makeChan(`https://${retryDomain}:8443`);
+    let chan = makeChan(`https://${retryDomain}:${gTLSServerPort}`);
     let [req] = await channelOpenPromise(chan, CL_EXPECT_FAILURE);
     // PR_END_OF_FILE_ERROR maps to NS_ERROR_NET_RESET, so the transaction retries.
     equal(req.status, Cr.NS_ERROR_NET_RESET);
@@ -121,7 +124,7 @@ add_task(
     // ssl_grp_ec_curve25519 = 29
     let countOfMlkem = handlerCount("/callback/4588");
     let countOfX25519 = handlerCount("/callback/29");
-    let chan = makeChan(`https://${retryDomain}:8443`);
+    let chan = makeChan(`https://${retryDomain}:${gTLSServerPort}`);
     let [req] = await channelOpenPromise(chan, CL_EXPECT_FAILURE);
     equal(req.status, 0x805a2f4d); // psm::GetXPCOMFromNSSError(SSL_ERROR_HANDSHAKE_FAILED)
     // The server will make a mlkem768x25519 callback for the initial request and
@@ -171,3 +174,48 @@ add_connection_test(
     );
   }
 );
+
+// The server only supports P-256. If the client's initial key shares include
+// P-256 the handshake completes directly, otherwise the server has to send a
+// HelloRetryRequest.
+function addKeyShareTest(host, sendP384KeyShare, expectHelloRetry) {
+  const expected = expectHelloRetry
+    ? "/callback/hello-retry"
+    : "/callback/no-hello-retry";
+  const unexpected = expectHelloRetry
+    ? "/callback/no-hello-retry"
+    : "/callback/hello-retry";
+  let expectedBefore;
+  let unexpectedBefore;
+
+  add_connection_test(
+    host,
+    PRErrorCodeSuccess,
+    function () {
+      Services.prefs.setBoolPref(
+        "security.tls.client_hello.send_p384_keyshare",
+        sendP384KeyShare
+      );
+      expectedBefore = handlerCount(expected);
+      unexpectedBefore = handlerCount(unexpected);
+    },
+    function (aSecurityInfo) {
+      equal(aSecurityInfo.keaGroupName, "P256", "should negotiate P-256");
+    }
+  );
+
+  add_task(async function () {
+    await TestUtils.waitForCondition(
+      () => handlerCount(expected) > expectedBefore,
+      `server reported ${expected}`
+    );
+    equal(
+      handlerCount(unexpected),
+      unexpectedBefore,
+      `server did not report ${unexpected}`
+    );
+  });
+}
+
+addKeyShareTest("p256-only-share-p384.example.com", true, true);
+addKeyShareTest("p256-only-share-p256.example.com", false, false);

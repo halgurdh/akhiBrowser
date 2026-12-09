@@ -8,6 +8,7 @@ import re
 import subprocess
 from abc import ABCMeta, abstractmethod
 from collections import deque
+from pathlib import Path
 from uuid import UUID
 
 # This constant must match the event declared in
@@ -499,7 +500,7 @@ class Nth(EventExpression):
         if lastDigit == "1":
             return "st"
         elif lastDigit == "2":
-            return "nd"
+            return "nd"  # codespell:ignore nd
         elif lastDigit == "3":
             return "rd"
         else:
@@ -515,13 +516,13 @@ class EventSequence(EventExpression):
     the correct order. Once the final event in the sequence is received, then
     the EventSequence fires itself.
 
-    One interesting point of note is what happens when one of the events passed
-    into the EventSequence is persistent. If a peristent event is supplied as
-    the final entry in the sequence, and since the persistent event never
-    retires itself, the sequence will keep firing every time the persistent
-    event fires. This allows the user to provide an event sequence that is
-    essentially interpreted as, "once all of these other events have triggered,
-    fire this last one repeatedly for the remainder of the analysis."
+    One interesting point of note is what happens when the attribute that owns
+    the EventSequence is persistent. A persistent attribute never retires its
+    events, so after the final event in the sequence has fired, the sequence
+    will keep firing every time that final event fires. This allows the user
+    to provide an event sequence that is essentially interpreted as, "once all
+    of these other events have triggered, fire this last one repeatedly for the
+    remainder of the analysis."
     """
 
     def __init__(self, *events):
@@ -952,9 +953,9 @@ class XPerfFile:
         access_flags = os.R_OK | os.X_OK
         path_entries = os.environ["PATH"].split(os.pathsep)
         for entry in path_entries:
-            full = os.path.join(entry, leaf_name)
+            full = Path(entry, leaf_name)
             if os.access(full, access_flags):
-                self.xperf_path = os.path.abspath(full)
+                self.xperf_path = str(full.absolute())
                 return self.xperf_path
 
         raise Exception("Cannot find xperf")
@@ -963,7 +964,7 @@ class XPerfFile:
         user = os.path.abspath(kwargs["etluser"])
         kernel = os.path.abspath(kwargs["etlkernel"])
         (base, leaf) = os.path.split(user)
-        merged = os.path.join(base, "merged.etl")
+        merged = str(Path(base, "merged.etl"))
 
         xperf_cmd = [self.get_xperf_path(), "-merge", user, kernel, merged]
         if self.debug:
@@ -977,7 +978,7 @@ class XPerfFile:
         else:
             (base, leaf) = os.path.split(self.etlfile)
             (leaf, ext) = os.path.splitext(leaf)
-            abs_csv_name = os.path.join(base, f"{leaf}.csv")
+            abs_csv_name = str(Path(base, f"{leaf}.csv"))
 
         xperf_cmd = [self.get_xperf_path(), "-i", self.etlfile, "-o", abs_csv_name]
         if self.debug:

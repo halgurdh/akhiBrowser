@@ -18,6 +18,7 @@
 #include "mozilla/Components.h"
 #include "mozilla/CycleCollectedJSContext.h"
 #include "mozilla/GenericFactory.h"
+#include "mozilla/MoveOnlyFunction.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/SpinEventLoopUntil.h"
 #include "mozilla/StateMirroring.h"
@@ -556,6 +557,72 @@ TEST_WithTailDispatch(TestAudioTrackGraph,
   });
   WaitFor(cubeb->StreamDestroyEvent());
 }
+
+#ifdef MOZ_WEBRTC
+TEST_WithTailDispatch(TestAudioTrackGraph,
+                      InputClosedWhileAudioCallbackDriverStarting) {
+  MockCubeb* cubeb = new MockCubeb(MockCubeb::RunningMode::Manual);
+  CubebUtils::ForceSetCubebContext(cubeb->AsCubebContext());
+
+  MediaTrackGraphImpl* graph = MediaTrackGraphImpl::GetInstance(
+      MediaTrackGraph::SYSTEM_THREAD_DRIVER, /*Window ID*/ 1,
+      CubebUtils::PreferredSampleRate(/* aShouldResistFingerprinting */ false),
+      nullptr, AbstractThread::MainThread());
+
+  const CubebUtils::AudioDeviceID deviceId = (CubebUtils::AudioDeviceID)1;
+
+  RefPtr<AudioProcessingTrack> processingTrack;
+  RefPtr<AudioInputProcessing> listener;
+  DispatchFunction([&] {
+    processingTrack = AudioProcessingTrack::Create(graph);
+    listener = new AudioInputProcessing(2);
+    processingTrack->SetInputProcessing(listener);
+    processingTrack->GraphImpl()->AppendMessage(
+        std::make_unique<StartInputProcessing>(processingTrack, listener));
+    processingTrack->ConnectDeviceInput(deviceId, listener,
+                                        PRINCIPAL_HANDLE_NONE);
+  });
+
+  RefPtr<SmartMockCubebStream> stream = WaitFor(cubeb->StreamInitEvent());
+  EXPECT_TRUE(stream->mHasInput);
+  while (
+      stream->State()
+          .map([](cubeb_state aState) { return aState != CUBEB_STATE_STARTED; })
+          .valueOr(true)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  // No data callback has run, so the AudioCallbackDriver is still starting and
+  // its fallback driver iterates the graph. Closing the only input means no
+  // audio device is needed, so the graph switches to a SystemClockDriver
+  // without waiting for the audio stream, which would otherwise deliver input
+  // with no native input track.
+  auto destroyPromise = TakeN(cubeb->StreamDestroyEvent(), 1);
+  DispatchFunction([&] {
+    processingTrack->GraphImpl()->AppendMessage(
+        std::make_unique<StopInputProcessing>(processingTrack, listener));
+    processingTrack->DisconnectDeviceInput();
+  });
+  WaitForGraphIteration(graph);
+  WaitForGraphIteration(graph);
+  {
+    MonitorAutoLock lock(graph->GetMonitor());
+    EXPECT_TRUE(graph->CurrentDriver()->AsSystemClockDriver());
+  }
+  RefPtr<SmartMockCubebStream> destroyedStream;
+  std::tie(destroyedStream) = WaitFor(destroyPromise).unwrap()[0];
+  EXPECT_EQ(destroyedStream.get(), stream.get());
+
+  // Test has finished. Add an output so that graph shutdown can be observed
+  // through the stream, then destroy the track to shutdown the MTG.
+  DispatchFunction([&] {
+    processingTrack->AddAudioOutput(reinterpret_cast<void*>(1), nullptr);
+  });
+  stream = WaitFor(cubeb->StreamInitEvent());
+  DispatchMethod(processingTrack, &AudioProcessingTrack::Destroy);
+  WaitFor(cubeb->StreamDestroyEvent());
+}
+#endif  // MOZ_WEBRTC
 
 TEST_WithTailDispatch(TestAudioTrackGraph, OfflineDestruction) {
   RefPtr graph = static_cast<MediaTrackGraphImpl*>(
@@ -4333,26 +4400,20 @@ TEST(TestAudioTrackGraph, ShutdownMessages)
 }
 
 namespace {
-// Dispatches to the graph from a microtask. The microtask checkpoint runs
-// after XPCOMThreadWrapper::AfterProcessNextEvent has fired the tail
-// dispatcher for this turn of the event loop, so the runnable lands in a fresh
+// Runs a function from a microtask. The microtask checkpoint runs after
+// XPCOMThreadWrapper::AfterProcessNextEvent has fired the tail dispatcher for
+// this turn of the event loop, so tasks the function dispatches land in a fresh
 // tail dispatcher, and will not drain before the graph processes main thread
 // updates in stable state.
 class MicroTaskDispatcher final : public MicroTaskRunnable {
  public:
-  MicroTaskDispatcher(MediaTrackGraphImpl* aGraph, const char* aName,
-                      MockFunction<void(const char*)>& aCheckpoint)
-      : mGraph(aGraph), mName(aName), mCheckpoint(aCheckpoint) {}
+  explicit MicroTaskDispatcher(MoveOnlyFunction<void()>&& aFunction)
+      : mFunction(std::move(aFunction)) {}
 
-  MOZ_CAN_RUN_SCRIPT void Run(AutoSlowOperation&) override {
-    MOZ_ALWAYS_SUCCEEDS(mGraph->Dispatch(MakeAndAddRef<TestRunnable>(
-        mName, /*aDiscardable=*/true, mCheckpoint)));
-  }
+  MOZ_CAN_RUN_SCRIPT void Run(AutoSlowOperation&) override { mFunction(); }
 
  private:
-  MediaTrackGraphImpl* const mGraph;
-  const char* const mName;
-  MockFunction<void(const char*)>& mCheckpoint;
+  MoveOnlyFunction<void()> mFunction;
 };
 }  // namespace
 
@@ -4391,14 +4452,24 @@ TEST(TestAudioTrackGraph, TailDispatchFromMicroTaskDuringShutdown)
     EXPECT_CALL(checkpoint, Call(StrEq("MicroTask_AfterShutdown::OnDiscard")));
     EXPECT_CALL(checkpoint, Call(StrEq("~MicroTask_AfterShutdown")));
 
+    // A message queued by a direct task that is pending at stable state must
+    // be handed over after the held tasks, not run ahead of them.
+    EXPECT_CALL(checkpoint, Call(StrEq("DirectTask_AfterShutdown::Run")));
+
     EXPECT_CALL(checkpoint, Call(StrEq("Final call")));
   }
 
-  const auto QueueMicroTaskDispatch([&](const char* aName) {
+  const auto QueueMicroTask([](MoveOnlyFunction<void()>&& aFunction) {
     CycleCollectedJSContext* ccjs = CycleCollectedJSContext::Get();
     MOZ_RELEASE_ASSERT(ccjs);
     ccjs->DispatchToMicroTask(
-        MakeAndAddRef<MicroTaskDispatcher>(graph, aName, checkpoint));
+        MakeAndAddRef<MicroTaskDispatcher>(std::move(aFunction)));
+  });
+  const auto QueueMicroTaskDispatch([&](const char* aName) {
+    QueueMicroTask([&, aName] {
+      MOZ_ALWAYS_SUCCEEDS(graph->Dispatch(MakeAndAddRef<TestRunnable>(
+          aName, /*aDiscardable=*/true, checkpoint)));
+    });
   });
 
   RefPtr<OnFallbackListener> fallbackListener;
@@ -4455,6 +4526,13 @@ TEST(TestAudioTrackGraph, TailDispatchFromMicroTaskDuringShutdown)
   DispatchFunction([&] {
     checkpoint.Call("After main thread cleanup");
     QueueMicroTaskDispatch("MicroTask_AfterShutdown");
+    QueueMicroTask([&] {
+      AbstractThread::DispatchDirectTask(NS_NewRunnableFunction(__func__, [&] {
+        graph->QueueControlOrShutdownMessage([&](MediaTrack::IsInShutdown) {
+          checkpoint.Call("DirectTask_AfterShutdown::Run");
+        });
+      }));
+    });
   });
 
   DispatchFunction([&] {

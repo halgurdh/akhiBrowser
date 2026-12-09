@@ -34,6 +34,7 @@ class InterpreterFrame;
 class LexicalScope;
 class ClassBodyScope;
 class MapObject;
+class ModuleObject;
 class NativeObject;
 class PlainObject;
 class PropertyName;
@@ -448,8 +449,10 @@ JSObject* WrapObjectPure(JSContext* cx, JSObject* obj);
 void FrameIsDebuggeeCheck(BaselineFrame* frame);
 
 JSObject* CreateGeneratorFromFrame(JSContext* cx, BaselineFrame* frame);
-JSObject* CreateGenerator(JSContext* cx, HandleFunction, HandleScript,
-                          HandleObject, HandleObject);
+JSObject* CreateGenerator(JSContext* cx, HandleFunction, HandleObject,
+                          HandleValue);
+JSObject* CreateModuleGenerator(JSContext* cx, Handle<ModuleObject*>,
+                                HandleObject);
 
 // Resume a generator whose callee has too many formals to push them in JIT
 // code.
@@ -623,7 +626,7 @@ void AllocateAndInitTypedArrayBuffer(JSContext* cx,
 void TraceCreateObject(JSObject* obj);
 #endif
 
-bool PreserveWrapper(JSContext* cx, JSObject* obj);
+void PreserveWrapper(JSContext* cx, JSObject* obj);
 
 bool DoStringToInt64(JSContext* cx, HandleString str, uint64_t* res);
 

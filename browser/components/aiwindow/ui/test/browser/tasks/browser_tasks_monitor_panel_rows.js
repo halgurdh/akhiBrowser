@@ -3,10 +3,6 @@
 
 "use strict";
 
-const { MonitorAgent } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs"
-);
-
 const TASK_TITLE = "Le Gran (Alsta) Day-Date price";
 const DAY_DATE_URLS = [
   "https://example.com/day-date",
@@ -21,18 +17,18 @@ add_setup(async function () {
 });
 
 describe("Monitor panel task row", () => {
-  let sandbox;
-
-  beforeEach(() => {
-    sandbox = sinon.createSandbox();
+  afterEach(() => {
+    while (win.gBrowser.tabs.length > 1) {
+      BrowserTestUtils.removeTab(win.gBrowser.tabs.at(-1), {
+        skipSessionStore: true,
+      });
+    }
   });
+
+  const sandbox = useSandbox();
 
   afterEach(async () => {
     await closeMonitorPanel(win);
-    sandbox.restore();
-    while (win.gBrowser.tabs.length > 1) {
-      BrowserTestUtils.removeTab(win.gBrowser.tabs.at(-1));
-    }
   });
 
   describe("for a task that watches pages", () => {

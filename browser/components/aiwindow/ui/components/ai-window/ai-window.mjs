@@ -6,8 +6,13 @@ import { html, nothing } from "chrome://global/content/vendor/lit.all.mjs";
 import { MozLitElement } from "chrome://global/content/lit-utils.mjs";
 import { installClientErrorListeners } from "chrome://browser/content/aiwindow/modules/ClientErrorTelemetry.mjs";
 import { isSmartPageURL } from "chrome://browser/content/aiwindow/modules/TrustedInternalURLs.mjs";
+import { ERROR_CODES } from "chrome://browser/content/aiwindow/components/chat-assistant-error.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-prompts.mjs";
+// Not imported by smartwindow-prompts, which the chat page also loads in the
+// content process, where this module's top-level ChromeUtils use throws.
+// eslint-disable-next-line import-x/no-unassigned-import
+import "chrome://browser/content/aiwindow/components/smartwindow-digest-prompt.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-promo.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
@@ -110,6 +115,7 @@ const lazy = XPCOMUtils.declareLazy({
   isTabGroupMember: "chrome://browser/content/urlbar/SmartbarMentionUtils.mjs",
   tabManagementService:
     "moz-src:///browser/components/aiwindow/ui/modules/TabManagementService.sys.mjs",
+  maxChatTurns: { pref: "browser.smartwindow.chat.maxTurns" },
   log() {
     return console.createInstance({
       logModule: "AIWindow",
@@ -237,15 +243,14 @@ function formatResumeTabGroupLabel(headline) {
   return stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-// 1-6 are MLPA spec codes; 7 is set locally for Fastly-blocked 406s.
 const ERROR_TELEMETRY_NAME_BY_CODE = {
-  1: "budgetExceeded",
-  2: "rateLimitExceeded",
-  3: "contextTooLarge",
-  4: "maxUsersReached",
-  5: "upstreamRateLimit",
-  6: "fastlyWafRateLimit",
-  7: "fastlyBlocked",
+  [ERROR_CODES.BUDGET_EXCEEDED]: "budgetExceeded",
+  [ERROR_CODES.RATE_LIMIT_EXCEEDED]: "rateLimitExceeded",
+  [ERROR_CODES.CHAT_MAX_LENGTH]: "contextTooLarge",
+  [ERROR_CODES.MAX_USERS_REACHED]: "maxUsersReached",
+  [ERROR_CODES.UPSTREAM_RATE_LIMIT]: "upstreamRateLimit",
+  [ERROR_CODES.FASTLY_WAF_RATE_LIMIT]: "fastlyWafRateLimit",
+  [ERROR_CODES.FASTLY_BLOCKED]: "fastlyBlocked",
 };
 
 // Fastly errors don't have the error attribute; map the 406 to fastlyBlocked.
@@ -253,7 +258,7 @@ function getErrorCode(error) {
   return (
     error.error ??
     error.metadata?.errorMessage ??
-    (error.status === 406 ? 7 : undefined)
+    (error.status === 406 ? ERROR_CODES.FASTLY_BLOCKED : undefined)
   );
 }
 
@@ -306,6 +311,13 @@ export class AIWindow extends MozLitElement {
   #memoriesToggled = null;
   #visibilityChangeHandler;
   #abortController = null;
+
+  /**
+   * The conversation the in-flight response is for, while isGenerating.
+   *
+   * @type {?ChatConversation}
+   */
+  #generatingConversation = null;
 
   /**
    * Context for a response awaiting its first displayed character, allowing
@@ -381,11 +393,17 @@ export class AIWindow extends MozLitElement {
     );
   }
 
+  get #isShownConversationGenerating() {
+    return (
+      this.isGenerating && this.#generatingConversation === this.#conversation
+    );
+  }
+
   #isNewChatLoadCurrent(selectedTab) {
     return (
       selectedTab === this.#getCurrentTab() &&
       this.isConnected &&
-      !this.isGenerating &&
+      !this.#isShownConversationGenerating &&
       !this.#conversation?.messageCount
     );
   }
@@ -795,6 +813,11 @@ export class AIWindow extends MozLitElement {
    */
   get conversation() {
     return this.#conversation;
+  }
+
+  /** @returns {?SmartbarInput} The Smartbar, once it has been created. */
+  get smartbar() {
+    return this.#smartbar;
   }
 
   /** Whether the next message sent from this chat would use memories. */
@@ -1235,8 +1258,9 @@ export class AIWindow extends MozLitElement {
    */
   async #loadPendingConversation() {
     const conversationId = this.#getPendingConversationId();
-    if (!conversationId) {
-      // No externally-provided ID — stamp the fresh constructor conversation
+    if (!conversationId || conversationId == this.#conversation.id) {
+      // No externally-provided ID, or the one an earlier call stamped, which
+      // the store may not have yet — stamp the fresh constructor conversation
       // onto the host browser so navigating away and back can recover it,
       // and record it in history.state for session/undo-close restore.
       this.#hostBrowser?.setAttribute(
@@ -2075,6 +2099,27 @@ export class AIWindow extends MozLitElement {
       action === ACTION.CHAT
         ? this.#calculateCurrentMentions(contextMentions)
         : null;
+    const handledCommand =
+      action === ACTION.CHAT &&
+      lazy.AgentUI.tryHandleCommand({
+        command,
+        value,
+        contextPageUrl,
+        conversation: this.#conversation,
+        window: this.#topChromeWindow,
+        isFullPage: this.mode === MODE.FULLPAGE,
+      });
+
+    // Keep the typed text so it isn't lost when the chat can't take it.
+    if (
+      action === ACTION.CHAT &&
+      !handledCommand &&
+      this.#isAtTurnLimit(this.#conversation)
+    ) {
+      this.#dispatchTurnLimitError();
+      return;
+    }
+
     this.#smartbar.clearSmartbarInput();
     // clearSmartbarInput() doesn't fire an input event, so explicitly clear the
     // persisted draft to prevent committed text from reappearing on navigation.
@@ -2084,16 +2129,7 @@ export class AIWindow extends MozLitElement {
     );
 
     if (action === ACTION.CHAT) {
-      if (
-        lazy.AgentUI.tryHandleCommand({
-          command,
-          value,
-          contextPageUrl,
-          conversation: this.#conversation,
-          window: this.#topChromeWindow,
-          isFullPage: this.mode === MODE.FULLPAGE,
-        })
-      ) {
+      if (handledCommand) {
         // This command renders the monitor chat UI, so switch to the chat
         // layout as if communication has started. This must run in every mode
         // (matching the regular chat path in #generatePrompt), not just
@@ -2355,6 +2391,11 @@ export class AIWindow extends MozLitElement {
   }) {
     const trimmed = String(text ?? "").trim();
     if (!trimmed) {
+      return;
+    }
+
+    if (this.#isAtTurnLimit(this.#conversation)) {
+      this.#dispatchTurnLimitError();
       return;
     }
 
@@ -2918,13 +2959,7 @@ export class AIWindow extends MozLitElement {
       this.#watchTabCloseForAbort(browsingContext, this.#abortController) ??
       (() => {});
     this.isGenerating = true;
-    const isAutoModel =
-      this.#selectedModelChoiceId === lazy.AUTO_MODEL_CHOICE_ID;
-    this.#showLoadingIndicator({ isDecidingModel: isAutoModel });
-    const onModelAnswer = () => {
-      conversation.off("chat-conversation:message-update", onModelAnswer);
-      this.#showLoadingIndicator({ isDecidingModel: false });
-    };
+    this.#generatingConversation = conversation;
 
     const requestStart = ChromeUtils.now();
     let assistantMessage;
@@ -3012,11 +3047,6 @@ export class AIWindow extends MozLitElement {
         turnContext = this.#pendingFirstCharacterContext;
       }
 
-      // The model is picked once it answers, also with a tool call the action
-      // log doesn’t show.
-      if (isAutoModel) {
-        conversation.on("chat-conversation:message-update", onModelAnswer);
-      }
       const turnResult = await lazy.Chat.fetchWithHistory({
         conversation,
         browsingContext,
@@ -3066,9 +3096,9 @@ export class AIWindow extends MozLitElement {
       this.requestUpdate?.();
     } finally {
       stopWatchingTabClose();
-      conversation.off("chat-conversation:message-update", onModelAnswer);
       if (this.#abortController?.signal === signal) {
         this.isGenerating = false;
+        this.#generatingConversation = null;
         this.#abortController = null;
       }
     }
@@ -3353,6 +3383,29 @@ export class AIWindow extends MozLitElement {
     this.#dispatchMessageToChatContent(newErrorMessage);
   }
 
+  #isAtTurnLimit(conversation) {
+    return (
+      lazy.maxChatTurns > 0 &&
+      !!conversation &&
+      conversation.currentTurnIndex() + 1 >= lazy.maxChatTurns
+    );
+  }
+
+  /**
+   * Shows the same notice as the server's chat max length error, which offers
+   * to start a new chat.
+   */
+  #dispatchTurnLimitError() {
+    this.#dispatchMessageToChatContent({
+      role: "",
+      content: {
+        isError: true,
+        error: ERROR_CODES.CHAT_MAX_LENGTH,
+        clientReason: "turnLimitReached",
+      },
+    });
+  }
+
   /**
    * A helper function to dispatches the current conversation's seen urls to the
    * chat content.
@@ -3454,6 +3507,7 @@ export class AIWindow extends MozLitElement {
     if (
       newMessage.role !== lazy.MESSAGE_ROLE.ASSISTANT ||
       !newMessage.memoriesApplied?.length ||
+      this.#conversation?.lastSubmitType === "resume" ||
       Services.prefs.getBoolPref(PREF_MEMORIES_HAS_SEEN_MEMORIES, false)
     ) {
       return;
@@ -3644,6 +3698,10 @@ export class AIWindow extends MozLitElement {
       if (this.#browser && actor) {
         this.#deliverConversationMessages(actor);
       }
+
+      lazy.ToolUI.markDeletedAITabCards(this.#conversation).catch(e =>
+        lazy.log.error("Failed to check for deleted Smart Pages:", e)
+      );
     } else {
       this.clearChat(conversation);
     }
@@ -4040,20 +4098,30 @@ export class AIWindow extends MozLitElement {
     );
   }
 
-  #retryAfterError() {
+  async #retryAfterError() {
     if (this._isRetrying) {
       console.warn("ai-window: retry already in progress");
       return;
     }
 
     this._isRetrying = true;
-    this.#fetchAIResponse("", { isRetry: true })
-      .catch(error => {
-        console.error("Error retrying after error:", error);
-      })
-      .finally(() => {
-        this._isRetrying = false;
-      });
+    try {
+      // Regenerate a reply the failure left half-written rather than append
+      // to it.
+      const unfinished = this.#conversation?.discardUnfinishedReply();
+      if (unfinished) {
+        this.#getAIChatContentActor()?.dispatchRemoveMessageToChatContent({
+          messageId: unfinished.id,
+        });
+        await lazy.AIWindow.chatStore.deleteMessages([unfinished]);
+        await this.#updateConversation();
+      }
+      await this.#fetchAIResponse("", { isRetry: true });
+    } catch (error) {
+      console.error("Error retrying after error:", error);
+    } finally {
+      this._isRetrying = false;
+    }
   }
 
   async #retryFromAssistantMessageId(assistantMessageId, withMemories) {
@@ -4192,7 +4260,7 @@ export class AIWindow extends MozLitElement {
         : ""}
       <div id="browser-container"></div>
       ${this.#isSmartPageSidebar &&
-      !this.isGenerating &&
+      !this.#isShownConversationGenerating &&
       !this.#conversation?.messageCount &&
       this.smartPageType?.editable
         ? html`

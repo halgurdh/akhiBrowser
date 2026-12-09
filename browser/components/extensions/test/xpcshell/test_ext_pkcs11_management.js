@@ -2,7 +2,7 @@
 
 ChromeUtils.defineESModuleGetters(this, {
   MockRegistry: "resource://testing-common/MockRegistry.sys.mjs",
-  ctypes: "resource://gre/modules/ctypes.sys.mjs",
+  ctypes: "moz-src:///toolkit/components/ctypes/ctypes.sys.mjs",
 });
 
 do_get_profile();
@@ -75,6 +75,16 @@ async function setupManifests(modules) {
       registerCleanupFunction(() => {
         Services.dirsvc.unregisterProvider(dirProvider);
       });
+
+      // Keep the XDG lookup on Linux away from the real config directory.
+      let xdgConfigDir = await IOUtils.createUniqueDirectory(
+        Services.dirsvc.get("TmpD", Ci.nsIFile).path,
+        "PKCS11XDG"
+      );
+      registerCleanupFunction(async () => {
+        await IOUtils.remove(xdgConfigDir, { recursive: true });
+      });
+      Services.env.set("XDG_CONFIG_HOME", xdgConfigDir);
 
       for (let module of modules) {
         await writeManifest(module);

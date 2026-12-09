@@ -77,6 +77,36 @@ await engine.terminate();
 model, which stays loaded until `terminate()`. Requests carrying `tools` reject,
 and `response_format` is ignored.
 
+## Passing a purpose to a run
+
+`run` and `runWithGenerator` take a `purpose`, which telemetry records on the
+`firefox.ai.runtime.engine_run` event.
+
+```javascript
+const res = await engine.run(request, { purpose: "link-preview" });
+```
+
+A run without a `purpose` is recorded under the engine's `purpose` option, then under its
+`featureId`. Pass a `purpose` on each run when several features share an engine.
+`EmbeddingsGenerator` requires it.
+
+A purpose is the name of the product feature (`link-preview`). A feature with several kinds of
+runs adds the kind after a colon (`memories:index-store`, `memories:embed-query`).
+
+## Passing a flow id to a run
+
+`run` and `runWithGenerator` take a `flowId`, which ties together the events of one user-level
+operation. Telemetry records it on the `firefox.ai.runtime.engine_run` event.
+
+```javascript
+const res = await engine.run(request, { flowId: conversationId });
+```
+
+A run without a `flowId` is recorded under its engine's flow. A run that belongs to no flow passes
+`MLTelemetry.NO_FLOW`. Any other value that is not a non-empty string throws before the run starts.
+`createEngine` returns a live engine to later requests whatever their `flowId`. Pass the `flowId`
+on each run when operations share an engine.
+
 ## Available Options
 
 Options passed to the `createEngine` function are verified and converted into a `PipelineOptions` object.
@@ -104,8 +134,6 @@ Below are the options available:
 - **kvCacheDtype**: quantization level for the llama.cpp backend. It only applies to the llama.cpp backend when flash attention is enabled. Otherwise, it is always `f32`.
 - **numBatch**: Tokens per forward pass, setting both llama.cpp batch sizes. Longer prompts are decoded in chunks of this size. Applies only to the llama.cpp backend.
 - **flashAttn**: Whether to use flash attention. Applies only to the llama.cpp backend.
-- **useMmap**: Whether to use memory mapped for the model. Applies only to the llama.cpp backend.
-- **useMlock**: Whether to lock in memory the full model. Applies only to the llama.cpp backend.
 - **numThreadsDecoding**: Number of threads used during decoding. Applies only to the llama.cpp backend.
 - **modelFile**: The name of model file. Currently, only supported for the llama.cpp backend.
 - **backend**: The backend to use, can be `onnx`, `onnx-native`, `llama.cpp`, `openai`, or `static-embeddings`. Defaults to `onnx`.

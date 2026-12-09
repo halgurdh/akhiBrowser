@@ -7,10 +7,14 @@
 #include <dlfcn.h>
 
 #include "WidgetUtilsGtk.h"
+#include "mozilla/ProfilerLabels.h"
+#include "mozilla/ProfilerMarkers.h"
 #include "mozilla/StaticPrefs_widget.h"
+#include "mozilla/ToString.h"
 #include "mozilla/gfx/Logging.h"
 #include "mozilla/webrender/WebRenderTypes.h"
 #include "nsAppShell.h"
+#include "nsDragSessionSource.h"
 #include "nsGtkKeyUtils.h"
 #include "nsGtkUtils.h"
 #include "nsMenuPopupFrame.h"
@@ -704,8 +708,13 @@ void nsWindowWaylandPopupGtk::UpdateWaylandPopupHierarchy() {
 
 #ifdef MOZ_LOGGING
   LogPopupHierarchy(firstPopup);
-  auto printPopupHierarchy =
-      MakeScopeExit([&] { LogPopupHierarchy(firstPopup); });
+  auto printPopupHierarchy = MakeScopeExit([&] {
+    if (firstPopup) {
+      LogPopupHierarchy(firstPopup);
+    } else {
+      LOG("  Popup hierarchy is empty");
+    }
+  });
 #endif
 
   // Hide all tooltips without the last one. Tooltip can't be popup parent.
@@ -1078,7 +1087,7 @@ void nsWindowWaylandPopupGtk::WaylandPopupHierarchyHideByLayout(
   while (popup) {
     // Don't check closed popups and drag source popups and tooltips.
     if (!popup->mPopupClosed && popup->mPopupType != PopupType::Tooltip &&
-        !popup->mSourceDragContext) {
+        !nsDragSessionSource::IsSourceWindow(popup)) {
       if (!popup->IsPopupInLayoutPopupChain(aLayoutWidgetHierarchy,
                                             /* aMustMatchParent */ false)) {
         LOG("  hidding popup [%p]", popup);
@@ -1430,4 +1439,58 @@ bool nsWindowWaylandPopupGtk::ApplyEnterLeaveMutterWorkaround() {
     return true;
   }
   return false;
+}
+
+static nsWindow::Bounds ComputeBoundsWaylandGtk(const nsWindow* aWindow) {
+  LOG_WIN(aWindow, "ComputeBoundsWaylandGtk()");
+  auto GetBounds = [&](GdkWindow* aWin) {
+    GdkRectangle b{0};
+    gdk_window_get_position(aWin, &b.x, &b.y);
+    b.width = gdk_window_get_width(aWin);
+    b.height = gdk_window_get_height(aWin);
+    return DesktopIntRect(b.x, b.y, b.width, b.height);
+  };
+
+  const auto toplevelBounds = GetBounds(aWindow->GetToplevelGdkWindow());
+  LOG_WIN(aWindow, "  toplevelBounds %s", ToString(toplevelBounds).c_str());
+
+  if (aWindow->GetSizeMode() == nsSizeMode_Fullscreen) {
+    return {.mClientArea = toplevelBounds, .mClientMargin = {}};
+  }
+
+  nsWindow::Bounds result;
+  result.mClientArea = GetBounds(aWindow->GetGdkWindow());
+  result.mClientMargin =
+      DesktopIntRect(DesktopIntPoint(), toplevelBounds.Size()) -
+      result.mClientArea;
+  result.mClientMargin.EnsureAtLeast(DesktopIntMargin());
+
+  LOG_WIN(aWindow, "  bounds %s margin %s",
+          ToString(result.mClientArea).c_str(),
+          ToString(result.mClientMargin).c_str());
+
+  if (result.mClientArea.X() < 0 || result.mClientArea.Y() < 0 ||
+      (!aWindow->HasReceivedSizeAllocate() &&
+       (result.mClientArea.Width() <= 1 || result.mClientArea.Height() <= 1))) {
+    // For an invalid client position or a placeholder size before the first
+    // allocation, assume we take the whole toplevel except CSD decorations.
+    result.mClientMargin = aWindow->ToplevelUsesCSD()
+                               ? aWindow->GetClientMarginUnscaled()
+                               : DesktopIntMargin();
+    result.mClientArea = toplevelBounds;
+    result.mClientArea.Deflate(result.mClientMargin);
+  }
+  PROFILER_MARKER_FMT("Window bounds from Wayland", GRAPHICS, {},
+                      "{} toplevel {}, client {}, margin {}", fmt::ptr(aWindow),
+                      ToString(toplevelBounds), ToString(result.mClientArea),
+                      ToString(result.mClientMargin));
+  return result;
+}
+
+nsWindow::Bounds nsWindowWaylandToplevelGtk::ComputeBounds() {
+  return ComputeBoundsWaylandGtk(this);
+}
+
+nsWindow::Bounds nsWindowWaylandPopupGtk::ComputeBounds() {
+  return ComputeBoundsWaylandGtk(this);
 }

@@ -442,9 +442,9 @@ export class SidebarBookmarks extends SidebarPage {
     if (isFolder) {
       deleteLabelId = "places-delete-folder";
     } else if (isSeparator) {
-      deleteLabelId = "sidebar-bookmarks-context-menu-delete-separator";
+      deleteLabelId = "sidebar-bookmarks-context-menu-delete-separator2";
     } else {
-      deleteLabelId = "sidebar-bookmarks-context-menu-delete-bookmark";
+      deleteLabelId = "sidebar-bookmarks-context-menu-delete-bookmark2";
     }
     deleteBookmark.setAttribute("data-l10n-id", deleteLabelId);
     if (isFolder) {
@@ -459,7 +459,7 @@ export class SidebarBookmarks extends SidebarPage {
       "data-l10n-id",
       isFolder
         ? "places-edit-folder2"
-        : "sidebar-bookmarks-context-menu-edit-bookmark"
+        : "sidebar-bookmarks-context-menu-edit-bookmark2"
     );
   }
 
@@ -570,7 +570,7 @@ export class SidebarBookmarks extends SidebarPage {
     editBookmark.disabled = true;
     editBookmark.setAttribute(
       "data-l10n-id",
-      "sidebar-bookmarks-context-menu-edit-bookmark"
+      "sidebar-bookmarks-context-menu-edit-bookmark2"
     );
 
     deleteBookmark.hidden = false;
@@ -880,8 +880,8 @@ export class SidebarBookmarks extends SidebarPage {
   }
 
   /**
-   * Builds the insertion point for a new item added from the context menu,
-   * based on the right-clicked node. Right-clicking a folder inserts at the
+   * Builds the insertion point for an item added or pasted from the context
+   * menu, based on the right-clicked node. Right-clicking a folder inserts at the
    * end of that folder, while right-clicking a bookmark or separator inserts
    * just before it. Returns undefined when the right-clicked bookmark can no
    * longer be fetched (e.g. it was removed between opening the menu and
@@ -910,15 +910,13 @@ export class SidebarBookmarks extends SidebarPage {
   }
 
   async #addSeparator() {
-    const fetchInfo = await lazy.PlacesUtils.bookmarks.fetch({
-      guid: this.triggerNode.guid,
-    });
-    if (!fetchInfo) {
+    const insertionPoint = await this.#getInsertionPoint();
+    if (!insertionPoint) {
       return;
     }
     await lazy.PlacesTransactions.NewSeparator({
-      parentGuid: fetchInfo.parentGuid,
-      index: fetchInfo.index,
+      parentGuid: insertionPoint.guid,
+      index: insertionPoint.getIndex(),
     }).transact();
   }
 
@@ -995,6 +993,8 @@ export class SidebarBookmarks extends SidebarPage {
       if (item.isSeparator) {
         return JSON.stringify({
           type: lazy.PlacesUtils.TYPE_X_MOZ_PLACE_SEPARATOR,
+          itemGuid: item.guid,
+          instanceId: lazy.PlacesUtils.instanceId,
         });
       }
       if (item.targetFolderGuid) {
@@ -1091,10 +1091,8 @@ export class SidebarBookmarks extends SidebarPage {
   }
 
   async #paste() {
-    const fetchInfo = await lazy.PlacesUtils.bookmarks.fetch({
-      guid: this.triggerNode.guid,
-    });
-    if (!fetchInfo) {
+    const insertionPoint = await this.#getInsertionPoint();
+    if (!insertionPoint) {
       return;
     }
     const xferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(
@@ -1149,19 +1147,6 @@ export class SidebarBookmarks extends SidebarPage {
     if (!validNodes.length) {
       return;
     }
-    // When the target is a folder, paste inside it and append at the end.
-    // Otherwise, paste as a sibling right after the target bookmark.
-    const insertionPoint = this.triggerNode.isFolder
-      ? {
-          guid: this.#concreteGuid(this.triggerNode),
-          isTag: false,
-          getIndex: async () => lazy.PlacesUtils.bookmarks.DEFAULT_INDEX,
-        }
-      : {
-          guid: fetchInfo.parentGuid,
-          isTag: false,
-          getIndex: async () => fetchInfo.index + 1,
-        };
     await lazy.PlacesUIUtils.handleTransferItems(
       validNodes,
       insertionPoint,
@@ -1449,11 +1434,11 @@ export class SidebarBookmarks extends SidebarPage {
    * @returns {?{node: object, recurse: ?object}}
    */
   #convertPlaceRow(row, parentOptions, ancestorKeys) {
-    // Column indices match the SELECT in nsNavHistory::ConstructQueryString
-    // (the kGetInfoIndex_* constants in nsNavHistory.cpp): 1 = URL, 2 = title,
-    // 14 = page guid. Bookmark queries append further columns, with the
-    // bookmark guid (b.guid) at 18; it's null for history queries, so fall
-    // back to the page guid to mirror the old bookmarkGuid || pageGuid.
+    // Column indices match the PlacesSQLQueryBuilder SELECTs in
+    // nsNavHistory.cpp: 1 = URL, 2 = title, 14 = page guid. Bookmark queries
+    // append further columns, with the bookmark guid (b.guid) at 18; it's null
+    // for history queries, so fall back to the page guid to mirror the old
+    // bookmarkGuid || pageGuid.
     const url = row.getResultByIndex(1);
     const title = row.getResultByIndex(2);
     const guid = row.getResultByIndex(18) || row.getResultByIndex(14);
@@ -1574,6 +1559,7 @@ export class SidebarBookmarks extends SidebarPage {
         data-l10n-args=${JSON.stringify({ count: this.searchResults.length })}
       ></span>
       <sidebar-bookmark-list
+        search-results
         maxTabsLength="-1"
         secondaryActionClass="delete-button"
         .tabItems=${this.searchResults}

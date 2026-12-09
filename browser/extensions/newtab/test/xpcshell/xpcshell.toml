@@ -24,6 +24,7 @@ support-files = ["topstories.json"]
 ["test_ExternalComponentsFeed.js"]
 
 ["test_FramedWidgetsFeed.js"]
+head = "head.js head_WidgetsMerinoResult.js"
 
 ["test_HighlightsFeed.js"]
 
@@ -48,6 +49,7 @@ support-files = ["topstories.json"]
 ["test_NewTabMessaging.js"]
 
 ["test_PictureOfTheDayFeed.js"]
+head = "head.js head_WidgetsMerinoResult.js"
 
 ["test_PlacesFeed.js"]
 
@@ -64,6 +66,7 @@ prefs = [
 tags = "remote-settings"
 
 ["test_ShortcutRanker.js"]
+environment = ["TZ=EST5EDT"]
 
 ["test_SmartShortcutsFeed.js"]
 
@@ -104,3 +107,7 @@ tags = "remote-settings"
 ["test_WallpaperFileNames.js"]
 
 ["test_WeatherFeed.js"]
+head = "head.js head_WidgetsMerinoResult.js"
+
+["test_WidgetsMerinoResult.js"]
+head = "head.js head_WidgetsMerinoResult.js"

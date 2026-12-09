@@ -3,6 +3,8 @@ subsuite = "mozversioncontrol"
 
 ["test_notes.py"]
 
+["test_base_ref.py"]
+
 ["test_branch.py"]
 
 ["test_commit.py"]
@@ -27,9 +29,13 @@ subsuite = "mozversioncontrol"
 
 ["test_is_shallow.py"]
 
+["test_jj_file_statuses.py"]
+
 ["test_push.py"]
 
 ["test_push_to_try.py"]
+
+["test_renamed_files.py"]
 
 ["test_try_commit.py"]
 

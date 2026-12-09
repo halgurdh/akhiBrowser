@@ -73,8 +73,20 @@ void MacroAssembler::move32ZeroExtendToPtr(Register src, Register dest) {
 // ===============================================================
 // Load instructions
 
+void MacroAssembler::load8SignExtendToPtr(const Address& src, Register dest) {
+  load8SignExtend(src, dest);
+}
+
+void MacroAssembler::load16SignExtendToPtr(const Address& src, Register dest) {
+  load16SignExtend(src, dest);
+}
+
 void MacroAssembler::load32SignExtendToPtr(const Address& src, Register dest) {
   load32(src, dest);
+}
+
+void MacroAssembler::load32ZeroExtendToPtr(const Address& src, Register dest) {
+  ma_load(dest, src, SizeWord, ZeroExtend);
 }
 
 // ===============================================================
@@ -107,6 +119,10 @@ void MacroAssembler::and64(Imm64 imm, Register64 dest) {
 
 void MacroAssembler::and64(Register64 src, Register64 dest) {
   ma_and(dest.reg, src.reg);
+}
+
+void MacroAssembler::andNot64(Register64 lhs, Register64 rhs, Register64 dest) {
+  MOZ_CRASH("Not supported for this target");
 }
 
 void MacroAssembler::or64(Imm64 imm, Register64 dest) {

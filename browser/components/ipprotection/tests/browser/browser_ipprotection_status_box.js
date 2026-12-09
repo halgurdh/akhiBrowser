@@ -17,6 +17,19 @@ const mockBandwidthUsage = {
   max: BANDWIDTH.MAX_IN_GB * BANDWIDTH.BYTES_IN_GB,
 };
 
+const expectedBandwidth = {
+  ...mockBandwidthUsage,
+  remainingMB: 15 * (BANDWIDTH.BYTES_IN_GB / BANDWIDTH.BYTES_IN_MB),
+  remainingGB: 15,
+  maxGB: BANDWIDTH.MAX_IN_GB,
+  used: (BANDWIDTH.MAX_IN_GB - 15) * BANDWIDTH.BYTES_IN_GB,
+  usedGB: BANDWIDTH.MAX_IN_GB - 15,
+  percent: "70",
+  remainingRounded: 15,
+  gbCount: 2,
+  mbCount: 0,
+};
+
 add_task(async function test_paused_content() {
   setupService({
     isReady: true,
@@ -198,12 +211,13 @@ add_task(async function test_showing_refreshes_usage_when_paused() {
 });
 
 /**
- * Tests the generic error type.
+ * Tests the generic error type, with the bandwidth usage below it.
  */
 add_task(async function test_generic_error() {
   let content = await openPanel({
     unauthenticated: false,
     error: ERRORS.GENERIC,
+    bandwidthUsage: mockBandwidthUsage,
   });
 
   let statusBox = content.statusBoxEl;
@@ -214,8 +228,8 @@ add_task(async function test_generic_error() {
   Assert.ok(errorTitle, "Error title should be present");
   Assert.equal(
     errorTitle.getAttribute("data-l10n-id"),
-    "ipprotection-connection-status-blocked-error-title-1",
-    "Error title should say the VPN is unavailable"
+    "ipprotection-connection-status-blocked-error-title-2",
+    "Error title should say the VPN couldn't connect"
   );
   Assert.ok(!statusBox.descriptionEl, "Error description should not be shown");
   await checkStatusBoxAriaLabel(statusBox);
@@ -245,7 +259,50 @@ add_task(async function test_generic_error() {
   let footerButton = content.settingsButtonEl;
   Assert.ok(footerButton, "Settings button should be present in footer");
 
+  let bandwidthEl = content.bandwidthUsageEl;
+  Assert.ok(
+    bandwidthEl?.closest(".vpn-bottom-content"),
+    "Bandwidth usage should be in the bottom content when error"
+  );
+  checkBandwidth(bandwidthEl, expectedBandwidth);
+
   await closePanel();
+});
+
+/**
+ * Tests what the generic error shows for bandwidth without usage data:
+ * the unlimited string if the user has unlimited bandwidth, else nothing.
+ */
+add_task(async function test_generic_error_bandwidth_without_usage() {
+  for (let { bandwidthUnlimited, hasUpgraded, l10nId } of [
+    {
+      bandwidthUnlimited: true,
+      hasUpgraded: false,
+      l10nId: "ipprotection-unlimited-bandwidth-promo",
+    },
+    {
+      bandwidthUnlimited: true,
+      hasUpgraded: true,
+      l10nId: "ipprotection-unlimited-bandwidth-upgraded",
+    },
+    { bandwidthUnlimited: false, hasUpgraded: false, l10nId: null },
+  ]) {
+    let content = await openPanel({
+      unauthenticated: false,
+      error: ERRORS.GENERIC,
+      bandwidthUsage: null,
+      bandwidthUnlimited,
+      hasUpgraded,
+    });
+
+    Assert.equal(
+      getBandwidthElement(content)?.getAttribute("data-l10n-id") ?? null,
+      l10nId,
+      `Bandwidth should match unlimited ${bandwidthUnlimited}, upgraded ${hasUpgraded}`
+    );
+
+    await closePanel();
+  }
 });
 
 /**
@@ -306,7 +363,7 @@ add_task(async function test_catastrophic_error() {
   Assert.ok(errorTitle, "Error title should be present");
   Assert.equal(
     errorTitle.getAttribute("data-l10n-id"),
-    "ipprotection-connection-status-blocked-error-title-1",
+    "ipprotection-connection-status-blocked-error-title-2",
     "Error title should have correct l10n id"
   );
   Assert.ok(!statusBox.descriptionEl, "Error description should not be shown");
@@ -724,7 +781,7 @@ add_task(async function test_trying_again_disables_error_buttons() {
     let statusBox = content.statusBoxEl;
     Assert.equal(
       statusBox.titleEl.getAttribute("data-l10n-id"),
-      "ipprotection-connection-status-trying-again-title",
+      "ipprotection-connection-status-trying-again-title-1",
       "Title should say the VPN is trying again"
     );
     Assert.ok(!statusBox.descriptionEl, "Description should not be shown");
@@ -775,7 +832,7 @@ add_task(async function test_try_again_shows_trying_again_until_failure() {
 
   Assert.equal(
     content.statusBoxEl.titleEl.getAttribute("data-l10n-id"),
-    "ipprotection-connection-status-trying-again-title",
+    "ipprotection-connection-status-trying-again-title-1",
     "Title should say the VPN is trying again while retrying"
   );
   Assert.ok(
@@ -796,7 +853,7 @@ add_task(async function test_try_again_shows_trying_again_until_failure() {
 
   Assert.equal(
     content.statusBoxEl.titleEl.getAttribute("data-l10n-id"),
-    "ipprotection-connection-status-blocked-error-title-1",
+    "ipprotection-connection-status-blocked-error-title-2",
     "Title should return to the error after the retry fails"
   );
   Assert.ok(

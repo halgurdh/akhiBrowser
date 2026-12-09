@@ -3,6 +3,7 @@ http://creativecommons.org/publicdomain/zero/1.0/ */
 
 package org.mozilla.geckoview.test
 
+import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ import android.widget.FrameLayout
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Locale
 import org.hamcrest.Matchers.closeTo
@@ -105,6 +107,8 @@ class AccessibilityTest : BaseSessionTest() {
     }
 
     // Get a child ID by index.
+    // No public API exposes the child node ids.
+    @SuppressLint("DiscouragedPrivateApi", "PrivateApi")
     private fun AccessibilityNodeInfo.getChildId(index: Int): Int {
         try {
             val field = AccessibilityNodeInfo::class.java.getDeclaredField("mChildNodeIds")
@@ -289,6 +293,57 @@ class AccessibilityTest : BaseSessionTest() {
             altNode?.className?.toString(),
             equalTo("android.webkit.WebView"),
         )
+    }
+
+    @Test
+    fun testAttachViewAfterPageLoad() {
+        // Load a page in a session whose accessibility isn't attached yet, and
+        // wait until the parent process has the page's document accessible.
+        // The parent can't register that document, because the session has no
+        // native SessionAccessibility at this point. The display only makes
+        // sure that the page renders normally.
+        val altSession = sessionRule.createOpenSession()
+        altSession.addDisplay(DISPLAY_WIDTH, DISPLAY_HEIGHT)
+        altSession.loadTestPath(HELLO_HTML_PATH)
+        altSession.waitForPageStop()
+        sessionRule.waitForTopLevelRemoteAccessibleDoc(altSession, createTestUrl(HELLO_HTML_PATH))
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val altView = FrameLayout(context)
+        FrameLayout(context).addView(altView)
+        FrameLayout(context).addView(altView.parent as View)
+        val contentChanged = GeckoResult<Void>()
+        (altView.parent as View).setAccessibilityDelegate(
+            object : View.AccessibilityDelegate() {
+                override fun onRequestSendAccessibilityEvent(
+                    host: ViewGroup,
+                    child: View,
+                    event: AccessibilityEvent,
+                ): Boolean {
+                    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                        contentChanged.complete(null)
+                    }
+                    return false
+                }
+            }
+        )
+        altSession.accessibility.view = altView
+        sessionRule.waitForResult(contentChanged)
+
+        // The descendants get their IDs while their parent's node is being
+        // populated. Looking them up checks that those IDs are mapped.
+        val altProvider = altView.accessibilityNodeProvider
+        val root = altProvider.createAccessibilityNodeInfo(View.NO_ID)!!
+        nodeInfos.add(root)
+        assertThat("Root node has children after a late attach", root.childCount, equalTo(1))
+        val paragraph = altProvider.createAccessibilityNodeInfo(root.getChildId(0))!!
+        nodeInfos.add(paragraph)
+        assertThat("Paragraph node is populated", paragraph.className, notNullValue())
+        assertThat("Paragraph node has one child", paragraph.childCount, equalTo(1))
+        val text = altProvider.createAccessibilityNodeInfo(paragraph.getChildId(0))!!
+        nodeInfos.add(text)
+        assertThat("Text node has the paragraph's text", text.text?.toString(), equalTo("Hello, world!"))
+        altSession.accessibility.view = null
     }
 
     @Test
@@ -786,6 +841,7 @@ class AccessibilityTest : BaseSessionTest() {
     }
 
     @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     fun testFieldset() {
         mainSession.loadTestPath(FORMS2_HTML_PATH)
         waitForInitialFocus()

@@ -13,6 +13,12 @@ XPCOMUtils.defineLazyServiceGetter(
   Ci.nsIPushService
 );
 
+ChromeUtils.defineESModuleGetters(lazy, {
+  BrowserUtils: "resource://gre/modules/BrowserUtils.sys.mjs",
+  OBSERVER_TOPIC_PUSH_SERVICE_READY:
+    "moz-src:///dom/push/PushServiceWebSocket.sys.mjs",
+});
+
 ChromeUtils.defineLazyGetter(lazy, "Timer", () =>
   ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs")
 );
@@ -52,6 +58,8 @@ export class CommandLineHandler {
 
     Glean.backgroundNotificationHelper.wake.add(1);
 
+    this.markDeliveringWhileClosed();
+
     // Keep Firefox alive while receiving push messages
     Services.startup.enterLastWindowClosingSurvivalArea();
 
@@ -65,21 +73,60 @@ export class CommandLineHandler {
   }
 
   /**
-   * Ensure the Push Service is ready.
+   * Tells the Windows alerts service that toasts shown from now on arrive while
+   * the browser is closed, until the first browser window finishes starting.
+   */
+  markDeliveringWhileClosed() {
+    if (!("nsIWindowsAlertsService" in Ci)) {
+      return;
+    }
+
+    let alertsService = Cc["@mozilla.org/system-alerts-service;1"]
+      ?.getService(Ci.nsIAlertsService)
+      ?.QueryInterface(Ci.nsIWindowsAlertsService);
+    if (!alertsService) {
+      return;
+    }
+
+    alertsService.deliveringWhileClosed = true;
+    let observer = () => {
+      Services.obs.removeObserver(observer, "browser-delayed-startup-finished");
+      alertsService.deliveringWhileClosed = false;
+    };
+    Services.obs.addObserver(observer, "browser-delayed-startup-finished");
+  }
+
+  /**
+   * Ensure the Push Service is ready to receive push messages.
    *
-   * @returns {Promise<boolean>} Resolves to true if the Push Service is ready.
+   * @returns {Promise<{ready: Promise}|null>} `ready` resolves when the Push
+   *   Service is ready to receive push messages. It is wrapped, because an
+   *   async function would wait for a promise it returns. `null` if the Push
+   *   Service is unavailable or won't connect (offline or disabled).
    */
   async ensurePushServiceReady() {
+    if (
+      Services.io.offline ||
+      !Services.prefs.getBoolPref("dom.push.connection.enabled", true)
+    ) {
+      return null;
+    }
+
+    // Observed before starting the Push Service, so it can't be missed.
+    const ready = lazy.BrowserUtils.promiseObserved(
+      lazy.OBSERVER_TOPIC_PUSH_SERVICE_READY
+    );
+
     try {
       await lazy.PushService.wrappedJSObject.ensureReady();
     } catch (e) {
       if (e.result != Cr.NS_ERROR_NOT_AVAILABLE) {
         throw e;
       }
-      return false;
+      return null;
     }
 
-    return true;
+    return { ready };
   }
 
   /**
@@ -88,10 +135,11 @@ export class CommandLineHandler {
    * Nothing tells us how many push messages are pending, so we cannot wait for
    * the last one. Instead we listen and stop once they stop arriving.
    *
-   * The per message timeout restarts on every push message, so a steady
-   * stream keeps receiving. The total timeout never restarts, so a stream that
-   * never ends cannot keep Firefox alive forever. Both come from prefs under
-   * app.backgroundNotifications.receivePushMessages.
+   * The per message timeout starts once the Push Service is ready. It restarts
+   * on every push message, so a steady stream keeps receiving. The total
+   * timeout starts right away and never restarts, so a stream that never ends,
+   * or a Push Service that never gets ready, cannot keep Firefox alive forever.
+   * Both come from prefs under app.backgroundNotifications.receivePushMessages.
    *
    * A push message arriving isn't the same as it being handled. Its service
    * worker still has to run its push event, and for a notification, call
@@ -101,12 +149,14 @@ export class CommandLineHandler {
    * being handled and waits for the pending ones. Their workers' own timers
    * bound how long that takes.
    *
-   * Does nothing if push is disabled.
+   * Does nothing if push is disabled or won't connect, because there is
+   * nothing to receive.
    *
    * @returns {Promise<void>} Resolves when receiving stops.
    */
   async receivePushMessages() {
-    if (!(await this.ensurePushServiceReady())) {
+    const pushServiceReady = await this.ensurePushServiceReady();
+    if (!pushServiceReady) {
       return;
     }
 
@@ -165,6 +215,9 @@ export class CommandLineHandler {
       );
 
       const startPerMessageTimer = () => {
+        if (capped) {
+          return;
+        }
         messagesStoppedArriving = false;
         lazy.Timer.clearTimeout(perMessageTimer);
         perMessageTimer = lazy.Timer.setTimeout(() => {
@@ -192,9 +245,7 @@ export class CommandLineHandler {
       pushTopicObserver = () => {
         totalMessages++;
         pendingMessages++;
-        if (!capped) {
-          startPerMessageTimer();
-        }
+        startPerMessageTimer();
       };
 
       pushMessageHandledTopicObserver = () => {
@@ -206,6 +257,10 @@ export class CommandLineHandler {
 
       notificationShownObserver = () => totalNotifications++;
 
+      // The per message timer starts once the Push Service is ready, so a slow
+      // start doesn't eat into it.
+      pushServiceReady.ready.then(startPerMessageTimer);
+
       Services.obs.addObserver(pushTopicObserver, pushTopic);
       Services.obs.addObserver(
         pushMessageHandledTopicObserver,
@@ -215,7 +270,6 @@ export class CommandLineHandler {
         notificationShownObserver,
         notificationShownTopic
       );
-      startPerMessageTimer();
       startTotalTimer();
     });
   }

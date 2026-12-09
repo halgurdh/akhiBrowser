@@ -117,8 +117,27 @@ static bool GetInlinableNumber(ParseNode* node, double* initialValue) {
   return true;
 }
 
+// FunctionScriptEmitter::prepareForParameters() emits inlined fields before the
+// body scopes are entered, so only the function scope can hide the class name.
+static bool ConstructorDeclaresName(FunctionBox* ctorbox,
+                                    TaggedParserAtomIndex name) {
+  auto* data = ctorbox->functionScopeBindings();
+  if (!data) {
+    return false;
+  }
+  for (const auto& binding : GetScopeDataTrailingNames(data)) {
+    if (binding.name() == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool GetInlinableValue(ParseNode* node, InlinedFieldValueKind* kind,
-                              double* initialValue) {
+                              double* initialValue,
+                              TaggedParserAtomIndex className,
+                              TaggedParserAtomIndex* staticMember,
+                              bool* staticMemberIsPrivate) {
   switch (node->getKind()) {
     case ParseNodeKind::TrueExpr:
       *kind = InlinedFieldValueKind::True;
@@ -138,6 +157,30 @@ static bool GetInlinableValue(ParseNode* node, InlinedFieldValueKind* kind,
     case ParseNodeKind::ObjectExpr:
       *kind = InlinedFieldValueKind::EmptyObject;
       return node->as<ListNode>().empty();
+    case ParseNodeKind::DotExpr: {
+      auto& access = node->as<PropertyAccess>();
+      if (!className || !access.expression().isKind(ParseNodeKind::Name) ||
+          access.expression().as<NameNode>().name() != className) {
+        return false;
+      }
+
+      *kind = InlinedFieldValueKind::StaticRead;
+      *staticMember = access.name();
+      *staticMemberIsPrivate = false;
+      return true;
+    }
+    case ParseNodeKind::PrivateMemberExpr: {
+      auto& access = node->as<PrivateMemberAccess>();
+      if (!className || !access.expression().isKind(ParseNodeKind::Name) ||
+          access.expression().as<NameNode>().name() != className) {
+        return false;
+      }
+
+      *kind = InlinedFieldValueKind::StaticRead;
+      *staticMember = access.privateName().name();
+      *staticMemberIsPrivate = true;
+      return true;
+    }
     default:
       *kind = InlinedFieldValueKind::Number;
       return GetInlinableNumber(node, initialValue);
@@ -7780,7 +7823,7 @@ bool GeneralParser<ParseHandler, Unit>::classMember(
     FunctionNodeType initializer;
     MOZ_TRY_VAR_OR_RETURN(
         initializer,
-        fieldInitializerOpt(propNamePos, propName, propAtom,
+        fieldInitializerOpt(propNamePos, propName, propAtom, className,
                             classInitializedMembers, isStatic, hasHeritage),
         false);
 
@@ -8053,15 +8096,31 @@ bool GeneralParser<ParseHandler, Unit>::finishClassConstructor(
         !classInitializedMembers.inlinableFields.empty()) {
       const auto& fields = classInitializedMembers.inlinableFields;
       MOZ_ASSERT(fields.length() <= classInitializedMembers.instanceFields);
-      InlinedField* copy =
-          this->alloc_.template newArrayUninitialized<InlinedField>(
-              fields.length());
-      if (!copy) {
-        js::ReportOutOfMemory(fc_);
-        return false;
+
+      // A constructor binding with the same name as the class would hide the
+      // class from a static read, so stop before the first one. Inlined
+      // fields must stay a prefix: .initializers is indexed by skipping them.
+      size_t numInlined = fields.length();
+      if (ConstructorDeclaresName(ctorbox, className)) {
+        for (size_t i = 0; i < fields.length(); i++) {
+          if (fields[i].valueKind == InlinedFieldValueKind::StaticRead) {
+            numInlined = i;
+            break;
+          }
+        }
       }
-      std::copy(fields.begin(), fields.end(), copy);
-      inlinedFields = mozilla::Span(copy, fields.length());
+
+      if (numInlined > 0) {
+        InlinedField* copy =
+            this->alloc_.template newArrayUninitialized<InlinedField>(
+                numInlined);
+        if (!copy) {
+          js::ReportOutOfMemory(fc_);
+          return false;
+        }
+        std::copy(fields.begin(), fields.begin() + numInlined, copy);
+        inlinedFields = mozilla::Span(copy, numInlined);
+      }
     }
     MemberInitializers initializers(
         hasPrivateBrand,
@@ -8191,6 +8250,8 @@ GeneralParser<ParseHandler, Unit>::classDefinition(
     if (!mustMatchToken(TokenKind::LeftCurly, JSMSG_CURLY_BEFORE_CLASS)) {
       return errorResult();
     }
+
+    classStmt.inBody = true;
 
     ClassInitializedMembers classInitializedMembers{};
     {
@@ -8715,6 +8776,7 @@ template <class ParseHandler, typename Unit>
 typename ParseHandler::FunctionNodeResult
 GeneralParser<ParseHandler, Unit>::fieldInitializerOpt(
     TokenPos propNamePos, Node propName, TaggedParserAtomIndex propAtom,
+    TaggedParserAtomIndex className,
     ClassInitializedMembers& classInitializedMembers, bool isStatic,
     HasHeritage hasHeritage) {
   if (!abortIfSyntaxParser()) {
@@ -8789,14 +8851,18 @@ GeneralParser<ParseHandler, Unit>::fieldInitializerOpt(
 
       InlinedFieldValueKind valueKind;
       double literalValue = 0;
+      TaggedParserAtomIndex staticMember;
+      bool staticMemberIsPrivate = false;
       bool isInlinableValue =
-          GetInlinableValue(initializerExpr, &valueKind, &literalValue);
+          GetInlinableValue(initializerExpr, &valueKind, &literalValue,
+                            className, &staticMember, &staticMemberIsPrivate);
       bool hasMaxInlinedFields =
           classInitializedMembers.inlinableFields.length() >=
           MemberInitializers::MaxInlinedFields;
       if (isPlainName && isInlinableValue && !hasMaxInlinedFields) {
         if (!classInitializedMembers.inlinableFields.append(
-                InlinedField{propAtom, isPrivate, valueKind, literalValue})) {
+                InlinedField{propAtom, isPrivate, valueKind, literalValue,
+                             staticMember, staticMemberIsPrivate})) {
           js::ReportOutOfMemory(fc_);
           return errorResult();
         }
@@ -10832,6 +10898,21 @@ bool ParserBase::checkAndMarkSuperScope() {
   return true;
 }
 
+void ParserBase::recordSuperCallUseCounters() {
+  if (pc_->isInNestedClassBody()) {
+    compilationState_.useCounters +=
+        JSUseCounter::SUPER_CALL_IN_NESTED_CLASS_COMPUTED_KEY;
+  }
+  if (pc_->isInNestedClassHeritage()) {
+    compilationState_.useCounters +=
+        JSUseCounter::SUPER_CALL_IN_NESTED_CLASS_HERITAGE;
+  }
+  if (pc_->sc()->evalSuperCallInNestedClassBody()) {
+    compilationState_.useCounters +=
+        JSUseCounter::SUPER_CALL_IN_EVAL_IN_NESTED_CLASS_COMPUTED_KEY;
+  }
+}
+
 template <class ParseHandler, typename Unit>
 bool GeneralParser<ParseHandler, Unit>::computeErrorMetadata(
     ErrorMetadata* err, const ErrorReportMixin::ErrorOffset& offset) const {
@@ -10958,6 +11039,8 @@ typename ParseHandler::NodeResult GeneralParser<ParseHandler, Unit>::memberExpr(
         }
 
         nextMember = MOZ_TRY(memberSuperCall(lhs, yieldHandling));
+
+        this->recordSuperCallUseCounters();
 
         if (!noteUsedName(
                 TaggedParserAtomIndex::WellKnown::dot_initializers_())) {

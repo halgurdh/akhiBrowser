@@ -173,6 +173,10 @@ class Components(
             javascriptEnabled = !settings.shouldBlockJavaScript(),
             remoteDebuggingEnabled = settings.shouldEnableRemoteDebugging(),
             webFontsEnabled = !settings.shouldBlockWebFonts(),
+            automaticFontSizeAdjustment = settings.shouldUseAutoSize,
+            fontInflationEnabled = settings.shouldUseAutoSize,
+            fontSizeFactor = if (settings.shouldUseAutoSize) null else settings.fontSizeFactor,
+            forceUserScalableContent = settings.forceEnableZoom,
             httpsOnlyMode = settings.getHttpsOnlyMode(),
             preferredColorScheme = settings.getPreferredColorScheme(),
             certificateTransparencyMode = FocusNimbus.features.pki.value().certificateTransparencyMode,
@@ -190,6 +194,7 @@ class Components(
         engineOverride
             ?: EngineProvider.createEngine(context, engineDefaultSettings).apply {
                 EngineProvider.setupSafeBrowsing(this, this@Components.settings.shouldUseSafeBrowsing())
+                EngineProvider.keepUrlClassifierTrackingProtection(this)
                 WebCompatFeature.install(this)
                 WebCompatReporterFeature.install(this, "focus-geckoview")
             }
@@ -358,10 +363,12 @@ private fun createCrashReporter(context: Context): CrashReporter {
         services.add(sentryService)
     }
 
+    val appName = "Focus"
+
     val socorroService =
         MozillaSocorroService(
             context,
-            appName = "Focus",
+            appName = appName,
             version = org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION,
             buildId = org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID,
             vendor = org.mozilla.geckoview.BuildConfig.MOZ_APP_VENDOR,
@@ -399,6 +406,7 @@ private fun createCrashReporter(context: Context): CrashReporter {
                     appChannel = org.mozilla.geckoview.BuildConfig.MOZ_UPDATE_CHANNEL,
                     appVersion = org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION,
                     appBuildId = org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID,
+                    appName = appName,
                     // There's no need to call `CrashReporter.setTelemetryEnabled`: there's no path for the telemetry
                     // setting to change (it is always false).
                     isUploadEnabled = GleanMetricsService.isTelemetryEnabled(context),

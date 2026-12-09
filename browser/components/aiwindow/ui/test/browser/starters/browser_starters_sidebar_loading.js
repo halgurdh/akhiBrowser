@@ -3,82 +3,54 @@
 
 "use strict";
 
-add_setup(async function () {
-  await pushStarterPrefs();
-});
+useFilePrefs(MEMORIES_OFF_PREFS);
 
 describe("sidebar conversation starter prompts", () => {
-  let responseContent, mock, gAiWindow, backgroundTab;
+  const mock = useMockEngine();
+  let responseContent, starters;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     responseContent = ["prompt 1\nprompt 2"];
-    mock = answerStarterRequests(responseContent);
-
-    gAiWindow = await openAIWindow();
+    starters = answerStarterRequests(mock.engine, responseContent);
   });
 
-  afterEach(async () => {
-    if (backgroundTab) {
-      BrowserTestUtils.removeTab(backgroundTab);
-    }
-
-    await BrowserTestUtils.closeWindow(gAiWindow);
-    await mock.mockEngineManager.rejectAllRequests();
-    mock.mockEngineManager.cleanupMocks();
-
-    gAiWindow = null;
-  });
+  const smartWindow = useAIWindowPerTest();
 
   describe("when switching tabs while starter prompts load", () => {
-    let firstTab, secondTab;
-    afterEach(async () => {
-      if (firstTab) {
-        await BrowserTestUtils.removeTab(firstTab);
-      }
-
-      if (secondTab) {
-        await BrowserTestUtils.removeTab(secondTab);
-      }
-    });
-
     it("should not load prompts to the wrong tab", async () => {
       // Trigger opening the sidebar so initial starter prompts display
-      await navigateTo("https://example.com", gAiWindow);
-      firstTab = gAiWindow.gBrowser.selectedTab;
+      await navigateTo("https://example.com", smartWindow.win);
+      const firstTab = smartWindow.win.gBrowser.selectedTab;
 
       await TestUtils.waitForCondition(
-        () => AIWindowUI.isSidebarOpen(gAiWindow),
+        () => AIWindowUI.isSidebarOpen(smartWindow.win),
         "Sidebar should be open"
       );
       await TestUtils.waitForCondition(
-        () => getSidebarPromptButtons(gAiWindow).includes("prompt 1"),
+        () => getSidebarPromptButtons(smartWindow.win).includes("prompt 1"),
         "First set of prompts should be rendered"
       );
 
       Assert.deepEqual(
-        getSidebarPromptButtons(gAiWindow),
+        getSidebarPromptButtons(smartWindow.win),
         ["prompt 1", "prompt 2"],
         "Should display first set of prompts"
       );
 
       // Open up second tab
-      secondTab = await BrowserTestUtils.openNewForegroundTab({
-        gBrowser: gAiWindow.gBrowser,
-        opening: "https://example.net",
-        waitForLoad: true,
-      });
+      const secondTab = await smartWindow.openTab("https://example.net");
 
       // Start a conversation so that starter prompts should not be displayed
       const sidebarBrowser =
-        gAiWindow.document.getElementById("ai-window-browser");
+        smartWindow.win.document.getElementById("ai-window-browser");
       await typeInSmartbar(sidebarBrowser, "Hello world");
       await submitSmartbar(sidebarBrowser);
-      await mock.mockEngineManager.respondTo({
+      await mock.engine.respondTo({
         purpose: "chat",
         response: "Hi",
       });
       await TestUtils.waitForCondition(
-        () => !getSidebarPromptButtons(gAiWindow).length,
+        () => !getSidebarPromptButtons(smartWindow.win).length,
         "Starter prompts should be hidden after starting a conversation on tab 2"
       );
 
@@ -103,25 +75,25 @@ describe("sidebar conversation starter prompts", () => {
       // Hold the starter prompts mocked response
       const { promise: startersReleased, resolve: releaseStarters } =
         Promise.withResolvers();
-      mock.released = startersReleased;
-      const requestCountBeforeSwitch = mock.requestCount;
+      starters.released = startersReleased;
+      const requestCountBeforeSwitch = starters.requestCount;
 
       // Switch back to tab 1 to trigger loading starter prompts, and before
       // they are answered switch back to tab 2 where starter prompts should
       // not display
-      await BrowserTestUtils.switchTab(gAiWindow.gBrowser, firstTab);
+      await BrowserTestUtils.switchTab(smartWindow.win.gBrowser, firstTab);
       await TestUtils.waitForCondition(
-        () => mock.requestCount > requestCountBeforeSwitch,
+        () => starters.requestCount > requestCountBeforeSwitch,
         "Switching to tab 1 should request starter prompts"
       );
-      await BrowserTestUtils.switchTab(gAiWindow.gBrowser, secondTab);
+      await BrowserTestUtils.switchTab(smartWindow.win.gBrowser, secondTab);
 
-      mock.released = null;
+      starters.released = null;
       releaseStarters();
 
       // Wait for conversation to start and starters to hide
       const sidebarBrowser2 =
-        gAiWindow.document.getElementById("ai-window-browser");
+        smartWindow.win.document.getElementById("ai-window-browser");
       await TestUtils.waitForCondition(() => {
         const aiWindowEl =
           sidebarBrowser2?.contentDocument?.querySelector("ai-window");
@@ -134,58 +106,131 @@ describe("sidebar conversation starter prompts", () => {
 
       // Verify that starter prompts aren't being displayed on tab 2
       Assert.deepEqual(
-        getSidebarPromptButtons(gAiWindow),
+        getSidebarPromptButtons(smartWindow.win),
         [],
         "Starter prompts from tab 1 should not appear on tab 2"
       );
     });
   });
 
-  it("should cancel the latest starter load after an older load finishes", async () => {
-    await navigateTo("https://example.com", gAiWindow);
-    await TestUtils.waitForCondition(
-      () => getSidebarPromptButtons(gAiWindow).includes("prompt 1"),
-      "Initial starter prompts should be rendered"
-    );
+  describe("when switching tabs while another tab's reply is pending", () => {
+    it("should load starter prompts for the empty tab", async () => {
+      await navigateTo("https://example.com", smartWindow.win);
+      const firstTab = smartWindow.win.gBrowser.selectedTab;
+      await TestUtils.waitForCondition(
+        () => getSidebarPromptButtons(smartWindow.win).includes("prompt 1"),
+        "First set of prompts should be rendered"
+      );
 
-    const sidebarBrowser =
-      gAiWindow.document.getElementById("ai-window-browser");
-    const aiWindow = sidebarBrowser.contentDocument.querySelector("ai-window");
-    const tab = gAiWindow.gBrowser.selectedTab;
-    const sandbox = sinon.createSandbox();
-    const loads = Array.from({ length: 3 }, () => ({
-      entered: Promise.withResolvers(),
-      release: Promise.withResolvers(),
-    }));
-    const generationStarted = Promise.withResolvers();
-    const releaseGeneration = Promise.withResolvers();
-    const formatValues = aiWindow.ownerDocument.l10n.formatValues.bind(
-      aiWindow.ownerDocument.l10n
-    );
-    const loadSystemPrompt = aiWindow.conversation.loadSystemPrompt.bind(
-      aiWindow.conversation
-    );
-    let loadIndex = 0;
+      // Navigate tab 1 in the background before switching back to it, so it
+      // needs an uncached starter request.
+      await smartWindow.openTab("https://example.net");
+      const firstTabLoaded = BrowserTestUtils.browserLoaded(
+        firstTab.linkedBrowser
+      );
+      BrowserTestUtils.startLoadingURIString(
+        firstTab.linkedBrowser,
+        "https://example.org"
+      );
+      await firstTabLoaded;
+
+      const sidebarBrowser =
+        smartWindow.win.document.getElementById("ai-window-browser");
+      await typeInSmartbar(sidebarBrowser, "Hello world");
+      await submitSmartbar(sidebarBrowser);
+      const { respond } = await mock.engine.captureRequest({
+        purpose: "chat",
+      });
+      const aiWindow =
+        sidebarBrowser.contentDocument.querySelector("ai-window");
+      Assert.ok(aiWindow.isGenerating, "Tab 2's reply is pending");
+
+      const requestCountBeforeSwitch = starters.requestCount;
+      await BrowserTestUtils.switchTab(smartWindow.win.gBrowser, firstTab);
+      await TestUtils.waitForCondition(
+        () => starters.requestCount > requestCountBeforeSwitch,
+        "Switching to tab 1 should request starter prompts"
+      );
+      Assert.ok(aiWindow.isGenerating, "Tab 2's reply is still pending");
+
+      respond("Hi");
+      await TestUtils.waitForCondition(
+        () => !aiWindow.isGenerating,
+        "Tab 2's reply should finish"
+      );
+    });
+  });
+
+  describe("with starter loads held open", () => {
+    let aiWindow = null;
+    let loads = [];
+    let releaseGeneration = null;
     let olderLoad, newerLoad;
 
-    sandbox
-      .stub(aiWindow.ownerDocument.l10n, "formatValues")
-      .callsFake(async (...args) => {
-        const load = loads[loadIndex++];
-        const values = await formatValues(...args);
-        load.entered.resolve();
-        await load.release.promise;
-        return values;
-      });
-    sandbox
-      .stub(aiWindow.conversation, "loadSystemPrompt")
-      .callsFake(async (...args) => {
-        generationStarted.resolve();
-        await releaseGeneration.promise;
-        return loadSystemPrompt(...args);
-      });
+    afterEach(async () => {
+      if (aiWindow) {
+        await TestUtils.waitForCondition(
+          () => !aiWindow.isGenerating,
+          "Chat generation should finish before closing the window"
+        );
+      }
+      aiWindow = null;
+    });
 
-    try {
+    const sandbox = useSandbox();
+
+    afterEach(async () => {
+      for (const load of loads) {
+        load.release.resolve();
+      }
+      releaseGeneration?.resolve();
+      await Promise.allSettled([olderLoad, newerLoad]);
+      releaseGeneration = olderLoad = newerLoad = null;
+      loads = [];
+    });
+
+    it("should cancel the latest starter load after an older load finishes", async () => {
+      await navigateTo("https://example.com", smartWindow.win);
+      await TestUtils.waitForCondition(
+        () => getSidebarPromptButtons(smartWindow.win).includes("prompt 1"),
+        "Initial starter prompts should be rendered"
+      );
+
+      const sidebarBrowser =
+        smartWindow.win.document.getElementById("ai-window-browser");
+      aiWindow = sidebarBrowser.contentDocument.querySelector("ai-window");
+      const tab = smartWindow.win.gBrowser.selectedTab;
+      loads = Array.from({ length: 3 }, () => ({
+        entered: Promise.withResolvers(),
+        release: Promise.withResolvers(),
+      }));
+      const generationStarted = Promise.withResolvers();
+      releaseGeneration = Promise.withResolvers();
+      const formatValues = aiWindow.ownerDocument.l10n.formatValues.bind(
+        aiWindow.ownerDocument.l10n
+      );
+      const loadSystemPrompt = aiWindow.conversation.loadSystemPrompt.bind(
+        aiWindow.conversation
+      );
+      let loadIndex = 0;
+
+      sandbox
+        .stub(aiWindow.ownerDocument.l10n, "formatValues")
+        .callsFake(async (...args) => {
+          const load = loads[loadIndex++];
+          const values = await formatValues(...args);
+          load.entered.resolve();
+          await load.release.promise;
+          return values;
+        });
+      sandbox
+        .stub(aiWindow.conversation, "loadSystemPrompt")
+        .callsFake(async (...args) => {
+          generationStarted.resolve();
+          await releaseGeneration.promise;
+          return loadSystemPrompt(...args);
+        });
+
       aiWindow.conversation.transientStarterUrl = null;
       olderLoad = aiWindow.loadStarterPrompts(true, tab);
       await loads[0].entered.promise;
@@ -224,27 +269,16 @@ describe("sidebar conversation starter prompts", () => {
         "The latest starter load should remain canceled after chat submission"
       );
       Assert.deepEqual(
-        getSidebarPromptButtons(gAiWindow),
+        getSidebarPromptButtons(smartWindow.win),
         [],
         "Canceled starter prompts should not reappear before messages arrive"
       );
 
       releaseGeneration.resolve();
-      await mock.mockEngineManager.respondTo({
+      await mock.engine.respondTo({
         purpose: "chat",
         response: "Hi",
       });
-    } finally {
-      for (const load of loads) {
-        load.release.resolve();
-      }
-      releaseGeneration.resolve();
-      await Promise.allSettled([olderLoad, newerLoad]);
-      sandbox.restore();
-      await TestUtils.waitForCondition(
-        () => !aiWindow.isGenerating,
-        "Chat generation should finish before closing the window"
-      );
-    }
+    });
   });
 });

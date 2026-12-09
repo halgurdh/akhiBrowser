@@ -5,11 +5,12 @@ import logging
 import os
 import sys
 import tempfile
+from pathlib import Path
 
 from mach.decorators import Command, CommandArgument
 from mozbuild.base import BinaryNotFoundException
 
-requirements = os.path.join(os.path.dirname(__file__), "requirements", "base.txt")
+requirements = str(Path(__file__).parent / "requirements" / "base.txt")
 
 
 def _init(command_context):
@@ -86,7 +87,7 @@ def fetch(
 )
 @CommandArgument(
     "--strict",
-    help="Errors out immediatly on a scenario failure",
+    help="Currently has no effect; scenario failures are reported at the end",
     action="store_true",
     default=True,
 )

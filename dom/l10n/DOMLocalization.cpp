@@ -9,6 +9,8 @@
 #include "mozilla/ScopeExit.h"
 #include "mozilla/StaticPtr.h"
 #include "mozilla/dom/AutoEntryScript.h"
+#include "mozilla/dom/CustomElementRegistry.h"
+#include "mozilla/dom/DocGroup.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/Element.h"
 #include "mozilla/dom/L10nOverlays.h"
@@ -522,7 +524,9 @@ NS_IMPL_CYCLE_COLLECTING_RELEASE(L10nRootTranslationHandler)
 already_AddRefed<Promise> DOMLocalization::TranslateRoots(ErrorResult& aRv) {
   nsTArray<RefPtr<Promise>> promises;
 
-  for (nsINode* root : mRoots) {
+  // Translating can run custom element callbacks, which can disconnect roots.
+  const auto roots = ToTArray<nsTArray<RefPtr<nsINode>>>(mRoots);
+  for (const RefPtr<nsINode>& root : roots) {
     RefPtr<Promise> promise = TranslateFragment(*root, aRv);
     if (MOZ_UNLIKELY(aRv.Failed())) {
       return nullptr;
@@ -574,7 +578,7 @@ void DOMLocalization::GetTranslatables(
 /* static */
 void DOMLocalization::SetRootInfo(Element* aElement) {
   nsAutoCString primaryLocale;
-  LocaleService::GetInstance()->GetAppLocaleAsBCP47(primaryLocale);
+  LocaleService::GetInstance()->GetAppLocale(primaryLocale);
   aElement->SetAttr(kNameSpaceID_None, nsGkAtoms::lang,
                     NS_ConvertUTF8toUTF16(primaryLocale), true,
                     IsKnownNewAttr::No);
@@ -598,6 +602,16 @@ bool DOMLocalization::ApplyTranslations(
   if (aElements.Length() != aTranslations.Length()) {
     aRv.Throw(NS_ERROR_FAILURE);
     return false;
+  }
+
+  // Run the attributeChangedCallbacks for the translated elements once they're
+  // all translated and observing has resumed, rather than from the backup
+  // element queue, which can run after an update the element already queued.
+  Maybe<AutoCEReaction> ceReaction;
+  if (!aElements.IsEmpty()) {
+    if (DocGroup* docGroup = aElements[0]->OwnerDoc()->GetDocGroup()) {
+      ceReaction.emplace(docGroup->CustomElementReactionsStack(), nullptr);
+    }
   }
 
   PauseObserving();

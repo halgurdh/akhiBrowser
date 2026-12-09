@@ -24,7 +24,7 @@ from talos.ttest import TTest
 from talos.utils import TalosError, TalosRegression
 
 # directory of this file
-here = os.path.dirname(os.path.realpath(__file__))
+here = str(pathlib.Path(os.path.realpath(__file__)).parent)
 LOG = get_proxy_logger()
 
 
@@ -234,13 +234,11 @@ function FindProxyForURL(url, host) {{
     # results links
     if not browser_config["develop"] and not config["gecko_profile"]:
         results_urls = dict(
-            # another hack; datazilla stands for Perfherder
-            # and do not require url, but a non empty dict is required...
             output_urls=["local.json"],
         )
     else:
         # local mode, output to files
-        results_urls = dict(output_urls=[os.path.abspath("local.json")])
+        results_urls = dict(output_urls=[str(pathlib.Path("local.json").absolute())])
 
     httpd = setup_webserver(browser_config["webserver"])
     httpd.start()
@@ -285,7 +283,7 @@ function FindProxyForURL(url, host) {{
                 continue
 
             if not test.get("url"):
-                # set browser prefs for pageloader test setings (doesn't use cmd line args / url)
+                # set browser prefs for pageloader test settings (doesn't use cmd line args / url)
                 test["url"] = None
                 set_tp_preferences(test, browser_config)
 
@@ -298,9 +296,10 @@ function FindProxyForURL(url, host) {{
                     build_dir = pathlib.Path(os.environ.get("MOZ_UPLOAD_DIR")).parent
                     utility_path = pathlib.Path(build_dir, "tests", "bin")
                 else:
-                    utility_path = os.path.join(obj_dir, "dist", "bin")
+                    utility_path = str(pathlib.Path(obj_dir, "dist", "bin"))
 
-            # some tests like ts_paint return multiple results in a single iteration
+            # legacy: tests that report several event values in a single iteration
+            # (--firstPaint/--userReady with a testeventmap); no current test does this
             if test.get("firstpaint", False) or test.get("userready", None):
                 # we need a 'testeventmap' to tell us which tests each event should map to
                 multi_value_result = None
@@ -324,7 +323,7 @@ function FindProxyForURL(url, host) {{
                     multi_value_result, test_event_map
                 )
 
-                # now we have three separate test results, store them
+                # store the separate test results
                 for test_result in separate_results_list:
                     talos_results.add(test_result)
 
@@ -397,7 +396,7 @@ function FindProxyForURL(url, host) {{
 
 def view_gecko_profile_from_talos():
     profile_zip_path = os.environ.get("TALOS_LATEST_GECKO_PROFILE_ARCHIVE", None)
-    if profile_zip_path is None or not os.path.exists(profile_zip_path):
+    if profile_zip_path is None or not pathlib.Path(profile_zip_path).exists():
         LOG.info(
             "No local talos gecko profiles were found so not launching profiler.firefox.com"
         )
@@ -421,7 +420,7 @@ def make_comparison_result(base_and_reference_results):
     [586.52, ...], "value": 586.52], "unit": "ms"}, {"name": "-ref.html", "lowerIsBetter": true,
     "alertThreshold": 5.0, "replicates": [603.225, ...], "value": 603.225, "unit": "ms"}]}]}
 
-    We want to compare the subtests against eachother (base vs ref) and create a new single test
+    We want to compare the subtests against each other (base vs ref) and create a new single test
     results object with the comparison results, that will look like traditional single test results
     like this:
 
@@ -477,7 +476,7 @@ def make_comparison_result(base_and_reference_results):
 
 def convert_to_separate_test_results(multi_value_result, test_event_map):
     """Receive a test result that actually contains multiple values in a single iteration, and
-    parse it out in order to 'fake' three seprate test results.
+    parse it out in order to 'fake' three separate test results.
 
     Incoming result looks like this:
 

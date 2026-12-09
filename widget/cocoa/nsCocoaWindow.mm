@@ -15,6 +15,7 @@
 #include "VibrancyManager.h"
 #include "WindowRenderer.h"
 #include "mozilla/Components.h"
+#include "mozilla/LookAndFeel.h"
 #include "mozilla/MiscEvents.h"
 #include "mozilla/ProfilerMarkers.h"
 #include "mozilla/SwipeTracker.h"
@@ -30,6 +31,7 @@
 #include "mozilla/layers/NativeLayerCA.h"
 #include "mozilla/layers/SurfacePool.h"
 #include "mozilla/widget/CompositorWidget.h"
+#include "nsAppRunner.h"
 #include "nsAppShell.h"
 #include "nsArrayUtils.h"
 #include "nsCOMPtr.h"
@@ -65,6 +67,7 @@
 #include "nsObjCExceptions.h"
 #include "nsPIDOMWindow.h"
 #include "nsPresContext.h"
+#include "nsServedMenuBarX.h"
 #include "nsStyleConsts.h"
 #include "nsThreadUtils.h"
 #include "nsToolkit.h"
@@ -93,6 +96,7 @@
 #include "mozilla/StaticPrefs_widget.h"
 #include "mozilla/WritingModes.h"
 #include "mozilla/dom/Document.h"
+#include "mozilla/dom/Element.h"
 #include "mozilla/layers/CompositorBridgeChild.h"
 #include "mozilla/widget/Screen.h"
 
@@ -588,6 +592,10 @@ nsresult nsCocoaWindow::SynthesizeNativeMouseScrollEvent(
   NS_OBJC_END_TRY_BLOCK_RETURN(NS_ERROR_FAILURE);
 }
 
+void nsCocoaWindow::DispatchDirectTouchInput(MultiTouchInput& aInput) {
+  DispatchTouchInput(aInput);
+}
+
 nsresult nsCocoaWindow::SynthesizeNativeTouchPoint(
     uint32_t aPointerId, TouchPointerState aPointerState,
     mozilla::LayoutDeviceIntPoint aPoint, double aPointerPressure,
@@ -654,9 +662,38 @@ nsresult nsCocoaWindow::SynthesizeNativeTouchpadPan(
       nsIWidget::NativeModifiers::NO_MODIFIERS, 0, aCallback);
 }
 
+bool nsCocoaWindow::IsServedByHiddenWindowMenuBar() {
+  return !mMenuBar && (mServedMenuBar || nsMenuUtilsX::UsesSingleMenuBar());
+}
+
+void nsCocoaWindow::ServeMenuBar(dom::Element* aMenuBarElement) {
+  if (mServedMenuBar) {
+    mServedMenuBar->Disconnect();
+  }
+  mServedMenuBar = MakeRefPtr<nsServedMenuBarX>(aMenuBarElement);
+  mServedMenuBar->Connect();
+  if (mWindow.isMainWindow) {
+    if (RefPtr<nsMenuBarX> menuBar = nsMenuUtilsX::GetHiddenWindowMenuBar()) {
+      menuBar->ShowMenuBarOf(aMenuBarElement);
+    }
+  }
+}
+
+dom::Element* nsCocoaWindow::GetServedMenuBarElement() {
+  return mServedMenuBar ? mServedMenuBar->MenuBarElement() : nullptr;
+}
+
+// The menubar that serves this window: its own, or the hidden window's.
+already_AddRefed<nsMenuBarX> nsCocoaWindow::GetServingMenuBar() {
+  if (!IsServedByHiddenWindowMenuBar()) {
+    return do_AddRef(mMenuBar);
+  }
+  return nsMenuUtilsX::GetHiddenWindowMenuBar();
+}
+
 bool nsCocoaWindow::SendEventToNativeMenuSystem(NSEvent* aEvent) {
   bool handled = false;
-  if (RefPtr<nsMenuBarX> mb = GetMenuBar()) {
+  if (RefPtr<nsMenuBarX> mb = GetServingMenuBar()) {
     // Check if main menu wants to handle the event.
     handled = mb->PerformKeyEquivalent(aEvent);
   }
@@ -686,12 +723,13 @@ void nsCocoaWindow::PostHandleKeyEvent(mozilla::WidgetKeyboardEvent* aEvent) {
   // 1. If the page is loading, interrupt loading.
   // 2. Give a website an opportunity to handle the event and call
   //    preventDefault() on it.
-  // 3. If the browser is fullscreen, we do not have fullscreen keyboard lock
-  //    enabled, and the page isn't loading, exit fullscreen.
+  // 3. If the browser is fullscreen and not in kiosk mode, we do not have
+  //    fullscreen keyboard lock enabled, and the page isn't loading, exit
+  //    fullscreen.
   // 4. Ignore.
   // Case 1 and 2 are handled before we get here. Below, we handle case 3.
   Document* doc = GetDocument();
-  if (StaticPrefs::browser_fullscreen_exit_on_escape() &&
+  if (!gKioskMode && StaticPrefs::browser_fullscreen_exit_on_escape() &&
       [cocoaEvent keyCode] == kVK_Escape &&
       [[mChildView window] styleMask] & NSWindowStyleMaskFullScreen &&
       !(doc && doc->HasFullscreenKeyboardLockEnabled())) {
@@ -762,9 +800,8 @@ static nsMenuItemX* FindMenuItemByElementId(nsMenuX* aMenu,
 
 nsMenuItemX* nsCocoaWindow::FindMenuBarItemByElementId(
     const nsAString& aElementId) {
-  // Not [NSApp mainMenu]: that may belong to a different window, for example
-  // the hidden window's menu bar.
-  RefPtr<nsMenuBarX> menuBar = GetMenuBar();
+  // Not [NSApp mainMenu]: that may be the menu bar of a different window.
+  RefPtr<nsMenuBarX> menuBar = GetServingMenuBar();
   if (!menuBar) {
     return nullptr;
   }
@@ -846,7 +883,7 @@ nsresult nsCocoaWindow::GetNativeMenuItemTitle(const nsAString& aElementId,
 // Used for testing native menu system structure and event handling.
 nsresult nsCocoaWindow::ForceUpdateNativeMenuAt(const nsAString& indexString) {
   NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
-  if (RefPtr<nsMenuBarX> mb = GetMenuBar()) {
+  if (RefPtr<nsMenuBarX> mb = GetServingMenuBar()) {
     if (indexString.IsEmpty())
       mb->ForceNativeMenuReload();
     else
@@ -1745,6 +1782,199 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
 
 @end
 
+// Forwards direct touches (a touch display, or an iPad through Sidecar) to
+// Gecko's touch pipeline. Windows without APZ get emulated mouse events for
+// their first touch instead.
+@interface MOZDirectTouchGestureRecognizer : NSGestureRecognizer {
+  MultiTouchInput mTouchState;
+  NSMutableDictionary<id<NSCopying>, NSNumber*>* mTouchIds;
+  int32_t mNextTouchId;
+  id mMouseEmulationTouch;
+  NSPoint mLastLocation;
+}
+@end
+
+@implementation MOZDirectTouchGestureRecognizer
+
+- (instancetype)init {
+  self = [super initWithTarget:nil action:nil];
+  if (self) {
+    self.allowedTouchTypes = NSTouchTypeMaskDirect;
+    mTouchIds = [[NSMutableDictionary alloc] init];
+  }
+  return self;
+}
+
+- (void)dealloc {
+  [mTouchIds release];
+  [mMouseEmulationTouch release];
+  [super dealloc];
+}
+
+- (void)reset {
+  [super reset];
+  mTouchState.mTouches.Clear();
+  [mTouchIds removeAllObjects];
+  [mMouseEmulationTouch release];
+  mMouseEmulationTouch = nil;
+}
+
+- (NSPoint)locationInView:(NSView*)aView {
+  if (!self.view) {
+    return NSZeroPoint;
+  }
+  return [self.view convertPoint:mLastLocation toView:aView];
+}
+
+- (void)mouseDown:(NSEvent*)aEvent {
+  self.state = NSGestureRecognizerStateFailed;
+}
+
+- (void)rightMouseDown:(NSEvent*)aEvent {
+  self.state = NSGestureRecognizerStateFailed;
+}
+
+- (void)otherMouseDown:(NSEvent*)aEvent {
+  self.state = NSGestureRecognizerStateFailed;
+}
+
+- (void)mouseCancelled:(NSEvent*)aEvent {
+  self.state = NSGestureRecognizerStateFailed;
+}
+
+- (void)touchesBeganWithEvent:(NSEvent*)aEvent {
+  [self handleTouches:aEvent phase:NSTouchPhaseBegan];
+}
+
+- (void)touchesMovedWithEvent:(NSEvent*)aEvent {
+  [self handleTouches:aEvent phase:NSTouchPhaseMoved];
+}
+
+- (void)touchesEndedWithEvent:(NSEvent*)aEvent {
+  [self handleTouches:aEvent phase:NSTouchPhaseEnded];
+}
+
+- (void)touchesCancelledWithEvent:(NSEvent*)aEvent {
+  [self handleTouches:aEvent phase:NSTouchPhaseCancelled];
+}
+
+- (void)emulateMouseForTouch:(NSTouch*)aTouch
+                       phase:(NSTouchPhase)aPhase
+                       event:(NSEvent*)aEvent
+                      inView:(ChildView*)aView {
+  if (aPhase == NSTouchPhaseBegan) {
+    if (mMouseEmulationTouch) {
+      return;
+    }
+    mMouseEmulationTouch = [aTouch.identity copyWithZone:nil];
+  } else if (!mMouseEmulationTouch ||
+             ![mMouseEmulationTouch isEqual:aTouch.identity]) {
+    return;
+  }
+
+  NSEventType type = aPhase == NSTouchPhaseBegan   ? NSEventTypeLeftMouseDown
+                     : aPhase == NSTouchPhaseMoved ? NSEventTypeLeftMouseDragged
+                                                   : NSEventTypeLeftMouseUp;
+  NSPoint windowPoint = [aView convertPoint:[aTouch locationInView:aView]
+                                     toView:nil];
+  NSEvent* mouseEvent =
+      [NSEvent mouseEventWithType:type
+                         location:windowPoint
+                    modifierFlags:aEvent.modifierFlags
+                        timestamp:aEvent.timestamp
+                     windowNumber:aView.window.windowNumber
+                          context:nil
+                      eventNumber:0
+                       clickCount:1
+                         pressure:type == NSEventTypeLeftMouseUp ? 0.0 : 1.0];
+  if (type == NSEventTypeLeftMouseDown) {
+    [aView mouseDown:mouseEvent];
+  } else if (type == NSEventTypeLeftMouseDragged) {
+    [aView mouseDragged:mouseEvent];
+  } else {
+    [aView mouseUp:mouseEvent];
+    [mMouseEmulationTouch release];
+    mMouseEmulationTouch = nil;
+  }
+}
+
+- (void)handleTouches:(NSEvent*)aEvent phase:(NSTouchPhase)aPhase {
+  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
+
+  ChildView* view = [[(ChildView*)self.view retain] autorelease];
+  if (!view) {
+    self.state = NSGestureRecognizerStateFailed;
+    return;
+  }
+
+  TouchPointerState pointerState = aPhase == NSTouchPhaseEnded ? TOUCH_REMOVE
+                                   : aPhase == NSTouchPhaseCancelled
+                                       ? TOUCH_CANCEL
+                                       : TOUCH_CONTACT;
+  NSSet<NSTouch*>* touches = [aEvent touchesMatchingPhase:aPhase inView:view];
+  bool usedAllTouches = false;
+  if (!touches.count) {
+    touches = [aEvent.allTouches
+        objectsPassingTest:^BOOL(NSTouch* aTouch, BOOL* aStop) {
+          return (aTouch.phase & aPhase) != 0;
+        }];
+    usedAllTouches = true;
+  }
+  MOZ_LOG(
+      sCocoaLog, LogLevel::Debug,
+      ("Direct touch event type %d phase %lu with %lu touches%s",
+       int(aEvent.type), (unsigned long)aPhase, (unsigned long)touches.count,
+       usedAllTouches ? " from allTouches" : ""));
+  for (NSTouch* touch in touches) {
+    if (touch.type != NSTouchTypeDirect) {
+      continue;
+    }
+    NSNumber* touchId = mTouchIds[touch.identity];
+    if (!touchId) {
+      if (aPhase != NSTouchPhaseBegan) {
+        continue;
+      }
+      touchId = @(mNextTouchId++);
+      mTouchIds[touch.identity] = touchId;
+    }
+    mLastLocation = [touch locationInView:view];
+
+    RefPtr<nsCocoaWindow> widget = static_cast<nsCocoaWindow*>([view widget]);
+    if (widget && widget->AsyncPanZoomEnabled()) {
+      MultiTouchInput input = UpdateSynthesizedTouchState(
+          &mTouchState, nsCocoaUtils::GetEventTimeStamp(aEvent.timestamp),
+          touchId.unsignedIntValue, pointerState,
+          widget->CocoaPointsToDevPixels(mLastLocation), 0, 0);
+      input.modifiers = nsCocoaUtils::ModifiersForEvent(aEvent);
+      MOZ_LOG(sCocoaLog, LogLevel::Debug,
+              ("Direct touch %u type %d at (%d, %d)", touchId.unsignedIntValue,
+               int(input.mType), input.mTouches[0].mScreenPoint.x.value,
+               input.mTouches[0].mScreenPoint.y.value));
+      widget->DispatchDirectTouchInput(input);
+    } else if (widget) {
+      [self emulateMouseForTouch:touch phase:aPhase event:aEvent inView:view];
+    }
+
+    if (pointerState != TOUCH_CONTACT) {
+      [mTouchIds removeObjectForKey:touch.identity];
+    }
+  }
+
+  if (mTouchIds.count == 0) {
+    self.state = aPhase == NSTouchPhaseCancelled
+                     ? NSGestureRecognizerStateCancelled
+                     : NSGestureRecognizerStateEnded;
+  } else if (self.state == NSGestureRecognizerStatePossible) {
+    self.state = NSGestureRecognizerStateBegan;
+  } else {
+    self.state = NSGestureRecognizerStateChanged;
+  }
+
+  NS_OBJC_END_TRY_IGNORE_BLOCK;
+}
+
+@end
+
 @implementation ChildView
 
 // globalDragPboard is non-null during native drag sessions that did not
@@ -1853,6 +2083,11 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
 
   // register for things we'll take from other applications
   [ChildView registerViewForDraggedTypes:self];
+
+  MOZDirectTouchGestureRecognizer* recognizer =
+      [[MOZDirectTouchGestureRecognizer alloc] init];
+  [self addGestureRecognizer:recognizer];
+  [recognizer release];
 
   return self;
 
@@ -3473,7 +3708,9 @@ static gfx::IntPoint GetIntegerDeltaForEvent(NSEvent* aEvent) {
       ([theEvent modifierFlags] &
        NSEventModifierFlagDeviceIndependentFlagsMask) ==
           NSEventModifierFlagFunction) {
-    [[self window] toggleFullScreen:nil];
+    if (!gKioskMode) {
+      [[self window] toggleFullScreen:nil];
+    }
     return;
   }
 
@@ -5146,6 +5383,10 @@ nsCocoaWindow::~nsCocoaWindow() {
     DestroyNativeWindow();
   }
 
+  if (mServedMenuBar) {
+    mServedMenuBar->Disconnect();
+  }
+
   // Our NativeLayerRoot must be empty before it is destructed.
   if (mNativeLayerRoot) {
     mNativeLayerRoot->SetLayers({});
@@ -5431,24 +5672,6 @@ nsresult nsCocoaWindow::CreateNativeWindow(const NSRect& aRect,
         mWindow.collectionBehavior | NSWindowCollectionBehaviorCanJoinAllSpaces;
   }
 
-  // Let the Picture-in-Picture player float above other applications'
-  // native-fullscreen Spaces (bug 1688932). Two things are load-bearing: the
-  // window must carry NSWindowStyleMaskNonactivatingPanel, which BaseWindow
-  // keeps by overriding +_validateStyleMask:, and it must not carry
-  // FullScreenPrimary (handled below). The window level is irrelevant; the
-  // NSFloatingWindowLevel set above is sufficient.
-  if (mPiPType == PiPType::MediaPiP) {
-    mWindow.styleMask |= NSWindowStyleMaskNonactivatingPanel;
-    // A window is assigned to a Space when it is first ordered in, and only a
-    // FullScreenAuxiliary window may be placed on another application's
-    // fullscreen Space. The titled-window block below sets this too, but the
-    // player is recreated without a titlebar for emulated fullscreen
-    // (HideWindowChrome) and would otherwise land on a regular Space.
-    mWindow.collectionBehavior |=
-        NSWindowCollectionBehaviorFullScreenAuxiliary |
-        NSWindowCollectionBehaviorFullScreenDisallowsTiling;
-  }
-
   // Set an explicit fullscreen collection behavior before any display so
   // that AppKit never needs to consult `_implicitlyAllowsFullScreenPrimary`
   // while rendering. That internal heuristic has been observed to flip its
@@ -5469,17 +5692,17 @@ nsresult nsCocoaWindow::CreateNativeWindow(const NSRect& aRect,
   if ((mWindowType == WindowType::TopLevel ||
        mWindowType == WindowType::Dialog) &&
       (features & NSWindowStyleMaskTitled)) {
-    // A non-activating player must stay Auxiliary: FullScreenPrimary would
-    // stop it from being shown on another application's fullscreen Space.
-    const bool pipOverFullScreen = mPiPType == PiPType::MediaPiP;
     NSWindowCollectionBehavior fsBehavior =
-        ((features & NSWindowStyleMaskResizable) && !pipOverFullScreen)
+        (features & NSWindowStyleMaskResizable)
             ? (NSWindowCollectionBehaviorFullScreenPrimary |
                NSWindowCollectionBehaviorFullScreenAllowsTiling)
             : (NSWindowCollectionBehaviorFullScreenAuxiliary |
                NSWindowCollectionBehaviorFullScreenDisallowsTiling);
     mWindow.collectionBehavior |= fsBehavior;
   }
+
+  // Only reached for a floating window.
+  ApplyFloatsOverFullscreenApplications();
 
   mWindow.contentMinSize = NSMakeSize(60, 60);
 
@@ -5508,6 +5731,16 @@ void nsCocoaWindow::Destroy() {
   mOnDestroyCalled = true;
 
   nsCOMPtr<nsIWidget> kungFuDeathGrip(this);
+
+  if (mServedMenuBar) {
+    // The hidden window's menubar must not keep showing, and holding on to,
+    // this window's menubar.
+    if (RefPtr<nsMenuBarX> menuBar = nsMenuUtilsX::GetHiddenWindowMenuBar()) {
+      menuBar->StopShowingMenuBarOf(mServedMenuBar->MenuBarElement());
+    }
+    mServedMenuBar->Disconnect();
+    mServedMenuBar = nullptr;
+  }
 
   // Deal with the possibility that we're being destroyed while running modal.
   if (mModal) {
@@ -6385,10 +6618,10 @@ void nsCocoaWindow::HideWindowChrome(bool aShouldHide) {
     // Show() orders an always-on-top window front without making it key. If
     // the window we replaced was key, hand key status on so keyboard input
     // keeps reaching it -- e.g. Escape to leave the fullscreen we are
-    // entering. Only the player needs this: Show() makes an ordinary window
-    // key by itself, so restricting it here keeps every other window on the
-    // path it took before.
-    if (wasKey && !mWindow.isKeyWindow && mPiPType == PiPType::MediaPiP) {
+    // entering. Only floating windows such as the player need this: Show()
+    // makes an ordinary window key by itself, so restricting it here keeps
+    // every other window on the path it took before.
+    if (wasKey && !mWindow.isKeyWindow && FloatsOverFullscreenApplications()) {
       [mWindow makeKeyAndOrderFront:nil];
     }
   }
@@ -6546,12 +6779,13 @@ void nsCocoaWindow::CocoaWindowDidEnterFullscreen(bool aFullscreen) {
   DispatchOcclusionEvent();
 
   bool restoreKeyToPlayer = false;
-  // The player only borrows FullScreenPrimary while it is in its own
+  // A window that floats over other applications' fullscreen Spaces, such as
+  // the player, only borrows FullScreenPrimary while it is in its own
   // fullscreen (see DoMakeFullScreen). Now that it is windowed again, give
   // Auxiliary back, so it is composited onto another application's fullscreen
   // Space rather than being hidden behind it. This is also the path taken when
   // AppKit refused the transition, so the borrow cannot outlive a failure.
-  if (!aFullscreen && mPiPType == PiPType::MediaPiP &&
+  if (!aFullscreen && FloatsOverFullscreenApplications() &&
       GetSupportsNativeFullscreen()) {
     SetSupportsNativeFullscreen(false);
     restoreKeyToPlayer = true;
@@ -6675,8 +6909,8 @@ nsresult nsCocoaWindow::DoMakeFullScreen(bool aFullScreen,
   // keeps taking the native path and getting a Space of its own.
   // CocoaWindowDidEnterFullscreen() gives Auxiliary back when it returns to
   // windowed, including when AppKit refuses the transition.
-  if (aFullScreen && aUseSystemTransition && mPiPType == PiPType::MediaPiP &&
-      !GetSupportsNativeFullscreen()) {
+  if (aFullScreen && aUseSystemTransition &&
+      FloatsOverFullscreenApplications() && !GetSupportsNativeFullscreen()) {
     SetSupportsNativeFullscreen(true);
   }
 
@@ -7410,11 +7644,15 @@ void nsCocoaWindow::SetMenuBar(RefPtr<nsMenuBarX>&& aMenuBar) {
 
   // Only paint for active windows, or paint the hidden window menu bar if no
   // other menu bar has been painted yet so that some reasonable menu bar is
-  // displayed when the app starts up.
-  if (mMenuBar && ((!gSomeMenuBarPainted &&
-                    RefPtr<nsMenuBarX>(
-                        nsMenuUtilsX::GetHiddenWindowMenuBar()) == mMenuBar) ||
-                   (mWindow.isMainWindow && !IsMediaPiPWindow()))) {
+  // displayed when the app starts up. When the hidden window's menubar serves
+  // every window it is installed as soon as it exists.
+  bool isHiddenWindowMenuBar =
+      mMenuBar &&
+      RefPtr<nsMenuBarX>(nsMenuUtilsX::GetHiddenWindowMenuBar()) == mMenuBar;
+  if (mMenuBar &&
+      ((!gSomeMenuBarPainted && isHiddenWindowMenuBar) ||
+       (isHiddenWindowMenuBar && nsMenuUtilsX::UsesSingleMenuBar()) ||
+       (mWindow.isMainWindow && !IsMediaPiPWindow()))) {
     // We do an async paint in order to prevent crashes when macOS is actively
     // enumerating the menu items in `NSApp.mainMenu`.
     mMenuBar->PaintAsyncIfNeeded();
@@ -7534,6 +7772,14 @@ nsresult nsCocoaWindow::GetAttention(int32_t aCycleCount) {
   return NS_OK;
 
   NS_OBJC_END_TRY_BLOCK_RETURN(NS_ERROR_FAILURE);
+}
+
+uint32_t nsCocoaWindow::GetMaxTouchPoints() const {
+  // AppKit doesn't report how many touches a screen supports.
+  static constexpr uint32_t kMaxTouchPoints = 5;
+  return LookAndFeel::GetInt(LookAndFeel::IntID::TouchDeviceSupportPresent)
+             ? kMaxTouchPoints
+             : 0;
 }
 
 bool nsCocoaWindow::HasPendingInputEvent() { return DoHasPendingInputEvent(); }
@@ -7735,6 +7981,24 @@ void nsCocoaWindow::SetPreventAppSwitching(bool aShouldPreventAppSwitching) {
   mShouldPreventAppSwitching = aShouldPreventAppSwitching;
 }
 
+void nsCocoaWindow::SetFloatsOverFullscreenApplications() {
+  mFloatsOverFullscreenApplications = true;
+  ApplyFloatsOverFullscreenApplications();
+}
+
+void nsCocoaWindow::ApplyFloatsOverFullscreenApplications() {
+  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
+
+  if (!mWindow || !mFloatsOverFullscreenApplications) {
+    return;
+  }
+
+  mWindow.styleMask |= NSWindowStyleMaskNonactivatingPanel;
+  SetSupportsNativeFullscreen(false);
+
+  NS_OBJC_END_TRY_IGNORE_BLOCK;
+}
+
 void nsCocoaWindow::SetWindowAnimationType(
     nsIWidget::WindowAnimationType aType) {
   mAnimationType = aType;
@@ -7849,6 +8113,17 @@ already_AddRefed<nsIWidget> nsIWidget::CreateChildWindow() {
   NS_ASSERTION(geckoWidget, "Window delegate not returning a gecko widget!");
 
   RefPtr<nsMenuBarX> geckoMenuBar = geckoWidget->GetMenuBar();
+  if (geckoWidget->IsServedByHiddenWindowMenuBar()) {
+    if (RefPtr<nsMenuBarX> menuBar = nsMenuUtilsX::GetHiddenWindowMenuBar()) {
+      // The hidden window's menubar serves this window and shows its menubar.
+      // It stays installed unless a window with a menubar of its own, a native
+      // dialog or an early fallback menubar replaced it. Paint() does nothing
+      // when it is.
+      menuBar->ShowMenuBarOf(geckoWidget->GetServedMenuBarElement());
+      menuBar->PaintAsyncIfNeeded();
+      return;
+    }
+  }
   if (geckoWidget->IsMediaPiPWindow()) {
     // The Picture-in-Picture player's document has no <menubar>, so its own
     // menu bar is empty. Show the hidden window's, as when no window is main.
@@ -8195,8 +8470,22 @@ LayoutDeviceIntPoint nsCocoaWindow::GetNativeLockedPoint() {
   // [NSApp _isRunningAppModal] will return true if we're running an OS dialog
   // app modally. If one of those is up then we want it to retain its menu bar.
   if ([NSApp _isRunningAppModal]) return;
+  // When the hidden window's menubar serves the windows it stays installed,
+  // and Paint() does nothing while it is. A window with a menubar of its own
+  // still hands the menubar back on resigning main.
   RefPtr<nsMenuBarX> hiddenWindowMenuBar =
       nsMenuUtilsX::GetHiddenWindowMenuBar();
+  if (hiddenWindowMenuBar && nsMenuUtilsX::UsesSingleMenuBar()) {
+    // Another window becoming main shows its menubar instead. Only show the
+    // hidden window's own when none has by then.
+    NS_DispatchToCurrentThread(NS_NewRunnableFunction(
+        "ShowHiddenWindowMenuBarIfNoMainWindow", [hiddenWindowMenuBar] {
+          // An inactive app may report no main window either.
+          if (NSApp.active && !NSApp.mainWindow) {
+            hiddenWindowMenuBar->ShowMenuBarOf(nullptr);
+          }
+        }));
+  }
   if (hiddenWindowMenuBar) {
     bool isTerminating = false;
     nsCOMPtr<nsIAppStartup> appStartup(components::AppStartup::Service());
@@ -8432,7 +8721,9 @@ static NSMutableSet* gSwizzledFrameViewClasses = nil;
 // application's fullscreen Space without activating Firefox: the window server
 // gates that on the bit and on FullScreenAuxiliary, never on the class
 // (bug 1688932). Keep the bit and let AppKit validate the rest of the mask.
-// Only the player ever asks for it, so this is safe for every BaseWindow.
+// Only the player and windows that opted in with
+// SetFloatsOverFullscreenApplications() ever ask for it, so this is safe for
+// every BaseWindow.
 + (NSUInteger)_validateStyleMask:(NSUInteger)aStyleMask {
   if (![NSWindow respondsToSelector:@selector(_validateStyleMask:)]) {
     // A future macOS without this method: AppKit strips the bit again and the

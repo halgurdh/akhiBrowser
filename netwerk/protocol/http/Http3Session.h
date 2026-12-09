@@ -130,8 +130,9 @@ class Http3SessionBase {
                                  uint64_t* aStreamId,
                                  Http3StreamBase* aStream) = 0;
   virtual void CloseSendingSide(uint64_t aStreamId) = 0;
-  virtual void SendHTTPDatagram(uint64_t aStreamId, nsTArray<uint8_t>& aData,
-                                uint64_t aTrackingId) = 0;
+  virtual nsresult SendHTTPDatagram(uint64_t aStreamId,
+                                    nsTArray<uint8_t>& aData,
+                                    uint64_t aTrackingId) = 0;
   virtual nsresult SendPriorityUpdateFrame(uint64_t aStreamId,
                                            uint8_t aPriorityUrgency,
                                            bool aPriorityIncremental) = 0;
@@ -145,6 +146,10 @@ class Http3SessionBase {
   virtual void FinishTunnelSetup(nsAHttpTransaction* aTransaction) = 0;
 
   virtual void CloseStream(Http3StreamBase* aStream, nsresult aResult) {}
+  // A CONNECT-UDP stream closed from its own side, not by the session. Drops it
+  // from the lookup tables, or a response arriving later is routed to it.
+  virtual void ForgetTunnelStream(Http3StreamBase* aStream,
+                                  nsAHttpTransaction* aTransaction) {}
 
   // For WebTransport
   virtual void CloseWebTransportConn() = 0;
@@ -227,7 +232,7 @@ class Http3Session final : public Http3SessionBase,
   nsresult Init(nsHttpConnectionInfo* aConnInfo, nsINetAddr* selfAddr,
                 nsINetAddr* peerAddr, HttpConnectionUDP* udpConn,
                 uint32_t aProviderFlags, nsIInterfaceRequestor* callbacks,
-                nsIUDPSocket* socket, bool aIsTunnel = false);
+                nsIUDPSocket* socket, bool aIsInTunnel = false);
 
   // Re-key this session's connection info after
   // nsHttpConnectionMgr::HandOffHttp3OnlyConnection has moved the owning
@@ -287,6 +292,8 @@ class Http3Session final : public Http3SessionBase,
                                     uint64_t* aStreamId);
   void CloseStream(Http3StreamBase* aStream, nsresult aResult) override;
   void CloseStreamInternal(Http3StreamBase* aStream, nsresult aResult);
+  void ForgetTunnelStream(Http3StreamBase* aStream,
+                          nsAHttpTransaction* aTransaction) override;
 
   void SetCleanShutdown(bool aCleanShutdown) {
     mCleanShutdown = aCleanShutdown;
@@ -335,8 +342,8 @@ class Http3Session final : public Http3SessionBase,
   nsresult SendDatagram(Http3WebTransportSession* aSession,
                         nsTArray<uint8_t>& aData, uint64_t aSendGroupId,
                         int64_t aSendOrder, TimeStamp aTimestamp) override;
-  void SendHTTPDatagram(uint64_t aStreamId, nsTArray<uint8_t>& aData,
-                        uint64_t aTrackingId) override;
+  nsresult SendHTTPDatagram(uint64_t aStreamId, nsTArray<uint8_t>& aData,
+                            uint64_t aTrackingId) override;
 
   uint64_t MaxDatagramSize(uint64_t aSessionId) override;
   nsresult ExportWebTransportKeyingMaterial(
@@ -383,7 +390,6 @@ class Http3Session final : public Http3SessionBase,
   already_AddRefed<nsHttpConnection> CreateTunnelStream(
       nsAHttpTransaction* aHttpTransaction, nsIInterfaceRequestor* aCallbacks,
       PRIntervalTime aRtt, bool aIsExtendedCONNECT);
-  void SetIsInTunnel() { mIsInTunnel = true; }
 
   void SetDontExclude() { mDontExclude = true; }
 
@@ -405,7 +411,8 @@ class Http3Session final : public Http3SessionBase,
   nsresult ProcessTransactionRead(Http3StreamBase* stream);
   nsresult ProcessSlowConsumers();
 
-  void SetupTimer(uint64_t aTimeout);
+  void SetupTimer(uint64_t aTimeoutUs);
+  static void SetupTimerCallback(void* aContext, uint64_t aTimeoutUs);
 
   enum ResetType {
     RESET,
@@ -480,6 +487,8 @@ class Http3Session final : public Http3SessionBase,
   // socket.
   nsresult mSocketError{NS_OK};
   bool mBeforeConnectedError{false};
+  // True when neqo closed the connection with Error `TooManyPtos`.
+  bool mBlackholeError{false};
   uint64_t mCurrentBrowserId;
 
   // True if this http3 session uses NSPR for UDP IO.
@@ -527,7 +536,7 @@ class Http3Session final : public Http3SessionBase,
 
   int64_t mTotalBytesRead = 0;     // total data read
   int64_t mTotalBytesWritten = 0;  // total data read
-  PRIntervalTime mLastWriteTime = 0;
+  TimeStamp mLastWriteTime;
   nsCString mServer;
 
   // Records whether we sent an ECH Extension and whether it was a GREASE Xtn

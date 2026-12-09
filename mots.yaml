@@ -8,7 +8,7 @@
 # documentation and how to modify this file.
 repo: mozilla-central
 created_at: '2021-10-14T12:50:40.073465'
-updated_at: '2026-11-24T10:01:40.732794+00:00'
+updated_at: '2026-12-04T22:28:59.064423+00:00'
 export:
   path: ./docs/mots/index.md
   format: md
@@ -1291,6 +1291,10 @@ people:
     bmo_id: 415378
     name: Valentin Gosu
     nick: valentin
+  - &vhilla
+    bmo_id: 725173
+    name: Vincent Hilla
+    nick: vhilla
   - &whimboo
     bmo_id: 76551
     name: Henrik Skupin
@@ -1647,6 +1651,11 @@ modules:
           and releases; as well as Docker and VM images used to execute those tasks.
         includes:
           - taskcluster
+        excludes:
+          - taskcluster/kinds/fetch/toolchain*.yml
+          - taskcluster/kinds/toolchain/**/*
+          - taskcluster/scripts/misc/build-*.sh
+          - taskcluster/scripts/misc/repack-*
         meta:
           components:
             - Firefox Build System::Task Configuration
@@ -1667,6 +1676,26 @@ modules:
           - *jlorenzo
           - *jmaher
         machine_name: core_build_config_taskgraph
+
+      - name: 'Core: Build Config - Toolchains'
+        description: Toolchain build and fetch tasks, used in CI and installed locally
+          by `mach bootstrap`.
+        includes:
+          - taskcluster/kinds/fetch/toolchain*.yml
+          - taskcluster/kinds/toolchain/**/*
+          - taskcluster/scripts/misc/build-*.sh
+          - taskcluster/scripts/misc/repack-*
+        meta:
+          group: dev-builds
+          components:
+            - Firefox Build System::Toolchains
+          review_group: firefox-build-system-reviewers
+        owners:
+          - *glandium
+        peers:
+          - *ahochheiden
+          - *sergesanspaille
+        machine_name: core_build_config_toolchains
     machine_name: core_build_config
 
   - name: 'Core: Canvas (Graphics submodule)'
@@ -1950,6 +1979,7 @@ modules:
       - *saschanaz
       - *tschuster
       - *jjaschke
+      - *vhilla
     machine_name: core_document_object_model
 
   - name: 'Core: DOM File'
@@ -2934,6 +2964,7 @@ modules:
     owners:
     peers:
       - *glandium
+      - *gstoll
     machine_name: core_preferences
 
   - name: 'Core: Private Browsing'
@@ -3011,6 +3042,7 @@ modules:
     peers:
       - *asuth
       - *jstutte
+      - *jjalkanen
     meta:
       review_group: dom-storage-reviewers
   - name: 'Core: Sandboxing (Linux)'
@@ -3403,7 +3435,7 @@ modules:
       url: <https://wiki.mozilla.org/Platform/GFX/WebGPU>
       components:
         - Core::Graphics::WebGPU
-      review_group: webgpu-reviewers
+      review_group: gfx-webgpu-reviewers
       owners_emeritus:
         - *kvark
       peers_emeritus:
@@ -3975,32 +4007,6 @@ modules:
           - *Gijs
         machine_name: download_manager
 
-      - name: Experiments/Rollouts
-        description: Desktop clients for our experiments and off-train deployments
-          systems.
-        includes:
-          - browser/components/nimbus/**/*
-          - toolkit/components/nimbus/**/*
-        meta:
-          owners_emeritus:
-            - Michael Cooper
-          peers_emeritus:
-            - Daniel Thorn
-            - Gijs Kruitbosch
-          components:
-            - Firefox::Normandy
-            - Firefox::Nimbus Desktop Client
-          review_group: nimbus-reviewers
-          url: <https://experimenter.info/>
-        owners:
-          - *beth
-        peers:
-          - *emcminn
-          - *charlie
-          - *aminomancer
-          - *ralkhulaidi
-        machine_name: normandy
-
       - machine_name: firefox_view
         name: Firefox View
         description: The Firefox View page and its modules.
@@ -4151,6 +4157,31 @@ modules:
           - *ninapy
           - *rhamoui
         machine_name: new_tab_page
+
+      - name: Nimbus
+        description: >
+          Desktop client for studies, rollouts, and opt-in experimentation.
+        includes:
+          - browser/components/nimbus/**/*
+          - toolkit/components/nimbus/**/*
+        meta:
+          owners_emeritus:
+            - Michael Cooper
+          peers_emeritus:
+            - Daniel Thorn
+            - Gijs Kruitbosch
+          components:
+            - Firefox::Nimbus Desktop Client
+          review_group: nimbus-reviewers
+          url: <https://experimenter.info/>
+        owners:
+          - *beth
+        peers:
+          - *emcminn
+          - *charlie
+          - *aminomancer
+          - *ralkhulaidi
+        machine_name: nimbus
 
       - name: Password Manager
         description: Managing, saving and filling logins.
@@ -4560,6 +4591,7 @@ modules:
           - mobile/android/android-components/components/feature/tabs/**/*
           - mobile/android/android-components/components/feature/tabgroups-storage/**/*
           - mobile/android/android-components/components/feature/tabdata-coordinator/**/*
+          - mobile/android/android-components/components/feature/tab-settings/**/*
           - mobile/android/fenix/app/src/*/java/org/mozilla/fenix/tabstray/**/*
           - mobile/android/fenix/app/src/*/java/org/mozilla/fenix/tabgroups/**/*
           - mobile/android/fenix/app/src/*/java/org/mozilla/fenix/components/tabs/**/*
@@ -5350,5 +5382,5 @@ modules:
         - Ryan Tilder
       group: dev-platform
 hashes:
-  config: 1182da9eb3624b7c8220c9832b651188ffadf901
-  export: 3a0bcda482ec0f228bdc0102bf2978a9c1399d31
+  config: 8f54261546b9e36943b08b0de69315d9544e2d6c
+  export: c637ffd68828d4fb92e9f8fdb6c90c49ddb35cea

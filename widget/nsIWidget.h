@@ -56,6 +56,8 @@
 class nsIBidiKeyboard;
 class nsIRollupListener;
 class nsIContent;
+class nsIGtkIMContextEmulator;
+class nsIGtkIMETester;
 class nsMenuPopupFrame;
 class nsIRunnable;
 class nsIWidget;
@@ -1131,6 +1133,14 @@ class nsIWidget : public nsSupportsWeakReference {
    */
   virtual void SetPreventAppSwitching(bool aShouldPreventAppSwitching) {}
 
+  /**
+   * Let this window be shown on top of another application's native
+   * fullscreen Space. This is a one-off and cannot be undone.
+   *
+   * Ignored on child widgets and on non-Mac platforms.
+   */
+  virtual void SetFloatsOverFullscreenApplications() {}
+
   enum WindowAnimationType {
     eGenericWindowAnimation,
     eDocumentWindowAnimation
@@ -2166,6 +2176,15 @@ class nsIWidget : public nsSupportsWeakReference {
    * instance too.
    */
   const IMENotificationRequests& IMENotificationRequestsRef();
+
+  virtual already_AddRefed<nsIGtkIMETester> AttachGtkIMEEmulator(
+      nsIGtkIMContextEmulator* aEmulator) {
+    MOZ_ASSERT_UNREACHABLE("Only supported on GTK nsWindow.");
+    return nullptr;
+  }
+  virtual void DetachGtkIMEEmulator(nsIGtkIMContextEmulator* aEmulator) {
+    MOZ_ASSERT_UNREACHABLE("Only supported on GTK nsWindow.");
+  }
 
   bool ComputeShouldAccelerate();
   virtual bool WidgetTypeSupportsAcceleration() { return true; }

@@ -18,6 +18,7 @@ const {
   ExternalComponents,
   PictureOfTheDay,
   FramedWidgets,
+  ExtensionWidgetAbout,
 } = reducers;
 
 describe("Reducers", () => {
@@ -43,6 +44,27 @@ describe("Reducers", () => {
         travel: { unavailable: true },
         crossword: { url: "https://b.example/" },
       });
+    });
+  });
+
+  describe("ExtensionWidgetAbout", () => {
+    it("starts empty", () => {
+      expect(ExtensionWidgetAbout(undefined, { type: "OTHER" })).toBeNull();
+    });
+
+    it("stores the response", () => {
+      const data = {
+        requestId: "r1",
+        description: "A tally",
+        installDate: 1000,
+        updateDate: 2000,
+      };
+      expect(
+        ExtensionWidgetAbout(null, {
+          type: at.WIDGETS_EXTENSIONS_ABOUT_RESPONSE,
+          data,
+        })
+      ).toEqual(data);
     });
   });
 
@@ -338,7 +360,7 @@ describe("Reducers", () => {
     it("should set sov positions and state", () => {
       const positions = [
         { position: 0, assignedPartner: "amp" },
-        { position: 1, assignedPartner: "moz-sales" },
+        { position: 1, assignedPartner: "frec-boost" },
       ];
       const nextState = TopSites(undefined, {
         type: at.SOV_UPDATED,

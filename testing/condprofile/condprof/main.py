@@ -7,10 +7,11 @@ import argparse
 import os
 import sys
 import traceback
+from pathlib import Path
 
 # easier than setting PYTHONPATH in various platforms
 if __name__ == "__main__":
-    sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+    sys.path.append(str(Path(__file__).parent / ".."))
 
 from condprof.check_install import check  # NOQA
 
@@ -45,7 +46,7 @@ def main(args=sys.argv[1:]):
     )
     parser.add_argument(
         "--strict",
-        help="Errors out immediatly on a scenario failure",
+        help="Currently has no effect; scenario failures are reported at the end",
         action="store_true",
         default=False,
     )

@@ -446,6 +446,20 @@ features:
         value:
           enabled: true
 
+  customizable-menu:
+    no-lint: [MISSING_CONTACTS]
+    description: >
+      Whether to allow users to customize the browser menu.
+    variables:
+      enabled:
+        description: Whether customizing the browser menu is allowed.
+        type: Boolean
+        default: false
+    defaults:
+      - channel: developer
+        value:
+          enabled: true
+
   remote-tab-management:
     no-lint: [MISSING_CONTACTS]
     description: >
@@ -821,6 +835,13 @@ features:
           Toggles the security.tls.enable_kyber and network.http.http3.enable_kyber preferences.
         type: Option<Boolean>
         default: null
+      mlDsaEnabled:
+        description: >
+          Toggles the security.tls.enable_mldsa preference.
+        type: Option<Boolean>
+        gecko-pref:
+          pref: "security.tls.enable_mldsa"
+          branch: "default"
 
   javascript:
     no-lint: [MISSING_CONTACTS]
@@ -950,10 +971,10 @@ features:
           enabled: false
       - channel: nightly
         value:
-          enabled: false
+          enabled: true
       - channel: developer
         value:
-          enabled: false
+          enabled: true
 
   tab-management-enhancements:
     no-lint: [MISSING_CONTACTS]
@@ -1041,6 +1062,16 @@ features:
           Whether or not to enable the tab groups strip.
         type: Boolean
         default: false
+    defaults:
+      - channel: release
+        value:
+          enabled: false
+      - channel: beta
+        value:
+          enabled: false
+      - channel: nightly
+        value:
+          enabled: true
   tab-groups-menu:
     description: Control whether Tab Group options are shown in the browser menu.
     contacts:
@@ -1338,12 +1369,23 @@ features:
 
   homepage-wrexham-widget:
     no-lint: [MISSING_CONTACTS]
-    description: Feature to enable Homepage Wrexham Widget for users on Firefox for Android.
+    description: Feature to configure the Homepage Wrexham Widget for users on Firefox for Android.
     variables:
-      enabled:
-        description: If true, Homepage Wrexham Widget is enabled.
-        type: Boolean
-        default: false
+      fetch-throttle-seconds:
+        description: >
+          Minimum interval, in seconds, that the client will wait between Sports Widget fetches.
+          Guards the upstream Merino endpoint against refresh-button spam and Home/onResume thrash.
+          The default aligns with the upstream cache TTL — a shorter interval just returns the
+          same payload at the cost of battery and bandwidth. Lower this remotely only if the
+          upstream cache TTL is also lowered, otherwise users will see no fresher data.
+        type: Int
+        default: 60
+      live-match-poll-interval-seconds:
+        description: >
+          Interval, in seconds, between Sports Widget fetches while a match is live and the homepage
+          is shown. This should not be less than the upstream cache TTL or fetch-throttle-seconds.
+        type: Int
+        default: 60
 
   webcompat-reporter-enhancements:
     no-lint: [MISSING_CONTACTS]
@@ -1402,11 +1444,25 @@ features:
       hide-collections-ui:
         description: If true, the Collections UI is hidden.
         type: Boolean
-        default: true
+        default: false
       enabled:
         description: If true, run the one-time migration that converts existing Collections into Tab Groups.
         type: Boolean
-        default: true
+        default: false
+
+  power-saving-mode:
+    description: Feature to make Power Saving Mode available on Firefox for Android.
+    contacts:
+      - hoglesby@mozilla.com
+    variables:
+      enabled:
+        description: If true, Power Saving Mode is available and its settings are shown.
+        type: Boolean
+        default: false
+    defaults:
+      - channel: developer
+        value:
+          enabled: true
 
   pairing-signin-prompt:
     description: >
@@ -1420,21 +1476,11 @@ features:
       enabled:
         description: Whether the pairing sync card can be shown during initial onboarding.
         type: Boolean
-        default: false
+        default: true
       campaign-utm-content:
         description: The "utm_content" value used to identify installs from the pairing campaign.
         type: String
         default: "DTM_SYNC_PAIR_V2"
-    defaults:
-      - channel: developer
-        value:
-          enabled: true
-      - channel: nightly
-        value:
-          enabled: true
-      - channel: beta
-        value:
-          enabled: true
 
   pdf-viewer:
     no-lint: [MISSING_CONTACTS]
@@ -1480,6 +1526,12 @@ features:
       - channel: developer
         value:
           enabled: true
+      - channel: nightly
+        value:
+          enabled: true
+      - channel: beta
+        value:
+          enabled: true
 
   account-sync-decouple:
     no-lint: [MISSING_CONTACTS]
@@ -1511,6 +1563,13 @@ features:
           If true, videos requested for picture-in-picture are cloned into a picture-in-picture window.
         type: Boolean
         default: false
+    defaults:
+      - channel: developer
+        value:
+          enabled: true
+      - channel: nightly
+        value:
+          enabled: true
 
   qwac-ui:
     contacts:

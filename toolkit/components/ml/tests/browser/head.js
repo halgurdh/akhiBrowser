@@ -22,6 +22,10 @@ const { ModelHub, TestIndexedDBCache } = ChromeUtils.importESModule(
   "chrome://global/content/ml/ModelHub.sys.mjs"
 );
 
+const { MLTelemetry } = ChromeUtils.importESModule(
+  "chrome://global/content/ml/MLTelemetry.sys.mjs"
+);
+
 const { getInferenceProcessInfo } = ChromeUtils.importESModule(
   "chrome://global/content/ml/Utils.sys.mjs"
 );
@@ -31,6 +35,253 @@ const { HttpServer } = ChromeUtils.importESModule(
 );
 
 const MS_PER_SEC = 1000;
+
+/**
+ * The engine_run events recorded so far, as their extras.
+ *
+ * @returns {Record<string, string>[]}
+ */
+function engineRunEvents() {
+  return (Glean.firefoxAiRuntime.engineRun.testGetValue() ?? []).map(
+    event => event.extra
+  );
+}
+
+const ENGINE_RUN_OUTCOMES = ["success", "error", "aborted", "limited"];
+
+/**
+ * Checks the invariants of an engine_run event: the extras are declared, the
+ * labels are set, and every measurement is physically possible.
+ *
+ * @param {Record<string, string>} run - The extras of the event.
+ * @param {number} elapsed - An upper bound, in milliseconds, of how long the
+ *   run can have lasted.
+ */
+function assertEngineRunIsSane(run, elapsed) {
+  const count = key => {
+    const value = Number(run[key]);
+    Assert.ok(
+      Number.isInteger(value) && value >= 0,
+      `${key} is a whole, non-negative number (${run[key]})`
+    );
+    return value;
+  };
+
+  for (const key of ["engine_id", "host_process"]) {
+    Assert.ok(run[key], `${key} is set`);
+  }
+  Assert.ok(
+    ENGINE_RUN_OUTCOMES.includes(run.outcome),
+    `outcome is one of the declared values (${run.outcome})`
+  );
+  Assert.equal(
+    run.error !== undefined,
+    run.outcome === "error",
+    "A run names an error exactly when it failed"
+  );
+  if (run.error !== undefined) {
+    Assert.ok(
+      MLTelemetry.ERROR_NAME_PATTERN.test(run.error),
+      `error is an error name (${run.error})`
+    );
+  }
+  if (run.http_status !== undefined) {
+    Assert.ok(
+      ["error", "limited"].includes(run.outcome),
+      "Only a run a service refused has an HTTP status"
+    );
+    Assert.greaterOrEqual(count("http_status"), 400, "It is an error status");
+    Assert.less(count("http_status"), 600, "It is an HTTP status");
+  }
+
+  if (run.finish_reason !== undefined) {
+    Assert.ok(
+      MLTelemetry.FINISH_REASON_PATTERN.test(run.finish_reason),
+      `finish_reason is a short name (${run.finish_reason})`
+    );
+  }
+
+  const wall = count("wall_milliseconds");
+  Assert.lessOrEqual(
+    wall,
+    Math.ceil(elapsed) + 1,
+    "The wall time fits in the time that passed"
+  );
+
+  if (run.cpu_milliseconds !== undefined) {
+    // Some platforms count CPU time in ticks of about 16ms.
+    Assert.lessOrEqual(
+      count("cpu_milliseconds"),
+      (wall + 20) * navigator.hardwareConcurrency,
+      "The CPU time fits in the wall time on this many cores"
+    );
+  }
+  if (run.memory_bytes !== undefined) {
+    Assert.greater(count("memory_bytes"), 0, "The process uses memory");
+    Assert.less(
+      count("memory_bytes"),
+      count("system_memory_mb") * 1024 * 1024,
+      "The process uses less memory than the machine has"
+    );
+  }
+  for (const key of ["time_to_first_chunk", "average_chunk_time"]) {
+    if (run[key] !== undefined) {
+      Assert.lessOrEqual(count(key), wall, `${key} fits in the wall time`);
+    }
+  }
+  for (const key of ["input_tokens", "cached_input_tokens", "output_tokens"]) {
+    if (run[key] !== undefined) {
+      Assert.greater(count(key), 0, `${key} is recorded only when positive`);
+    }
+  }
+  if (run.cached_input_tokens !== undefined) {
+    Assert.lessOrEqual(
+      count("cached_input_tokens"),
+      count("input_tokens"),
+      "Cached input tokens are part of the input tokens"
+    );
+  }
+}
+
+/**
+ * @param {object} engineInstance - An MLEngine.
+ * @param {string} status - The status its inference process reports.
+ */
+async function waitForEngineStatus(engineInstance, status) {
+  await TestUtils.waitForCondition(async () => {
+    let statusByEngineId = new Map(
+      await engineInstance.mlEngineParent.getStatusByEngineId()
+    );
+    return statusByEngineId.get(engineInstance.engineId)?.status == status;
+  }, `Engine is ${status}`);
+}
+
+/**
+ * Runs `task`, which makes one engine run, and returns the engine_run event it
+ * recorded after checking it is sane.
+ *
+ * @template T
+ * @param {() => Promise<T>} task
+ * @returns {Promise<{
+ *   run: Record<string, string>,
+ *   result: T | null,
+ *   error: unknown,
+ *   elapsed: number,
+ * }>} `elapsed` is how long the task took, in milliseconds.
+ */
+async function recordEngineRunOf(task) {
+  const before = engineRunEvents().length;
+  const start = ChromeUtils.now();
+  let result = null;
+  let error = null;
+  try {
+    result = await task();
+  } catch (e) {
+    error = e;
+  }
+  const elapsed = ChromeUtils.now() - start;
+
+  await TestUtils.waitForCondition(
+    () => engineRunEvents().length > before,
+    "Waiting for the run to be recorded"
+  );
+  const recorded = engineRunEvents().slice(before);
+  Assert.equal(recorded.length, 1, "The run recorded one engine_run event");
+  assertEngineRunIsSane(recorded[0], ChromeUtils.now() - start);
+  return { run: recorded[0], result, error, elapsed };
+}
+
+/**
+ * A chat completions server that plays back a script, for tests that need to
+ * know exactly what the engine was sent and when.
+ *
+ * @param {object} [script]
+ * @param {string[]} [script.chunks] - The content deltas of the answer.
+ * @param {number} [script.chunkDelayMs] - The pause before each delta of a
+ *   streamed answer.
+ * @param {object | null} [script.usage] - The usage reported with the answer.
+ * @param {number} [script.status] - The HTTP status to answer with. Anything
+ *   but 200 sends an error body and no answer.
+ * @param {number | null} [script.cutOffAfter] - Closes a streamed answer after
+ *   this many deltas, without a finish reason.
+ * @returns {{ server: object, port: number }}
+ */
+function startScriptedOpenAI({
+  chunks = ["Hello", " world"],
+  chunkDelayMs = 0,
+  usage = null,
+  status = 200,
+  cutOffAfter = null,
+} = {}) {
+  const server = new HttpServer();
+  server.registerPathHandler("/v1/chat/completions", (request, response) => {
+    if (status !== 200) {
+      response.setStatusLine(request.httpVersion, status, "");
+      response.setHeader("Content-Type", "application/json", false);
+      response.write(
+        JSON.stringify({ error: { message: "scripted", type: "scripted" } })
+      );
+      return;
+    }
+
+    const body = JSON.parse(readRequestBody(request) || "{}");
+    const completion = (extra = {}) => ({
+      id: "chatcmpl-scripted",
+      object: body.stream ? "chat.completion.chunk" : "chat.completion",
+      created: 0,
+      model: body.model,
+      ...extra,
+    });
+
+    if (!body.stream) {
+      response.setHeader("Content-Type", "application/json", false);
+      response.write(
+        JSON.stringify(
+          completion({
+            choices: [
+              {
+                index: 0,
+                finish_reason: "stop",
+                message: { role: "assistant", content: chunks.join("") },
+              },
+            ],
+            ...(usage ? { usage } : {}),
+          })
+        )
+      );
+      return;
+    }
+
+    response.setHeader("Content-Type", "text/event-stream", false);
+    response.processAsync();
+    const send = data => response.write(`data: ${JSON.stringify(data)}\n\n`);
+    const delta = (content, finish_reason = null) =>
+      completion({ choices: [{ index: 0, delta: content, finish_reason }] });
+
+    (async () => {
+      for (const [index, content] of chunks.entries()) {
+        if (index === cutOffAfter) {
+          response.finish();
+          return;
+        }
+        // eslint-disable-next-line mozilla/no-arbitrary-setTimeout
+        await new Promise(resolve => setTimeout(resolve, chunkDelayMs));
+        send(delta({ role: "assistant", content }));
+      }
+      send(delta({}, "stop"));
+      if (usage) {
+        send(completion({ choices: [], usage }));
+      }
+      response.write("data: [DONE]\n\n");
+      response.finish();
+    })().catch(() => {
+      // The client closed the connection mid-answer.
+    });
+  });
+  server.start(-1);
+  return { server, port: server.identity.primaryPort };
+}
+
 const IndexedDBCache = TestIndexedDBCache;
 
 /**
@@ -79,7 +330,6 @@ async function setup({
       ["browser.ml.checkForMemory", false],
       ["browser.ml.queueWaitTimeout", 2],
       ["javascript.options.wasm_lazy_tiering", true],
-      ...hwInferencePrefs(),
       ...prefs,
     ],
   });
@@ -422,7 +672,6 @@ async function perfSetup({ disabled = false, prefs = [], backend } = {}) {
     ["browser.ml.modelCacheTimeout", 1000],
     ["browser.ml.checkForMemory", false],
     ["javascript.options.wasm_lazy_tiering", true],
-    ...hwInferencePrefs(),
     ...prefs,
   ];
 
@@ -519,41 +768,23 @@ async function perfSetup({ disabled = false, prefs = [], backend } = {}) {
   };
 }
 
-// The CI tasks in taskcluster/kinds/perftest/*.yml (e.g. linux.yml) set
-// MOZ_ML_LLAMA_HWINFERENCE=1 to run the llama.cpp tests in the HWInference
-// process; setup() maps it to the browser.ml.llama.hwInference pref.
-const LLAMA_HW_INFERENCE_ENV = "MOZ_ML_LLAMA_HWINFERENCE";
-const LLAMA_HW_INFERENCE_PREF = "browser.ml.llama.hwInference";
-
-function usesHWInferenceProcess() {
-  return (
-    Services.env.get(LLAMA_HW_INFERENCE_ENV) === "1" ||
-    Services.prefs.getBoolPref(LLAMA_HW_INFERENCE_PREF, false)
-  );
-}
-
-function hwInferencePrefs() {
-  return Services.env.get(LLAMA_HW_INFERENCE_ENV) === "1"
-    ? [[LLAMA_HW_INFERENCE_PREF, true]]
-    : [];
+/**
+ * Name of the process serving engines of the given backend, as understood by
+ * getInferenceProcessInfo.
+ *
+ * @param {string} [backend]
+ * @returns {string}
+ */
+function inferenceProcessName(backend) {
+  return backend === "llama.cpp" ? "hwInference" : "inference";
 }
 
 /**
- * Perfherder name suffix for the HWInference process, kept short because
- * perfherder caps subtest names at 80 characters. Empty in the inference
- * content process so its existing series stay continuous.
+ * Returns the current total physical memory usage in MiB for the process
+ * serving engines of the given backend
  */
-function hwInferenceSuffix() {
-  return usesHWInferenceProcess() ? "_hwinf" : "";
-}
-
-/**
- * Returns the current total physical memory usage in MiB for the inference process
- */
-async function getTotalMemoryUsage() {
-  const procInfo = await getInferenceProcessInfo(
-    usesHWInferenceProcess() ? "hwInference" : "inference"
-  );
+async function getTotalMemoryUsage(backend) {
+  const procInfo = await getInferenceProcessInfo(inferenceProcessName(backend));
   return Math.round(procInfo.memory / ONE_MIB);
 }
 
@@ -644,7 +875,7 @@ async function runInference({
     }
     metrics = fetchMetrics(res.metrics?.runTimestamps || [], isFirstRun);
     metrics[`${isFirstRun ? COLD_START_PREFIX : ""}${TOTAL_MEMORY_USAGE}`] =
-      await getTotalMemoryUsage();
+      await getTotalMemoryUsage(pipelineOptions.backend);
 
     metrics[`${isFirstRun ? COLD_START_PREFIX : ""}${E2E_INIT_LATENCY}`] =
       e2eInitTime;
@@ -677,16 +908,15 @@ async function runInference({
  *
  */
 class PeakMemoryTracker {
-  constructor(interval = 500) {
+  constructor(interval = 500, backend) {
+    this._process = inferenceProcessName(backend);
     this._memory = 0;
     this._intervalId = null;
     this._interval = interval;
   }
 
   async collectPeakMemory() {
-    const procInfo = await getInferenceProcessInfo(
-      usesHWInferenceProcess() ? "hwInference" : "inference"
-    );
+    const procInfo = await getInferenceProcessInfo(this._process);
     if (procInfo.memory && procInfo.memory > this._memory) {
       this._memory = procInfo.memory;
     }
@@ -889,7 +1119,10 @@ async function runMLPerfTestOnBackend({
   let nIterations = addColdStart ? iterations + 1 : iterations;
   for (let i = 0; i < nIterations; i++) {
     if (trackPeakMemory) {
-      tracker = new PeakMemoryTracker(peakMemoryInterval);
+      tracker = new PeakMemoryTracker(
+        peakMemoryInterval,
+        pipelineOptions.backend
+      );
       tracker.start();
     }
     const shouldAddColdStart = addColdStart && i === 0;
@@ -981,6 +1214,8 @@ function readRequestBody(request) {
  *   of a completion.
  * @param {boolean} [options.holdResponses] - Holds requests without sending
  *   a response until resumeResponses() is called.
+ * @param {string|null} [options.streamFinishReason] - `finish_reason` of the
+ *   last chunk of the simple (no tools) stream, or null to end it without one.
  */
 function startMockOpenAI({
   echo = "This gets echoed.",
@@ -988,6 +1223,7 @@ function startMockOpenAI({
   holdStreamOpenAfterFinish = false,
   errorResponse = null,
   holdResponses = false,
+  streamFinishReason = "stop",
 } = {}) {
   const server = new HttpServer();
 
@@ -1249,7 +1485,7 @@ function startMockOpenAI({
           {
             index: 0,
             delta: { content: "" },
-            finish_reason: "stop",
+            finish_reason: streamFinishReason,
           },
         ],
       });
@@ -1476,12 +1712,6 @@ async function checkForRemoteType(remoteType) {
   }
   return false;
 }
-
-// Bound off the namespace rather than destructuring MLTestUtils, which some
-// tests in this directory declare themselves.
-const { runOnBothInferenceProcesses } = ChromeUtils.importESModule(
-  "resource://testing-common/MLTestUtils.sys.mjs"
-).MLTestUtils;
 
 // top-k only filters; the final dist sampler selects a token.
 const TINYSTORIES_GREEDY_SAMPLERS = [

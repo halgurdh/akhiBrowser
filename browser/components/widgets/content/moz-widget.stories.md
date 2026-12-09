@@ -2,7 +2,7 @@
 
 `moz-widget` is a card that embeds a self-contained, interactive widget in a host surface. Widgets are used for presenting brief updates or completing a quick task.
 
-It clips content to its bounds and uses the dimensions set by the `size` attribute. Content comes from a browser or iframe when `src` is set and otherwise from the default slot. The `error` slot carries the message shown when a widget fails.
+It clips content to its bounds and uses the dimensions set by the `size` attribute. Content comes from a browser or iframe when `src` is set and otherwise from the default slot. The `loading` slot carries content shown while a host waits for the widget, and the `error` slot carries the message shown when a widget fails.
 
 ```html story
 <moz-widget widget-id="weather" size="medium">
@@ -163,6 +163,16 @@ weather-header =
 </moz-widget>
 ```
 
+### Collapsing with `collapsed`
+
+`collapsed` draws only the header and the menu button. The widget removes its content and its `browser` or `iframe` and keeps `src`. Clearing `collapsed` creates a new frame from `src`, which loads the document again, and clears `error`.
+
+```html
+<moz-widget widget-id="weather" title="Weather" collapsed>
+  <moz-widget-header slot="header" title="Weather"></moz-widget-header>
+</moz-widget>
+```
+
 ### Without a header
 
 Without a header, the content extends to the card's edges. `moz-widget` draws the menu button over the top-end corner of the content, shown while the widget is hovered or focused, or while its menu is open. `menu-label` on `moz-widget` sets the button's accessible name.
@@ -193,11 +203,21 @@ The frame is a `browser` element in chrome or an `iframe` element in content.
 
 In a browser element, `remote-type="extension"` loads a `moz-extension:` document in the extension process, and `group-id` joins the extension's browsing context group, taken from `WebExtensionPolicy.browsingContextGroupId`.
 
+### Covering the content with `loading`
+
+A host sets `loading` while it waits for the widget and clears it when the widget reports ready or error; `moz-widget` never clears it. While `loading` is set, the host's content in the `loading` slot covers the widget content, which is inert and marked busy. With `error` also set, the error content shows instead. Clearing `loading` fades the content in, except with reduced motion. The loading content is part of the busy region, so assistive technology may not announce it: keep it decorative, with `aria-hidden`.
+
+```html
+<moz-widget widget-id="weather" title="Weather" src="moz-extension://UUID/widget.html" loading>
+  <div slot="loading" class="my-skeleton"></div>
+</moz-widget>
+```
+
 ### Reporting an error
 
 `moz-widget` watches its iframe. An iframe that fails to load puts the widget in its error state: it covers the content with the host's error content, sets the `error` attribute and fires `widget-error`. Set `ready-on-load` to have an iframe load fire `widget-ready`; it is off by default and does not affect a `browser` frame. Gecko fires `error` only where the load never starts, such as a blocked URL; a document that loads and then fails gets an error page, which counts as a successful load.
 
-A host calls `reportError()` to show its error content and `reportReady()` to uncover the content and fire `widget-ready` on every call. The `error` property reads or sets the same state; turning it on fires `widget-error`, and clearing it fires `widget-ready` unless `src` changes in the same update. The content is covered rather than replaced, so the document keeps running and can recover. This also works for slotted content without `src`.
+A host calls `reportError()` to show its error content and `reportReady()` to uncover the content and fire `widget-ready` on every call. The `error` property reads or sets the same state; turning it on fires `widget-error`, and clearing it fires `widget-ready` unless `src` changes or the widget expands in the same update. The content is covered rather than replaced, so the document keeps running and can recover. This also works for slotted content without `src`.
 
 `reportError(reason)` passes the reason on as `widget-error`'s `detail.reason`.
 

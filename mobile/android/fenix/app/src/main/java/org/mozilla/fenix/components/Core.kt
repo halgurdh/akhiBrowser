@@ -141,7 +141,7 @@ import org.mozilla.fenix.settings.advanced.getSelectedLocale
 import org.mozilla.fenix.settings.downloads.DownloadLocationManager
 import org.mozilla.fenix.share.DefaultSentFromFirefoxManager
 import org.mozilla.fenix.share.DefaultSentFromStorage
-import org.mozilla.fenix.share.SaveToPDFMiddleware
+import org.mozilla.fenix.share.SaveToPdfMiddleware
 import org.mozilla.fenix.summarization.FenixSummarizationSettingsBinding
 import org.mozilla.fenix.summarization.eligibility.DefaultSummarizationEligibilityChecker
 import org.mozilla.fenix.summarization.eligibility.SummarizationEligibilityChecker
@@ -180,8 +180,9 @@ class Core(
                 automaticFontSizeAdjustment = context.components.settings.shouldUseAutoSize,
                 fontInflationEnabled = context.components.settings.shouldUseAutoSize,
                 suspendMediaWhenInactive = false,
+                pictureInPictureWindowAvailable = context.components.settings.isPictureInPictureWindowAvailable,
                 forceUserScalableContent = context.components.settings.forceEnableZoom,
-                loginAutofillEnabled = context.components.settings.shouldAutofillLogins,
+                loginAutofillEnabled = context.components.settings.shouldAutofillLoginsWithoutPrompt,
                 creditCardSecurityCodeEnabled = context.components.settings.isCreditCardSecurityCodeEnabled,
                 enterpriseRootsEnabled = context.components.settings.allowThirdPartyRootCerts,
                 clearColor =
@@ -397,7 +398,7 @@ class Core(
                 HistoryMetadataMiddleware(historyMetadataService),
                 ProtectionsDashboardMiddleware(protectionsStorage),
                 SessionPrioritizationMiddleware(),
-                SaveToPDFMiddleware(context),
+                SaveToPdfMiddleware(context),
                 FxSuggestFactsMiddleware(),
                 FileUploadsDirCleanerMiddleware(fileUploadsDirCleaner),
                 DesktopModeMiddleware(repository = DefaultDesktopModeRepository(context = context)),
@@ -458,7 +459,9 @@ class Core(
                 )
 
                 MediaSessionFeature(context, MediaSessionService::class.java, this).start()
-                PictureInPictureWindowFeature(context, this, PictureInPictureActivity::class.java).start()
+                if (context.components.settings.isPictureInPictureWindowAvailable) {
+                    PictureInPictureWindowFeature(context, this, PictureInPictureActivity::class.java).start()
+                }
                 CarUxRestrictionsFeature(
                         applicationContext = context,
                         store = this,

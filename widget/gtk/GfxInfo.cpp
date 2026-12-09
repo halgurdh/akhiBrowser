@@ -26,7 +26,6 @@
 #include "mozilla/StaticPrefs_media.h"
 #include "mozilla/XREAppData.h"
 #include "mozilla/gfx/Logging.h"
-#include "mozilla/glean/GfxMetrics.h"
 #include "nsAppRunner.h"
 #include "nsCRTGlue.h"
 #include "nsCharSeparatedTokenizer.h"
@@ -1364,47 +1363,23 @@ const nsTArray<RefPtr<GfxDriverInfo>>& GfxInfo::GetGfxDriverInfo() {
         V(0, 0, 0, 0), "FEATURE_VIDEO_DECODING_VULKAN_DISABLED", "");
 
     ////////////////////////////////////
-    // FEATURE_VIDEO_HDR & FEATURE_WEBRENDER_COMPOSITOR
-
-    // Disable when Wayland compositor support is missing or it's disabled by
-    // pref, mirror gfxPlatform::UseHDR() logic.
-    // We do that because:
-    // 1) we need to enable HDR early to use WEBRENDER_COMPOSITOR
-    // 2) advertise HDR/WEBRENDER_COMPOSITOR at about:support
-    bool hdrEnabled = false;
-
-    // However, the native compositor is required when Wayland gpu process is
-    // active.
-    bool nativeCompositorRequired = false;
-#ifdef MOZ_WAYLAND
-    if (GdkIsWaylandDisplay()) {
-      const auto formats = WaylandDisplayGet()->GetDMABufFormats();
-      hdrEnabled = formats && formats->GetDMABufFeedback() &&
-                   formats->GetFormat(GBM_FORMAT_NV12) &&
-                   formats->GetFormat(GBM_FORMAT_P010) &&
-                   formats->GetFormat(GBM_FORMAT_ABGR2101010) &&
-                   ((WaylandDisplayGet()->IsHDREnabled() &&
-                     WaylandDisplayGet()->GetFractionalScaleManager() &&
-                     StaticPrefs::gfx_color_management_hdr()) ||
-                    StaticPrefs::gfx_color_management_hdr_force_enabled());
-      nativeCompositorRequired =
-          StaticPrefs::layers_gpu_process_enabled_AtStartup() ||
-          StaticPrefs::layers_gpu_process_force_enabled_AtStartup();
-    }
-#endif
-    if (!hdrEnabled) {
+    // FEATURE_VIDEO_HDR
+    if (!StaticPrefs::gfx_color_management_hdr()) {
       APPEND_TO_DRIVER_BLOCKLIST(OperatingSystem::Linux, DeviceFamily::All,
                                  nsIGfxInfo::FEATURE_VIDEO_HDR,
                                  nsIGfxInfo::FEATURE_BLOCKED_DEVICE,
                                  DRIVER_COMPARISON_IGNORED, V(0, 0, 0, 0),
                                  "FEATURE_VIDEO_HDR_DISABLED", "");
     }
-    if (!hdrEnabled && !nativeCompositorRequired) {
-      APPEND_TO_DRIVER_BLOCKLIST(
-          OperatingSystem::Linux, DeviceFamily::All,
-          nsIGfxInfo::FEATURE_WEBRENDER_COMPOSITOR,
-          nsIGfxInfo::FEATURE_BLOCKED_DEVICE, DRIVER_COMPARISON_IGNORED,
-          V(0, 0, 0, 0), "FEATURE_FAILURE_WEBRENDER_COMPOSITOR_DISABLED", "");
+
+    ////////////////////////////////////
+    // FEATURE_GPU_PROCESS
+    if (!StaticPrefs::layers_gpu_process_enabled_AtStartup()) {
+      APPEND_TO_DRIVER_BLOCKLIST(OperatingSystem::Linux, DeviceFamily::All,
+                                 nsIGfxInfo::FEATURE_GPU_PROCESS,
+                                 nsIGfxInfo::FEATURE_BLOCKED_DEVICE,
+                                 DRIVER_COMPARISON_IGNORED, V(0, 0, 0, 0),
+                                 "FEATURE_GPU_PROCESS_DISABLED", "");
     }
 
     ////////////////////////////////////
@@ -1430,8 +1405,8 @@ const nsTArray<RefPtr<GfxDriverInfo>>& GfxInfo::GetGfxDriverInfo() {
         OperatingSystem::Linux, ScreenSizeStatus::All, BatteryStatus::All,
         WindowProtocol::All, DriverVendor::MesaAll, DeviceFamily::All,
         nsIGfxInfo::FEATURE_WEBGPU, nsIGfxInfo::FEATURE_BLOCKED_DRIVER_VERSION,
-        DRIVER_LESS_THAN, V(25, 0, 4, 0),
-        "FEATURE_FAILURE_WEBGPU_MESA_BUG_1979007", "Mesa 25.0.4");
+        DRIVER_LESS_THAN, V(26, 0, 1, 0), "FEATURE_FAILURE_WEBGPU_OLD_MESA",
+        "Mesa 26.0.1");
 
     ////////////////////////////////////
 
@@ -1702,7 +1677,6 @@ GfxInfo::GetWindowProtocol(nsAString& aWindowProtocol) {
   } else {
     aWindowProtocol = GfxDriverInfo::GetWindowProtocol(WindowProtocol::X11);
   }
-  glean::gfx::linux_window_protocol.Set(NS_ConvertUTF16toUTF8(aWindowProtocol));
   return NS_OK;
 }
 

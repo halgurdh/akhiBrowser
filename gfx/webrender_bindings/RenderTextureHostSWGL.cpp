@@ -149,7 +149,8 @@ void RenderTextureHostSWGL::CleanupPlanes() {
     return;
   }
   if (!mPlanes.empty()) {
-    wr_swgl_make_current(mContext);
+    // Delete without making mContext current, as the caller may be rendering
+    // with another context.
     for (const auto& plane : mPlanes) {
       wr_swgl_delete_texture(mContext, plane.mTexture);
     }
@@ -174,7 +175,7 @@ bool RenderTextureHostSWGL::LockSWGLCompositeSurface(
   } else if (!mLockedSWGLCompositeSurface) {
     return false;
   }
-  MOZ_ASSERT(mPlanes.size() <= 3);
+  MOZ_RELEASE_ASSERT(mPlanes.size() <= std::size(aInfo->textures));
   for (size_t i = 0; i < mPlanes.size(); i++) {
     aInfo->textures[i] = mPlanes[i].mTexture;
   }
@@ -225,7 +226,8 @@ bool wr_swgl_lock_composite_surface(void* aContext, wr::ExternalImageId aId,
 }
 
 void wr_swgl_unlock_composite_surface(void* aContext, wr::ExternalImageId aId) {
-  RenderTextureHost* texture = RenderThread::Get()->GetRenderTexture(aId);
+  RenderTextureHost* texture =
+      RenderThread::Get()->GetRenderTextureForUnlock(aId);
   if (!texture) {
     return;
   }

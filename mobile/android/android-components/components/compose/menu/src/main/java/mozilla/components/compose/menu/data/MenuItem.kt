@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.Role.Companion.Button
 import mozilla.components.compose.base.text.Text
 import mozilla.components.compose.menu.store.MenuEvent
+import mozilla.components.compose.menu.store.MenuImpressionEvent
 import mozilla.components.compose.menu.ui.MenuItemIcon
 import mozilla.components.compose.menu.ui.MenuItemState
 import mozilla.components.compose.menu.ui.MenuItemState.DEFAULT
@@ -67,7 +68,8 @@ data class ExpandableMenuItem(
  *
  * @param title The title of the menu item.
  * @param onClickEvent An optional [MenuEvent] to dispatch when the menu item is clicked.
- * @param onShownEvent An optional [MenuEvent] to dispatch when the menu item is shown.
+ * @param onShownEvent An optional [MenuImpressionEvent] to dispatch once the menu item has been visible in the menu for
+ *   [mozilla.components.compose.base.modifier.ImpressionThreshold.Default]. Dispatched at most once per menu open.
  * @param contentDescription Optional custom content description for the menu item.
  * @param role The [Role] of the menu item.
  * @param summary An optional summary of the menu item.
@@ -83,7 +85,7 @@ data class ExpandableMenuItem(
 data class StandardMenuItem(
     override val title: MenuItemTitle,
     override val onClickEvent: MenuEvent? = null,
-    val onShownEvent: MenuEvent? = null,
+    val onShownEvent: MenuImpressionEvent? = null,
     override val contentDescription: Text? = null,
     override val role: Role = Button,
     override val summary: MenuItemSummary? = null,
@@ -103,7 +105,8 @@ data class StandardMenuItem(
  * @param title The title of the banner.
  * @param summary Summary to show for this banner.
  * @param icon Icon to show for this banner.
- * @param onClickEvent [MenuEvent] to dispatch when the banner is clicked.
+ * @param onClickEvent [MenuEvent] to dispatch when the banner or its call-to-action button is clicked.
+ * @param actionButtonText The text of the call-to-action button.
  * @param onDismissEvent [MenuEvent] to dispatch when the banner is dismissed.
  */
 data class BannerMenuItem(
@@ -111,6 +114,7 @@ data class BannerMenuItem(
     override val summary: MenuItemSummary,
     override val icon: MenuItemIcon,
     override val onClickEvent: MenuEvent,
+    val actionButtonText: Text,
     val onDismissEvent: MenuEvent,
 ) : MenuItem() {
     override val contentDescription: Text? = null

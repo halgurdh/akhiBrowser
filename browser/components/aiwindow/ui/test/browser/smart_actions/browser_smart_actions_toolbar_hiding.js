@@ -9,24 +9,18 @@ const { SmartActionsToolbar } = ChromeUtils.importESModule(
 
 let win;
 let tab;
-let mockEngine;
 
 add_setup(async function () {
-  ({ win, tab, mockEngine } = await openToolbarWindow());
+  ({ win, tab } = await openToolbarWindow());
 });
 
 describe("Smart actions toolbar hiding", () => {
-  let sandbox;
+  const mock = useMockEngine();
+  const sandbox = useSandbox();
 
   beforeEach(async () => {
-    sandbox = sinon.createSandbox();
     await loadInTab(tab, newPageUrl());
-    await respondWithStarter(win, mockEngine);
-  });
-
-  afterEach(async () => {
-    sandbox.restore();
-    await mockEngine.rejectAllRequests();
+    await respondWithStarter(win, mock.engine);
   });
 
   it("hides in a Classic window", async () => {
@@ -38,7 +32,7 @@ describe("Smart actions toolbar hiding", () => {
     Assert.ok(update.notCalled, "Classic windows don't follow navigation");
 
     AIWindow.toggleAIWindow(win, true);
-    await respondWithStarter(win, mockEngine);
+    await respondWithStarter(win, mock.engine);
   });
 
   it("hides on the full-page assistant", async () => {
@@ -60,7 +54,7 @@ describe("Smart actions toolbar hiding", () => {
     await loadInTab(tab, OTHER_URL);
     Assert.ok(update.notCalled, "Doesn't follow navigation while off");
     await SpecialPowers.popPrefEnv();
-    await respondWithStarter(win, mockEngine);
+    await respondWithStarter(win, mock.engine);
   });
 
   it("hides while Smart Window is disabled", async () => {
@@ -71,6 +65,6 @@ describe("Smart actions toolbar hiding", () => {
     await SpecialPowers.popPrefEnv();
     // Disabling switched the window to Classic.
     AIWindow.toggleAIWindow(win, true);
-    await respondWithStarter(win, mockEngine);
+    await respondWithStarter(win, mock.engine);
   });
 });

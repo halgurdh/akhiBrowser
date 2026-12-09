@@ -12,6 +12,7 @@
 #import <Cocoa/Cocoa.h>
 
 class nsIContent;
+class nsIWidget;
 class nsMenuBarX;
 class nsMenuX;
 
@@ -22,8 +23,10 @@ void DispatchCommandTo(nsIContent* aTargetContent,
                        NSEventModifierFlags aModifierFlags, int16_t aButton);
 // Returns aLabel cut at the end with an ellipsis so that it fits within the
 // computed max-width of aContent, the same limit that crop="end" applies to
-// non-native menus.
-NSString* GetTruncatedCocoaLabel(const nsString& aLabel, nsIContent* aContent);
+// non-native menus. While macOS opens menus without showing them, returns
+// aLabel unchanged instead and sets *aIsTruncationDeferred to true.
+NSString* GetTruncatedCocoaLabel(const nsString& aLabel, nsIContent* aContent,
+                                 bool* aIsTruncationDeferred);
 // Returns aLabel unchanged if it fits within aMaxWidth when drawn in aFont,
 // otherwise the longest prefix that fits with an ellipsis appended.
 NSString* TruncateLabelToWidth(NSString* aLabel, NSFont* aFont,
@@ -35,6 +38,11 @@ bool EventMatchesKeyEquivalent(NSEvent* aEvent, NSString* aKeyEquivalent,
 uint8_t GeckoModifiersForNodeAttribute(const nsString& modifiersAttribute);
 unsigned int MacModifiersForGeckoModifiers(uint8_t geckoModifiers);
 already_AddRefed<nsMenuBarX> GetHiddenWindowMenuBar();
+// Whether the hidden window's menubar serves every window, installed as
+// NSApp.mainMenu once. Otherwise each window installs its own menubar when it
+// becomes main.
+bool UsesSingleMenuBar();
+bool IsHiddenWindowWidget(nsIWidget* aWidget);
 bool NodeIsHiddenOrCollapsed(nsIContent* aContent);
 NSAttributedString* AttributedStringForContent(nsIContent* aContent,
                                                NSString* aLabel);

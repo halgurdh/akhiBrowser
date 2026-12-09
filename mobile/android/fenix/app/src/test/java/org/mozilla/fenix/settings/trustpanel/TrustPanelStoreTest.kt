@@ -9,6 +9,7 @@ import io.mockk.mockk
 import java.security.cert.X509Certificate
 import javax.security.auth.x500.X500Principal
 import kotlinx.coroutines.test.runTest
+import mozilla.components.ExperimentalAndroidComponentsApi
 import mozilla.components.browser.state.state.content.PermissionHighlightsState
 import mozilla.components.concept.engine.permission.SitePermissions
 import mozilla.components.concept.engine.permission.SitePermissions.Status.ALLOWED
@@ -34,6 +35,7 @@ import org.mozilla.fenix.trackingprotection.TrackingProtectionCategory
 import org.mozilla.fenix.utils.Settings
 import org.robolectric.RobolectricTestRunner
 
+@OptIn(ExperimentalAndroidComponentsApi::class) // IPProtectionMenuState
 @RunWith(RobolectricTestRunner::class)
 class TrustPanelStoreTest {
 
@@ -477,7 +479,7 @@ class TrustPanelStoreTest {
                 initialState = TrustPanelState(websiteInfoState = WebsiteInfoState(certificate = certificate))
             )
 
-        store.dispatch(TrustPanelAction.UpdateQWAC(qwac = qwac, forCertificate = certificate))
+        store.dispatch(TrustPanelAction.UpdateQwac(qwac = qwac, forCertificate = certificate))
 
         assertEquals(qwac, store.state.websiteInfoState.qwac)
     }
@@ -487,7 +489,7 @@ class TrustPanelStoreTest {
         val store =
             TrustPanelStore(initialState = TrustPanelState(websiteInfoState = WebsiteInfoState(certificate = mockk())))
 
-        store.dispatch(TrustPanelAction.UpdateQWAC(qwac = mockk(), forCertificate = mockk()))
+        store.dispatch(TrustPanelAction.UpdateQwac(qwac = mockk(), forCertificate = mockk()))
 
         assertNull(store.state.websiteInfoState.qwac)
     }
@@ -498,7 +500,7 @@ class TrustPanelStoreTest {
             val store = TrustPanelStore(initialState = TrustPanelState(websiteInfoState = WebsiteInfoState()))
 
             store.dispatch(
-                TrustPanelAction.UpdateQWAC(qwac = null, forCertificate = store.state.websiteInfoState.certificate)
+                TrustPanelAction.UpdateQwac(qwac = null, forCertificate = store.state.websiteInfoState.certificate)
             )
 
             assertFalse(store.state.websiteInfoState.isQwac)
@@ -509,7 +511,7 @@ class TrustPanelStoreTest {
         val store = TrustPanelStore(initialState = TrustPanelState(websiteInfoState = WebsiteInfoState(qwac = mockk())))
 
         store.dispatch(
-            TrustPanelAction.UpdateQWAC(qwac = null, forCertificate = store.state.websiteInfoState.certificate)
+            TrustPanelAction.UpdateQwac(qwac = null, forCertificate = store.state.websiteInfoState.certificate)
         )
 
         assertFalse(store.state.websiteInfoState.isQwac)
@@ -521,7 +523,7 @@ class TrustPanelStoreTest {
         assertFalse(store.state.websiteInfoState.isQwac)
 
         store.dispatch(
-            TrustPanelAction.UpdateQWAC(qwac = mockk(), forCertificate = store.state.websiteInfoState.certificate)
+            TrustPanelAction.UpdateQwac(qwac = mockk(), forCertificate = store.state.websiteInfoState.certificate)
         )
 
         assertTrue(store.state.websiteInfoState.isQwac)

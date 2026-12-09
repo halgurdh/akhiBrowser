@@ -28,6 +28,7 @@ import androidx.biometric.BiometricManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -166,7 +167,6 @@ import org.mozilla.fenix.FeatureFlags
 import org.mozilla.fenix.GleanMetrics.EmailMask
 import org.mozilla.fenix.GleanMetrics.MediaState
 import org.mozilla.fenix.GleanMetrics.PullToRefreshInBrowser
-import org.mozilla.fenix.GleanMetrics.Vpn
 import org.mozilla.fenix.HomeActivity
 import org.mozilla.fenix.IntentReceiverActivity
 import org.mozilla.fenix.NavGraphDirections
@@ -175,9 +175,7 @@ import org.mozilla.fenix.OpenInFirefoxBinding
 import org.mozilla.fenix.R
 import org.mozilla.fenix.ReaderViewBinding
 import org.mozilla.fenix.bindings.FindInPageBinding
-import org.mozilla.fenix.bindings.SummarizeToolbarCFRBinding
-import org.mozilla.fenix.biometricauthentication.AuthenticationStatus
-import org.mozilla.fenix.biometricauthentication.BiometricAuthenticationManager
+import org.mozilla.fenix.bindings.SummarizeToolbarCfrBinding
 import org.mozilla.fenix.browser.applinks.AppLinksPromptFragment
 import org.mozilla.fenix.browser.applinks.BrowserFirstHosts
 import org.mozilla.fenix.browser.browsingmode.BrowsingMode
@@ -199,7 +197,6 @@ import org.mozilla.fenix.components.FenixSuggestStrongPasswordPrompt
 import org.mozilla.fenix.components.FindInPageIntegration
 import org.mozilla.fenix.components.accounts.FxaWebChannelIntegration
 import org.mozilla.fenix.components.appstate.AppAction
-import org.mozilla.fenix.components.appstate.AppAction.MessagingAction.MicrosurveyAction
 import org.mozilla.fenix.components.metrics.MetricsUtils
 import org.mozilla.fenix.components.metrics.toSearchAccessPoint
 import org.mozilla.fenix.components.share.ShareSource
@@ -235,9 +232,12 @@ import org.mozilla.fenix.ext.requireComponents
 import org.mozilla.fenix.ext.runIfFragmentIsAttached
 import org.mozilla.fenix.ext.secure
 import org.mozilla.fenix.ext.tabClosedUndoMessage
+import org.mozilla.fenix.ipprotection.recordProxyUnavailable
 import org.mozilla.fenix.messaging.FenixMessageSurfaceId
 import org.mozilla.fenix.messaging.MessagingFeature
+import org.mozilla.fenix.messaging.MicrosurveyMessageController
 import org.mozilla.fenix.microsurvey.ui.MicrosurveyRequestPrompt
+import org.mozilla.fenix.microsurvey.ui.ext.toMicrosurveyUIData
 import org.mozilla.fenix.nimbus.FxNimbus
 import org.mozilla.fenix.pbmlock.BlackScreenOverlay
 import org.mozilla.fenix.pbmlock.NavigationOrigin
@@ -245,7 +245,9 @@ import org.mozilla.fenix.pbmlock.observePrivateModeLock
 import org.mozilla.fenix.pdf.PdfToolsIntegration
 import org.mozilla.fenix.perf.MarkersFragmentLifecycleCallbacks
 import org.mozilla.fenix.search.awesomebar.AwesomeBarComposable
+import org.mozilla.fenix.settings.biometric.AutomotiveSensitiveDataAuthenticator
 import org.mozilla.fenix.settings.biometric.BiometricPromptFeature
+import org.mozilla.fenix.settings.biometric.DefaultAutomotiveSensitiveDataAuthenticator
 import org.mozilla.fenix.settings.downloads.DownloadLocationManager
 import org.mozilla.fenix.snackbar.FenixSnackbarDelegate
 import org.mozilla.fenix.snackbar.SnackbarBinding
@@ -332,6 +334,10 @@ abstract class BaseBrowserFragment :
     private val promptsFeature = ViewBoundFeatureWrapper<PromptFeature>()
 
     @VisibleForTesting internal val findInPageIntegration = ViewBoundFeatureWrapper<FindInPageIntegration>()
+
+    @VisibleForTesting
+    internal var sensitiveDataAuthenticator: AutomotiveSensitiveDataAuthenticator =
+        DefaultAutomotiveSensitiveDataAuthenticator()
     private val toolbarsIntegration = ViewBoundFeatureWrapper<ToolbarsIntegration>()
     private val pdfToolsIntegration = ViewBoundFeatureWrapper<PdfToolsIntegration>()
     private val bottomToolbarContainerIntegration = ViewBoundFeatureWrapper<BottomToolbarContainerIntegration>()
@@ -357,7 +363,7 @@ abstract class BaseBrowserFragment :
     private val ipProtectionWarningBinding = ViewBoundFeatureWrapper<IPProtectionWarningBinding>()
     private val browsingModeObserver = ViewBoundFeatureWrapper<BrowsingModeObserver>()
 
-    protected val summarizeToolbarCfrBinding = ViewBoundFeatureWrapper<SummarizeToolbarCFRBinding>()
+    protected val summarizeToolbarCfrBinding = ViewBoundFeatureWrapper<SummarizeToolbarCfrBinding>()
 
     private val sitePermissionsLearnMoreUrlProvider: SitePermissionsLearnMoreUrlProvider by lazy {
         FenixSitePermissionLearnMoreUrlProvider()
@@ -665,12 +671,13 @@ abstract class BaseBrowserFragment :
             view = binding.root,
         )
 
+        val ipProtectionStore = requireComponents.ipProtection.store
         ipProtectionWarningBinding.set(
             feature =
                 IPProtectionWarningBinding(
-                    store = requireComponents.ipProtection.store,
+                    store = ipProtectionStore,
                     proxyUnavailable = {
-                        Vpn.proxyUnavailable.record()
+                        ipProtectionStore.recordProxyUnavailable()
                         findNavController()
                             .navigate(BrowserFragmentDirections.actionGlobalIpProtectionUnavailableDialog())
                     },
@@ -1120,6 +1127,10 @@ abstract class BaseBrowserFragment :
                             override val onManageLogins = {
                                 val directions = NavGraphDirections.actionGlobalSavedLoginsAuthFragment()
                                 findNavController().navigate(directions)
+                            }
+
+                            override val onSelectLogin = { onConfirm: () -> Unit, onDismiss: () -> Unit ->
+                                authenticateBeforeFillingLogin(onConfirm, onDismiss)
                             }
                         },
                     suggestStrongPasswordDelegate =
@@ -1572,7 +1583,7 @@ abstract class BaseBrowserFragment :
         if (customTabSessionId == null) {
             summarizeToolbarCfrBinding.set(
                 feature =
-                    SummarizeToolbarCFRBinding(
+                    SummarizeToolbarCfrBinding(
                         browserStore = requireComponents.core.store,
                         browserToolbarStore = toolbarStore,
                         featureDiscovery = requireComponents.core.summarizeFeatureSettings,
@@ -1837,6 +1848,22 @@ abstract class BaseBrowserFragment :
     }
 
     /** Shows a biometric prompt and fallback to prompting for the password. */
+    /**
+     * Fills a login selected from the select login prompt, asking the user to authenticate first when required.
+     *
+     * @param onConfirm Fills the selected login.
+     * @param onDismiss Dismisses the select login prompt without filling the login.
+     */
+    @VisibleForTesting
+    internal fun authenticateBeforeFillingLogin(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+        sensitiveDataAuthenticator.authenticate(
+            activity = requireActivity(),
+            title = getString(R.string.logins_biometric_prompt_autofill_message),
+            onAuthenticated = onConfirm,
+            onBlocked = onDismiss,
+        )
+    }
+
     private fun showBiometricPrompt(context: Context) {
         if (BiometricPromptFeature.canUseFeature(BiometricManager.from(context))) {
             biometricPromptFeature
@@ -2016,6 +2043,8 @@ abstract class BaseBrowserFragment :
             binding.browserLayout.removeView(navigationBar)
         }
 
+        val microsurveyMessageController = MicrosurveyMessageController(appStore = context.components.appStore)
+
         _bottomToolbarContainerView =
             BottomToolbarContainerView(
                     context = context,
@@ -2025,13 +2054,21 @@ abstract class BaseBrowserFragment :
                         FirefoxTheme {
                             Column {
                                 val microsurveyState by
-                                    context.components.appStore.observeAsComposableState {
-                                        it.microsurvey
-                                    }
+                                    context.components.appStore.observeAsComposableState(
+                                        { it.messaging.messageToShow[FenixMessageSurfaceId.MICROSURVEY]?.id },
+                                        {
+                                            it.messaging.messageToShow[FenixMessageSurfaceId.MICROSURVEY]
+                                                ?.toMicrosurveyUIData()
+                                        },
+                                    )
 
-                                microsurveyState.current?.let {
+                                microsurveyState?.let {
                                     if (isToolbarAtBottom) {
                                         removeBottomToolbarDivider()
+                                    }
+
+                                    LaunchedEffect(it.id) {
+                                        microsurveyMessageController.onMessageDisplayed(it.id)
                                     }
 
                                     HorizontalDivider()
@@ -2039,7 +2076,6 @@ abstract class BaseBrowserFragment :
                                     MicrosurveyRequestPrompt(
                                         microsurvey = it,
                                         onStartSurveyClicked = {
-                                            context.components.appStore.dispatch(MicrosurveyAction.Started(it.id))
                                             findNavController()
                                                 .nav(
                                                     R.id.browserFragment,
@@ -2047,7 +2083,7 @@ abstract class BaseBrowserFragment :
                                                 )
                                         },
                                         onCloseButtonClicked = {
-                                            context.components.appStore.dispatch(MicrosurveyAction.Dismissed(it.id))
+                                            microsurveyMessageController.onMicrosurveyDismissed(it.id)
                                         },
                                     )
                                 }
@@ -2097,7 +2133,7 @@ abstract class BaseBrowserFragment :
     private fun listenForMicrosurveyMessage(context: Context) {
         var wasMicrosurveyVisible = isMicrosurveyPromptVisible()
         binding.root.consumeFrom(context.components.appStore, viewLifecycleOwner) { state ->
-            val isMicrosurveyVisible = state.microsurvey.current != null
+            val isMicrosurveyVisible = state.messaging.messageToShow[FenixMessageSurfaceId.MICROSURVEY] != null
             if (isMicrosurveyVisible && _bottomToolbarContainerView == null) {
                 initializeMicrosurveyPrompt()
             } else if (isMicrosurveyVisible != wasMicrosurveyVisible) {
@@ -2196,10 +2232,6 @@ abstract class BaseBrowserFragment :
             components.useCases.sessionUseCases.reload()
         }
         hideToolbar()
-
-        BiometricAuthenticationManager.biometricAuthenticationNeededInfo.shouldShowAuthenticationPrompt = true
-        BiometricAuthenticationManager.biometricAuthenticationNeededInfo.authenticationStatus =
-            AuthenticationStatus.NOT_AUTHENTICATED
 
         getSafeCurrentTab()?.id?.let {
             requireComponents.core.store.dispatch(
@@ -2404,7 +2436,9 @@ abstract class BaseBrowserFragment :
     }
 
     final override fun onPictureInPictureModeChanged(isInPipMode: Boolean) {
-        if (isInPipMode) MediaState.pictureInPicture.record(NoExtras())
+        if (isInPipMode) {
+            MediaState.pictureInPicture.record(MediaState.PictureInPictureExtra(source = "fullscreen"))
+        }
         pipFeature?.onPictureInPictureModeChanged(isInPipMode)
     }
 
@@ -2785,8 +2819,8 @@ abstract class BaseBrowserFragment :
     internal fun setAlwaysOpenInAppPreferences() {
         requireComponents.settings.openLinksInExternalApp =
             requireContext().getString(R.string.pref_key_open_links_in_apps_always)
-        requireComponents.settings.openLinksInYoutube =
-            requireContext().getString(R.string.pref_key_open_links_in_youtube_always)
+        requireComponents.settings.openLinksInVideoSharing =
+            requireContext().getString(R.string.pref_key_open_links_in_video_sharing_always)
     }
 
     private fun shouldLaunchAppLinkInApp(url: String): Boolean =

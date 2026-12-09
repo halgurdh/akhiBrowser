@@ -490,9 +490,14 @@
     "forcedColors": "{Theme$border/color/deemphasized}"
   },
   "sidebar/border/color": {
-    "light": "var(--chrome-content-separator-color)",
-    "dark": "var(--chrome-content-separator-color)",
-    "forcedColors": "var(--chrome-content-separator-color)"
+    "light": "var(--chrome-content-separator-color, {Theme$card/border/color})",
+    "dark": "var(--chrome-content-separator-color, {Theme$card/border/color})",
+    "forcedColors": "var(--chrome-content-separator-color, {Theme$card/border/color})"
+  },
+  "table/header/background/color": {
+    "light": "{Colors$color/gray/20}",
+    "dark": "{Colors$color/gray/60}",
+    "forcedColors": "transparent"
   },
   "table/row/background/color/alternate": {
     "light": "{Colors$color/gray/20}",
@@ -718,11 +723,6 @@
     "light": "{Colors$color/violet-desaturated/10}",
     "dark": "{Colors$color/violet-desaturated/70}",
     "forcedColors": "{HCM Theme$Canvas}"
-  },
-  "promo/border/color/vibrant": {
-    "light": "{Theme$promo/border/color}",
-    "dark": "{Theme$promo/border/color}",
-    "forcedColors": "{Theme$promo/border/color}"
   },
   "promo/border/color": {
     "light": "color-mix(in lch, currentColor 12%, transparent)",

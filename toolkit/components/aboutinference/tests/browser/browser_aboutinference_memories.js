@@ -12,7 +12,6 @@ const { loadMemoriesWorkload, MEMORIES_ENGINE_ID, MEMORIES_MODEL } =
     "moz-src:///toolkit/components/aboutinference/content/MemoriesWorkload.sys.mjs"
   );
 
-const PREFS = [["browser.ml.llama.hwInference", true]];
 const events = name =>
   (Glean.firefoxAiRuntime[name].testGetValue() ?? []).map(event => event.extra);
 
@@ -91,7 +90,7 @@ async function finishRun(browser) {
 }
 
 async function withMockPanel(test) {
-  const { cleanup } = await setup({ prefs: PREFS });
+  const { cleanup } = await setup();
   const sandbox = sinon.createSandbox();
   sandbox.stub(ModelHub.prototype, "getOwnerIcon").resolves(null);
   const engine = {
@@ -118,7 +117,7 @@ async function withMockPanel(test) {
 }
 
 add_task(async function test_sidebar_link() {
-  const { cleanup } = await setup({ prefs: PREFS });
+  const { cleanup } = await setup();
   await BrowserTestUtils.withNewTab("about:inference", async browser => {
     await SpecialPowers.spawn(browser, [], async () => {
       const link = content.document.getElementById("memories-link");
@@ -171,17 +170,12 @@ add_task(async function test_fixed_workload() {
     Assert.equal(create.firstCall.args[0].engineId, MEMORIES_ENGINE_ID);
     Assert.equal(create.firstCall.args[0].featureId, MEMORIES_MODEL.featureId);
     Assert.deepEqual(
-      engine.run.getCalls().map(call => call.args[0]),
-      [...workload, ...workload].map(({ featureId, prompt }) => ({
-        args: prompt,
-        featureId,
-        inferenceParams: { temperature: 0 },
-      })),
+      engine.run.getCalls().map(call => call.args),
+      [...workload, ...workload].map(({ featureId, prompt }) => [
+        { args: prompt, inferenceParams: { temperature: 0 } },
+        { purpose: featureId },
+      ]),
       "Every task uses fixed input, regardless of earlier output"
-    );
-    Assert.deepEqual(
-      events("sessionEnd").map(event => event.status),
-      ["done", "done"]
     );
   });
 });
@@ -203,10 +197,6 @@ add_task(async function test_failures_allow_retry() {
       Assert.equal(engine.terminate.callCount, phase === "create" ? 0 : 1);
       await click(browser, "run");
       Assert.equal((await finishRun(browser)).status, "done", "Retry succeeds");
-      Assert.deepEqual(
-        events("sessionEnd").map(event => event.status),
-        ["failed", "done"]
-      );
     });
   }
 });
@@ -233,10 +223,14 @@ add_task(async function test_cancellation() {
           content.location.hash = "";
           await ContentTaskUtils.waitForCondition(() => !view.isConnected);
           Assert.ok(!content.document.body.classList.contains("memories"));
+          await ContentTaskUtils.waitForCondition(() => !view.running);
+          Assert.equal(view.status, "cancelled");
         });
       }
-      await TestUtils.waitForCondition(() => events("sessionEnd").length === 1);
-      Assert.equal(events("sessionEnd")[0].status, "cancelled");
+      await TestUtils.waitForCondition(
+        () => engine.terminate.calledOnce,
+        "The cancelled run releases its engine"
+      );
       Assert.ok(engine.cancel.calledOnce);
       Assert.ok(engine.terminate.calledOnce);
       Assert.ok(
@@ -307,10 +301,6 @@ add_task(async function test_shared_inference_timeout() {
       Assert.equal(await countTimers(), 0);
       await tick(5 * 60 * 1000);
       Assert.ok(engine.cancel.calledOnce, "Completed runs cannot time out");
-      Assert.deepEqual(
-        events("sessionEnd").map(event => event.status),
-        ["timed-out", "done"]
-      );
     } finally {
       await SpecialPowers.spawn(browser, [], () => {
         content.clock.restore();
@@ -439,8 +429,8 @@ add_task(async function test_cleanup_after_reopening() {
       );
     }
     const deletion = events("modelDeletion").at(-1);
-    Assert.equal(deletion.deletedBy, MEMORIES_ENGINE_ID);
-    Assert.equal(deletion.modelId, model);
+    Assert.equal(deletion.deleted_by, MEMORIES_ENGINE_ID);
+    Assert.equal(deletion.model_id, model);
     await click(browser, "run");
     Assert.equal((await finishRun(browser)).status, "done");
   });
@@ -484,7 +474,7 @@ add_task(async function test_cleanup_failure_and_retry() {
 
 add_task(async function test_native_run_and_cache() {
   requestLongerTimeout(4);
-  const { cleanup } = await setup({ prefs: PREFS });
+  const { cleanup } = await setup();
   await IndexedDBCache.init({ reset: true });
   const testHub =
     "chrome://mochitests/content/browser/toolkit/components/ml/tests/browser/data";
@@ -536,14 +526,14 @@ add_task(async function test_native_run_and_cache() {
         }
       }
     );
-    const downloads = events("modelDownload");
-    Assert.equal(
-      downloads.filter(event => event.step === "end_file_download_success")
-        .length,
-      1
-    );
-    Assert.ok(
-      downloads.every(event => event.featureId === MEMORIES_MODEL.featureId)
+    Assert.deepEqual(
+      events("modelDownload").map(download => [
+        download.outcome,
+        download.files,
+        download.purpose,
+      ]),
+      [["success", "1", MEMORIES_MODEL.featureId]],
+      "The model is downloaded once, for the first run"
     );
     const features = [
       "memories-initial-generation-system",
@@ -552,25 +542,17 @@ add_task(async function test_native_run_and_cache() {
     ];
     const runs = events("engineRun");
     Assert.deepEqual(
-      runs.map(run => run.feature_id),
+      runs.map(run => run.purpose),
       [...features, ...features]
     );
     Assert.ok(runs.every(run => run.engine_id === MEMORIES_ENGINE_ID));
-    Assert.deepEqual(
-      events("runInferenceSuccessFlow").map(run => run.flow_id),
-      runs.map(run => run.flow_id),
-      "Inference timings and engine runs share the flow ID"
+    const flows = runs.map(run => run.flow_id);
+    Assert.equal(
+      new Set(flows.slice(0, features.length)).size,
+      1,
+      "The runs of one click share a flow"
     );
-    const starts = events("sessionStart");
-    Assert.equal(starts.length, 2);
-    Assert.notEqual(starts[0].flow_id, starts[1].flow_id);
-    Assert.ok(
-      starts.every(event => event.feature_id === MEMORIES_MODEL.featureId)
-    );
-    Assert.deepEqual(
-      events("sessionEnd").map(event => event.flow_id),
-      starts.map(event => event.flow_id)
-    );
+    Assert.equal(new Set(flows).size, 2, "Each click is a flow of its own");
   } finally {
     MEMORIES_MODEL.kvCacheDtype = kvCacheDtype;
     createHub.restore();

@@ -41,6 +41,7 @@ import mozilla.components.feature.contextmenu.R as contextMenuR
 import mozilla.components.feature.listentopage.ListenAction
 import mozilla.components.feature.readerview.ReaderViewFeature
 import mozilla.components.feature.tab.collections.TabCollection
+import mozilla.components.feature.tabdata.coordinator.currentTabSettings
 import mozilla.components.feature.tabs.WindowFeature
 import mozilla.components.lib.accelerometer.sensormanager.LifecycleAwareSensorManagerAccelerometer
 import mozilla.components.lib.shake.detectShakes
@@ -205,11 +206,9 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler, SystemIns
     }
 
     private fun setupToolbarSwipeBehavior(settings: Settings, components: Components) {
-        if (
-            !settings.isTabStripEnabled &&
-                !settings.shouldShowTabGroupsStrip &&
-                settings.isSwipeToolbarToSwitchTabsEnabled
-        ) {
+        // The strip is only on screen while the selected tab is in an open group, so the flag alone must not
+        // take the gesture away.
+        if (!settings.isTabStripEnabled && settings.isSwipeToolbarToSwitchTabsEnabled) {
             binding.gestureLayout.addGestureListener(
                 ToolbarHorizontalGesturesHandler(
                     activity = requireActivity(),
@@ -568,7 +567,7 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler, SystemIns
     private fun createOpenInNewTabInGroupCandidate(context: Context) =
         TabGroupContextMenuCandidate.createOpenInNewTabInGroupCandidate(
             resources = context.resources,
-            tabGroupsEnabled = context.components.settings.tabGroupsEnabled,
+            tabGroupsEnabled = context.components.tabDataCoordinator.currentTabSettings.tabGroupsEnabled,
             tabGroupsStripEnabled = context.components.settings.tabGroupsStripEnabled,
             tabsUseCases = context.components.useCases.tabsUseCases,
             tabDataCoordinator = context.components.tabDataCoordinator,

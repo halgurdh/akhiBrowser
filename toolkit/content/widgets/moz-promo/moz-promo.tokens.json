@@ -32,9 +32,6 @@
             }
           }
         }
-      },
-      "vibrant": {
-        "value": "{color.violet.30}"
       }
     },
     "width": {
@@ -75,7 +72,8 @@
         "vibrant": {
           "value": {
             "light": "{color.violet.80}",
-            "dark": "{color.violet.0}"
+            "dark": "{color.violet.0}",
+            "forcedColors": "CanvasText"
           }
         }
       }

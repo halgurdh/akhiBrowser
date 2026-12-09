@@ -165,13 +165,6 @@ class BaselineCodeGen {
     return callVM<Fn, fn>(RetAddrEntry::Kind::NonOpCallVM, phase);
   }
 
-  template <typename T>
-  void emitGuardedCallPreBarrierAnyZone(const T& address, MIRType type,
-                                        Register scratch) {
-    MOZ_ASSERT_IF(handler.realmIndependentJitcode(), !masm.maybeRealm());
-    masm.guardedCallPreBarrierAnyZone(address, type, scratch);
-  }
-
   // ifDebuggee should be a function emitting code for when the script is a
   // debuggee script. ifNotDebuggee (if present) is called to emit code for
   // non-debuggee scripts.
@@ -307,7 +300,6 @@ class BaselineCodeGen {
 
   void emitProfilerEnterFrame();
   void emitProfilerExitFrame();
-  void emitProfilerCallSiteInstrumentation();
 
   void emitOutOfLinePostBarrierSlot();
 };
@@ -471,8 +463,6 @@ class BaselineCompilerHandler {
     return JS::Prefs::experimental_self_hosted_cache() &&
            script()->selfHosted();
   }
-
-  bool needsProfilerCallSiteInstrumentation() const { return true; }
 };
 
 using BaselineCompilerCodeGen = BaselineCodeGen<BaselineCompilerHandler>;
@@ -632,8 +622,6 @@ class BaselineInterpreterHandler {
   bool addEnvAllocSite() { return false; }  // Not supported.
 
   bool realmIndependentJitcode() const { return true; }
-
-  bool needsProfilerCallSiteInstrumentation() const { return false; }
 };
 
 using BaselineInterpreterCodeGen = BaselineCodeGen<BaselineInterpreterHandler>;

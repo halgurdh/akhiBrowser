@@ -8,12 +8,12 @@ origin:
   name: wgpu
   description: A cross-platform pure-Rust graphics API, modeled on the WebGPU standard
   url: https://github.com/gfx-rs/wgpu
-  release: 4fe54b0207a2ec7e0d65af900b1218b3c1529699 (2026-11-10T16:50:18Z).
-  revision: 4fe54b0207a2ec7e0d65af900b1218b3c1529699
+  release: bce463b5194ae1b28e05c1b7afc90af586df9210 (2026-12-02T19:39:17Z).
+  revision: bce463b5194ae1b28e05c1b7afc90af586df9210
   license: ['MIT', 'Apache-2.0']
 
 updatebot:
-    maintainer-phab: "#webgpu-reviewers"
+    maintainer-phab: "#gfx-webgpu-reviewers"
     maintainer-bz: jimb@mozilla.com
     try-preset: webgpu
     tasks:

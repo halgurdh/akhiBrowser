@@ -473,7 +473,6 @@ add_task(
 
     let sandbox = sinon.createSandbox();
     Services.prefs.setStringPref(PREF_ENDPOINTS, "https://test.reporting.net/");
-    Services.prefs.setBoolPref(PREF_UNIFIED_ADS_SPOCS_ENABLED, true);
 
     sandbox.stub(AdsClient, "isEnabled").returns(true);
     const ADS_CLIENT = { recordClick: sinon.fake.resolves() };
@@ -511,7 +510,6 @@ add_task(
     Assert.ok(AdsClient.callbackOptions.calledOnce);
     Assert.ok(ADS_CLIENT.recordClick.calledOnce);
 
-    Services.prefs.clearUserPref(PREF_UNIFIED_ADS_SPOCS_ENABLED);
     Services.prefs.clearUserPref(PREF_ENDPOINTS);
     sandbox.restore();
   }
@@ -2032,7 +2030,12 @@ add_task(async function test_recordEnabledWidgets_extension_widgets() {
     );
 
     state.ExtensionWidgets = {
-      [extensionWidget.extensionID]: { src: "moz-extension://uuid/w.html" },
+      [extensionWidget.extensionID]: {
+        id: extensionWidget.extensionID,
+        extensionID: extensionWidget.extensionID,
+        src: "moz-extension://uuid/w.html",
+        enabled: true,
+      },
     };
     await instance.onAction({
       type: actionTypes.WIDGETS_EXTENSIONS_UPDATE,

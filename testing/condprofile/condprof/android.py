@@ -3,22 +3,22 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 """Drives an android device."""
 
-import os
+import contextlib
+import logging
 import posixpath
 import tempfile
-import contextlib
 import time
-import logging
+from pathlib import Path
 
 import attr
 from arsenic.services import Geckodriver, free_port, subprocess_based_service
 from mozdevice import ADBDeviceFactory, ADBError
 
 from condprof.util import (
-    write_yml_file,
-    logger,
     DEFAULT_PREFS,
     BaseEnv,
+    logger,
+    write_yml_file,
 )
 
 
@@ -74,7 +74,7 @@ class AndroidDevice:
             return None
         # we don't want to have ADBCommand dump the command
         # in the debug stream so we reduce its verbosity here
-        # temporarely
+        # temporarily
         old_verbose = self.device._verbose
         self.device._verbose = False
         try:
@@ -85,9 +85,6 @@ class AndroidDevice:
     def prepare(self, profile, logfile):
         self._set_adb_logger(logfile)
         try:
-            # See android_emulator_pgo.py run_tests for more
-            # details on why test_root must be /sdcard/test_root
-            # for android pgo due to Android 4.3.
             self.device = ADBDeviceFactory(
                 verbose=self.verbose, logger_name="adb", test_root=self.remote_test_root
             )
@@ -136,7 +133,7 @@ class AndroidDevice:
                 )
 
         # on Android 11+ the app needs MANAGE_EXTERNAL_STORAGE to open
-        # /sdcard/Download/profile/... with raw paths
+        # the pushed profile under remote_test_root with raw paths
         try:
             device.shell_output(
                 f"appops set {self.app_name} MANAGE_EXTERNAL_STORAGE allow"
@@ -150,8 +147,8 @@ class AndroidDevice:
                 f"(likely Android < 11 where the op does not exist): {e}"
             )
 
-        # grant shell MANAGE_EXTERNAL_STORAGE so adb pull
-        # works in the per-app dir on OEM images that honor it. Numeric uid
+        # grant shell MANAGE_EXTERNAL_STORAGE so adb pull of the profile
+        # works on OEM images that honor it. Numeric uid
         # first since `--uid shell` is rejected by some appops builds.
         if not device.is_rooted:
             granted = False
@@ -217,7 +214,7 @@ class AndroidDevice:
         write_yml_file(yml_on_host, yml_data)
         tmp_on_device = posixpath.join("/data", "local", "tmp")
         if not device.exists(tmp_on_device):
-            raise IOError(f"{tmp_on_device} does not exists on the device")
+            raise OSError(f"{tmp_on_device} does not exists on the device")
         yml_on_device = posixpath.join(tmp_on_device, yml_name)
         try:
             device.rm(yml_on_device, force=True, recursive=True)
@@ -338,7 +335,7 @@ class AndroidEnv(BaseEnv):
             logcat = self.device.get_logcat()
             if logcat:
                 # local path, not using posixpath
-                logfile = os.path.join(self.archive, "logcat.log")
+                logfile = Path(self.archive, "logcat.log")
                 logger.info(f"Writing logcat at {logfile}")
                 with open(logfile, "wb") as f:
                     for line in logcat:

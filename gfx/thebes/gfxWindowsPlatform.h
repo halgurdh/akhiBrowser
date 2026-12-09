@@ -95,9 +95,6 @@ class gfxWindowsPlatform final : public gfxPlatform {
 
   bool CreatePlatformFontList() override;
 
-  virtual already_AddRefed<gfxASurface> CreateOffscreenSurface(
-      const IntSize& aSize, gfxImageFormat aFormat) override;
-
   /**
    * Updates render mode with relation to the current preferences and
    * available devices.
@@ -156,6 +153,7 @@ class gfxWindowsPlatform final : public gfxPlatform {
   static void InitMemoryReportersForGPUProcess();
 
   static bool CheckVariationFontSupport();
+  static bool CheckAvar2Support();
 
  protected:
   bool AccelerateLayersByDefault() override { return true; }

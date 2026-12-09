@@ -150,7 +150,7 @@ class SimpleperfController:
             stderr=subprocess.PIPE,
         )
 
-        # Profiles are streamed directly from device and ready to use
+        # Give simpleperf time to start recording
         time.sleep(1)
 
     def stop(self, output_path, index):
@@ -158,7 +158,7 @@ class SimpleperfController:
         if not self.profiler_process:
             raise SimpleperfNotRunningError("no profiler process found")
 
-        # Send SIGINT to simpleperf on the device to stop profiling.
+        # Send SIGTERM to simpleperf on the device to stop profiling.
         self.device.shell("kill $(pgrep simpleperf)")
 
         stdout_data, stderr_data = self.profiler_process.communicate()
@@ -247,7 +247,7 @@ class SimpleperfProfiler(Layer):
         binary_path = Path(
             self.get_arg("path"), "bin", "android", "arm64", "simpleperf"
         )
-        if not os.path.exists(binary_path):
+        if not binary_path.exists():
             raise SimpleperfBinaryNotFoundError(
                 f"Cannot find simpleperf binary at {binary_path}"
             )
@@ -312,10 +312,7 @@ class SimpleperfProfiler(Layer):
         return breakpad_symbol_dir, profiler_node_tools_dir
 
     def _prepare_symbolication_environment(self):
-        """Set up variables needed by symbolication helper functions.
-
-        :return bool: Returns True if preparation is successful, False otherwise.
-        """
+        """Set up variables needed by symbolication helper functions."""
         output = self.get_arg("output")
         self.output_dir = Path(output) if output else None
 
@@ -504,8 +501,8 @@ class SimpleperfProfiler(Layer):
     def run(self, metadata):
         """Run the simpleperf layer.
 
-        The run step of the simpleperf layer is a no-op since the expectation is that
-        the start/stop controls are manually called through the ProfilerMediator.
+        The run step records the test name and package id. The start/stop
+        controls are manually called through the ProfilingMediator.
         """
         self.test_name = metadata.script["name"]
         self.package_id = getattr(metadata, "binary", None)

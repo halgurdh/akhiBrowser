@@ -345,10 +345,15 @@ extern JSType TypeOfObject(JSObject* obj);
 
 extern JSType TypeOfValue(const Value& v);
 
-// Implementation of
-// https://www.ecma-international.org/ecma-262/6.0/#sec-instanceofoperator
+// Entry point for the instanceof operator. Dispatches to a proxy handler or
+// calls InstanceofOperatorGeneric.
 extern bool InstanceofOperator(JSContext* cx, HandleObject obj, HandleValue v,
                                bool* bp);
+
+// Implementation of
+// https://www.ecma-international.org/ecma-262/6.0/#sec-instanceofoperator
+extern bool InstanceofOperatorGeneric(JSContext* cx, HandleObject obj,
+                                      HandleValue v, bool* bp);
 
 // Unwind environment chain and iterator to match the scope corresponding to
 // the given bytecode position.
@@ -612,6 +617,27 @@ ArrayObject* ArrayFromArgumentsObject(JSContext* cx,
 
 JSObject* NewObjectOperation(JSContext* cx, HandleScript script,
                              const jsbytecode* pc);
+
+JSObject* CloneObjectOperation(JSContext* cx, HandleValue val,
+                               uint32_t propertyCount);
+
+// Alloc kinds for a `{...val}` clone with room for |propertyCount| more
+// properties, when it doesn't reuse |val|'s shape. Shared by the VM and the
+// CloneObject stubs so every tier allocates the same object.
+gc::AllocKind CloneObjectAllocKind(NativeObject* from, uint32_t propertyCount);
+gc::AllocKind CloneObjectEmptyAllocKind(uint32_t propertyCount);
+
+JSObject* CloneObjectBaselineFallback(JSContext* cx, HandleValue val,
+                                      gc::AllocSite* site);
+
+JSObject* CloneObjectCopyInto(JSContext* cx, Handle<PlainObject*> target,
+                              HandleValue val);
+
+JSObject* CloneObjectCopyPropertiesBaselineFallback(JSContext* cx,
+                                                    HandleValue val,
+                                                    Handle<SharedShape*> shape,
+                                                    gc::AllocKind allocKind,
+                                                    gc::AllocSite* site);
 
 JSObject* NewPlainObjectBaselineFallback(JSContext* cx,
                                          Handle<SharedShape*> shape,

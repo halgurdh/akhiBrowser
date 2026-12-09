@@ -758,6 +758,21 @@ export var Policies = {
     },
   },
 
+  CompressionDictionaryTransportEnabled: {
+    onBeforeAddons(manager, param) {
+      lazy.PoliciesUtils.setAndLockPref(
+        "network.http.dictionaries.enable",
+        param
+      );
+      if (param) {
+        lazy.PoliciesUtils.setAndLockPref(
+          "network.http.dictionaries.require_built_in_root",
+          false
+        );
+      }
+    },
+  },
+
   Containers: {
     // Queried directly by ContextualIdentityService.sys.mjs
   },
@@ -1099,6 +1114,8 @@ export var Policies = {
         "browser.download.dir",
         lazy.replacePathVariables(param)
       );
+      // Don't lock folderList; that disables the download folder UI.
+      lazy.PoliciesUtils.setDefaultPref("browser.download.folderList", 2);
     },
   },
 
@@ -2775,6 +2792,15 @@ export var Policies = {
         );
         lazy.setDefaultPermission("screen", param.ScreenShare);
       }
+
+      if ("Clipboard" in param) {
+        lazy.addAllowDenyPermissions(
+          "clipboard-read",
+          param.Clipboard.Allow,
+          param.Clipboard.Block
+        );
+        lazy.setDefaultPermission("clipboard-read", param.Clipboard);
+      }
     },
   },
 
@@ -3421,6 +3447,14 @@ export var Policies = {
         // Remove can happen after those are added - no engines are allowed
         // to replace the application provided engines, even if they have been
         // removed.
+        // RemoveAll itself is applied by the search service as engines are
+        // loaded; only the misconfiguration needs reporting here.
+        if (param.RemoveAll && !param.Add?.length) {
+          lazy.reportFailure(
+            "SearchEngines",
+            "RemoveAll requires at least one engine in Add - ignoring it"
+          );
+        }
         if (param.Remove) {
           // Only rerun if the list of engine names has changed.
           await lazy.runOncePerModification(
@@ -3911,7 +3945,7 @@ export var Policies = {
 
         const preferredLanguage = topWebPreferredLanguage.length
           ? topWebPreferredLanguage
-          : Services.locale.appLocaleAsBCP47;
+          : Services.locale.appLocale;
 
         lazy.PoliciesUtils.setDefaultPref(
           "browser.translations.mostRecentTargetLanguages",

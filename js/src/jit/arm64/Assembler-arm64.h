@@ -548,6 +548,7 @@ class Assembler : public vixl::Assembler {
   static bool SupportsWasmSimd() { return true; }
   static bool SupportsFloat64To16() { return true; }
   static bool SupportsFloat32To16() { return true; }
+  static bool SupportsAndNot() { return true; }
 
   static bool HasRoundInstruction(RoundingMode mode) {
     switch (mode) {
@@ -707,6 +708,12 @@ static constexpr Register ABINonArgReturnVolatileReg = r8;
 // WasmFrame.h for more information.
 static constexpr Register InstanceReg{Registers::x23};
 static constexpr Register HeapReg{Registers::x21};
+
+// Holds the JSContext while JIT code, wasm code and regexp code run. No code
+// allocates it, and it is callee-saved in the native ABI, so it only has to be
+// set where C++ enters generated code: the EnterJIT trampoline, the wasm
+// interpreter entry and the regexp prologue.
+static constexpr Register ContextReg{Registers::x28};
 
 // Registers used for wasm table calls. These registers must be disjoint
 // from the ABI argument registers, InstanceReg and each other.

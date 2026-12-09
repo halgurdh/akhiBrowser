@@ -28,6 +28,7 @@ import mozilla.components.feature.sitepermissions.SitePermissionsRules.Action.AS
 import mozilla.components.feature.sitepermissions.SitePermissionsRules.Action.BLOCKED
 import mozilla.components.feature.sitepermissions.SitePermissionsRules.AutoplayAction
 import mozilla.components.support.test.robolectric.testContext
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,9 +40,11 @@ import org.mozilla.fenix.R
 import org.mozilla.fenix.browser.browsingmode.BrowsingMode
 import org.mozilla.fenix.components.toolbar.ToolbarPosition
 import org.mozilla.fenix.nimbus.AutomotiveSensitiveData
+import org.mozilla.fenix.nimbus.CustomizableMenu
 import org.mozilla.fenix.nimbus.DefaultBrowserPrompt
 import org.mozilla.fenix.nimbus.FakeNimbusEventStore
 import org.mozilla.fenix.nimbus.FxNimbus
+import org.mozilla.fenix.nimbus.PowerSavingMode
 import org.mozilla.fenix.settings.PhoneFeature
 import org.mozilla.fenix.settings.ShortcutType
 import org.mozilla.fenix.settings.deletebrowsingdata.DeleteBrowsingDataOnQuitType
@@ -74,6 +77,11 @@ class SettingsTest {
     @Before
     fun setUp() {
         settings = Settings(testContext)
+    }
+
+    @After
+    fun tearDown() {
+        FxNimbus.features.powerSavingMode.withCachedValue(null)
     }
 
     @Test
@@ -173,19 +181,19 @@ class SettingsTest {
         val settings = Settings(testContext)
         val key = testContext.getString(R.string.pref_key_current_wallpaper)
 
-        settings.preferences.edit().putString(key, "default").apply()
+        settings.preferences.edit { putString(key, "default") }
         assertEquals(Wallpaper.SOLID, settings.currentWallpaperName)
         assertEquals(Wallpaper.SOLID, settings.preferences.getString(key, null))
 
-        settings.preferences.edit().putString(key, "NONE").apply()
+        settings.preferences.edit { putString(key, "NONE") }
         assertEquals(Wallpaper.SOLID, settings.currentWallpaperName)
         assertEquals(Wallpaper.SOLID, settings.preferences.getString(key, null))
 
-        settings.preferences.edit().putString(key, "").apply()
+        settings.preferences.edit { putString(key, "") }
         assertEquals(Wallpaper.SOLID, settings.currentWallpaperName)
         assertEquals(Wallpaper.SOLID, settings.preferences.getString(key, null))
 
-        settings.preferences.edit().putString(key, "edge-to-edge").apply()
+        settings.preferences.edit { putString(key, "edge-to-edge") }
         assertEquals(Wallpaper.GRADIENT, settings.currentWallpaperName)
         assertEquals(Wallpaper.GRADIENT, settings.preferences.getString(key, null))
     }
@@ -374,6 +382,27 @@ class SettingsTest {
         assertTrue(automotiveSettings.shouldAutofillLogins)
         assertTrue(automotiveSettings.shouldAutofillCreditCardDetails)
         assertTrue(automotiveSettings.shouldAutofillAddressDetails)
+
+        FxNimbus.features.automotiveSensitiveData.withCachedValue(null)
+    }
+
+    @Test
+    fun `WHEN login autofill is enabled or disabled THEN logins are filled without a prompt accordingly`() {
+        assertTrue(settings.shouldAutofillLoginsWithoutPrompt)
+
+        settings.shouldAutofillLogins = false
+
+        assertFalse(settings.shouldAutofillLoginsWithoutPrompt)
+    }
+
+    @Test
+    fun `GIVEN Android Automotive and the sensitive data feature is enabled WHEN login autofill is enabled THEN logins are not filled without a prompt`() {
+        shadowOf(testContext.packageManager).setSystemFeature(PackageManager.FEATURE_AUTOMOTIVE, true)
+        FxNimbus.features.automotiveSensitiveData.withCachedValue(AutomotiveSensitiveData(enabled = true))
+        val automotiveSettings = Settings(testContext)
+
+        assertTrue(automotiveSettings.shouldAutofillLogins)
+        assertFalse(automotiveSettings.shouldAutofillLoginsWithoutPrompt)
 
         FxNimbus.features.automotiveSensitiveData.withCachedValue(null)
     }
@@ -859,13 +888,6 @@ class SettingsTest {
     }
 
     @Test
-    fun inactiveTabsAreEnabled() {
-        // When just created
-        // Then
-        assertTrue(settings.inactiveTabsAreEnabled)
-    }
-
-    @Test
     fun `GIVEN shouldShowInactiveTabsAutoCloseDialog WHEN the dialog has been dismissed before THEN no show the dialog`() {
         val settings = spyk(settings)
         every { settings.hasInactiveTabsAutoCloseDialogBeenDismissed } returns true
@@ -1072,7 +1094,7 @@ class SettingsTest {
         val expectedInt = 5
         val oldPrefKey = "pref_key_search_widget_installed"
 
-        settings.preferences.edit().putInt(oldPrefKey, expectedInt).apply()
+        settings.preferences.edit { putInt(oldPrefKey, expectedInt) }
 
         try {
             assertEquals(expectedInt, settings.preferences.getInt(oldPrefKey, 0))
@@ -1087,7 +1109,7 @@ class SettingsTest {
         val expectedInt = 5
         val oldPrefKey = "pref_key_search_widget_installed"
 
-        settings.preferences.edit().putInt(oldPrefKey, expectedInt).apply()
+        settings.preferences.edit { putInt(oldPrefKey, expectedInt) }
 
         assertEquals(expectedInt, settings.preferences.getInt(oldPrefKey, 0))
         assertFalse(settings.searchWidgetInstalled)
@@ -1114,7 +1136,7 @@ class SettingsTest {
     @Test
     fun `GIVEN previously stored pref_key_search_widget_installed value is Boolean WHEN calling migrateSearchWidgetInstalledIfNeeded THEN crash should not happen`() {
         val oldPrefKey = "pref_key_search_widget_installed"
-        settings.preferences.edit().putBoolean(oldPrefKey, false).apply()
+        settings.preferences.edit { putBoolean(oldPrefKey, false) }
 
         settings.migrateSearchWidgetInstalledPrefIfNeeded()
         assertFalse(settings.searchWidgetInstalled)
@@ -1666,9 +1688,39 @@ class SettingsTest {
     }
 
     @Test
-    fun `GIVEN a fresh profile WHEN reading the Power Saving Mode preferences THEN both are false`() {
+    fun `GIVEN the Power Saving Mode Nimbus feature is disabled WHEN reading the Power Saving Mode preferences on a fresh profile THEN all are false`() {
+        FxNimbus.features.powerSavingMode.withCachedValue(PowerSavingMode(enabled = false))
+
+        assertFalse(settings.powerSavingModeAllowed)
         assertFalse(settings.powerSavingModeAutoEnabled)
         assertFalse(settings.powerSavingModeManuallyEnabled)
+    }
+
+    @Test
+    fun `GIVEN the Power Saving Mode Nimbus feature is enabled WHEN reading powerSavingModeAllowed on a fresh profile THEN it is true`() {
+        FxNimbus.features.powerSavingMode.withCachedValue(PowerSavingMode(enabled = true))
+
+        assertTrue(settings.powerSavingModeAllowed)
+    }
+
+    @Test
+    fun `GIVEN Power Saving Mode is allowed and enabled manually WHEN it is no longer allowed THEN it is not enabled manually`() {
+        settings.powerSavingModeAllowed = true
+        settings.powerSavingModeManuallyEnabled = true
+
+        settings.powerSavingModeAllowed = false
+
+        assertFalse(settings.powerSavingModeManuallyEnabled)
+    }
+
+    @Test
+    fun `GIVEN Power Saving Mode is allowed and follows the OS WHEN it is no longer allowed THEN it no longer follows the OS`() {
+        settings.powerSavingModeAllowed = true
+        settings.powerSavingModeAutoEnabled = true
+
+        settings.powerSavingModeAllowed = false
+
+        assertFalse(settings.powerSavingModeAutoEnabled)
     }
 
     @Test
@@ -1692,8 +1744,27 @@ class SettingsTest {
     }
 
     @Test
-    fun `WHEN reading menu customization preferences THEN default values are false`() {
+    fun `WHEN reading menu customization preferences THEN default values are returned`() {
+        assertTrue(settings.shouldShowCustomizeMenuBanner)
+        assertEquals(0, settings.customizeMenuBannerViewCount)
+    }
+
+    @Test
+    fun `GIVEN Nimbus enables menu customization WHEN the user never changed it THEN menu customization is enabled`() {
+        FxNimbus.features.customizableMenu.withCachedValue(CustomizableMenu(enabled = true))
+
+        assertTrue(settings.isMenuCustomizationScreenEnabled)
+
+        FxNimbus.features.customizableMenu.withCachedValue(null)
+    }
+
+    @Test
+    fun `GIVEN Nimbus disables menu customization WHEN the user never changed it THEN menu customization is disabled`() {
+        FxNimbus.features.customizableMenu.withCachedValue(CustomizableMenu(enabled = false))
+
         assertFalse(settings.isMenuCustomizationScreenEnabled)
+
+        FxNimbus.features.customizableMenu.withCachedValue(null)
     }
 
     @Test
@@ -1708,20 +1779,105 @@ class SettingsTest {
     }
 
     @Test
-    fun `GIVEN no value has been set WHEN reading openLinksInYoutube THEN it defaults to never`() {
+    fun `GIVEN no value has been set WHEN reading openLinksInVideoSharing THEN it defaults to never`() {
         assertEquals(
-            testContext.getString(R.string.pref_key_open_links_in_youtube_never),
-            settings.openLinksInYoutube,
+            testContext.getString(R.string.pref_key_open_links_in_video_sharing_never),
+            settings.openLinksInVideoSharing,
         )
     }
 
     @Test
-    fun `GIVEN openLinksInYoutube is written WHEN reading it back THEN the stored value is returned`() {
-        val never = testContext.getString(R.string.pref_key_open_links_in_youtube_never)
+    fun `GIVEN openLinksInVideoSharing is written WHEN reading it back THEN the stored value is returned`() {
+        val never = testContext.getString(R.string.pref_key_open_links_in_video_sharing_never)
 
-        settings.openLinksInYoutube = never
+        settings.openLinksInVideoSharing = never
 
-        assertEquals(never, settings.openLinksInYoutube)
+        assertEquals(never, settings.openLinksInVideoSharing)
+    }
+
+    @Test
+    fun `GIVEN the global setting is always WHEN migrating video sharing THEN it maps to always and marks migrated`() {
+        settings.openLinksInExternalApp = testContext.getString(R.string.pref_key_open_links_in_apps_always)
+
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = true)
+
+        assertEquals(
+            testContext.getString(R.string.pref_key_open_links_in_video_sharing_always),
+            settings.openLinksInVideoSharing,
+        )
+        assertTrue(settings.hasMigratedOpenLinksInVideoSharing)
+    }
+
+    @Test
+    fun `GIVEN the global setting is ask WHEN migrating video sharing THEN the pref is left unset at the default`() {
+        settings.openLinksInExternalApp = testContext.getString(R.string.pref_key_open_links_in_apps_ask)
+
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = true)
+
+        assertFalse(settings.preferences.contains(testContext.getString(R.string.pref_key_open_links_in_video_sharing)))
+        assertEquals(
+            testContext.getString(R.string.pref_key_open_links_in_video_sharing_never),
+            settings.openLinksInVideoSharing,
+        )
+        assertTrue(settings.hasMigratedOpenLinksInVideoSharing)
+    }
+
+    @Test
+    fun `GIVEN the global setting is never WHEN migrating video sharing THEN the pref is left unset at the default`() {
+        settings.openLinksInExternalApp = testContext.getString(R.string.pref_key_open_links_in_apps_never)
+
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = true)
+
+        assertFalse(settings.preferences.contains(testContext.getString(R.string.pref_key_open_links_in_video_sharing)))
+        assertEquals(
+            testContext.getString(R.string.pref_key_open_links_in_video_sharing_never),
+            settings.openLinksInVideoSharing,
+        )
+        assertTrue(settings.hasMigratedOpenLinksInVideoSharing)
+    }
+
+    @Test
+    fun `GIVEN the feature is disabled WHEN migrating video sharing THEN it is a no-op and not marked migrated`() {
+        settings.openLinksInExternalApp = testContext.getString(R.string.pref_key_open_links_in_apps_always)
+
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = false)
+
+        assertFalse(settings.preferences.contains(testContext.getString(R.string.pref_key_open_links_in_video_sharing)))
+        assertFalse(settings.hasMigratedOpenLinksInVideoSharing)
+    }
+
+    @Test
+    fun `GIVEN the migration already ran WHEN migrating again THEN a manual choice is preserved`() {
+        settings.openLinksInExternalApp = testContext.getString(R.string.pref_key_open_links_in_apps_always)
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = true)
+
+        val manual = testContext.getString(R.string.pref_key_open_links_in_video_sharing_ask)
+        settings.openLinksInVideoSharing = manual
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = true)
+
+        assertEquals(manual, settings.openLinksInVideoSharing)
+    }
+
+    @Test
+    fun `GIVEN video sharing is already set WHEN migrating for the first time THEN the existing value is not overwritten`() {
+        val manual = testContext.getString(R.string.pref_key_open_links_in_video_sharing_ask)
+        settings.openLinksInVideoSharing = manual
+        settings.openLinksInExternalApp = testContext.getString(R.string.pref_key_open_links_in_apps_always)
+
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = true)
+
+        assertEquals(manual, settings.openLinksInVideoSharing)
+        assertTrue(settings.hasMigratedOpenLinksInVideoSharing)
+    }
+
+    @Test
+    fun `GIVEN already migrated and the pref unset WHEN migrating again THEN the pref stays unset`() {
+        settings.hasMigratedOpenLinksInVideoSharing = true
+        settings.openLinksInExternalApp = testContext.getString(R.string.pref_key_open_links_in_apps_always)
+
+        settings.migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled = true)
+
+        assertFalse(settings.preferences.contains(testContext.getString(R.string.pref_key_open_links_in_video_sharing)))
     }
 
     @Test
@@ -1783,6 +1939,21 @@ class SettingsTest {
         }
 
         settings.showTabGroupsInMenu = true
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(false, true), values)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `WHEN isDefaultBrowser changes THEN isDefaultBrowserFlow emits the new value`() = runTest {
+        settings.isDefaultBrowser = false
+        val values = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            settings.isDefaultBrowserFlow.toList(values)
+        }
+
+        settings.isDefaultBrowser = true
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf(false, true), values)

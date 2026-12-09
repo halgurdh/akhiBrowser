@@ -19,6 +19,7 @@ declare namespace BrowserWindow {
 
   var gBrowser: Tabbrowser;
   var gCustomizeMode: import("moz-src:///browser/components/customizableui/CustomizeMode.sys.mjs").CustomizeMode;
+  var CustomizationHandler: import("moz-src:///browser/components/customizableui/BrowserCustomization.sys.mjs").CustomizationHandler;
   var gInitialPages: string[];
   var gMultiProcessBrowser: boolean;
   var gURLBar: import("chrome://browser/content/urlbar/UrlbarInput.mjs").UrlbarInput;
@@ -79,7 +80,7 @@ declare namespace BrowserWindow {
     import("moz-src:///browser/components/sidebar/SidebarState.sys.mjs").SidebarStateProps;
 
   var SidebarController: {
-    readonly _positionStart: boolean;
+    readonly positionStart: boolean;
     getUIState(): SidebarStateProps;
     markSessionRestoreStateReceived(): void;
     updateUIState(state?: SidebarStateProps): Promise<void>;
@@ -101,9 +102,12 @@ declare namespace BrowserWindow {
   // browser.js
   var gNavToolbox: XULElement;
 
+  var gNavigatorBundle: {
+    getFormattedString(id: string, args: string[]): string;
+  };
+
   const DynamicShortcutTooltip: {
     nodeToTooltipMap: Record<string, string>;
-    cache: Map<string, string>;
     getText(nodeId: string): string;
   };
 
@@ -168,4 +172,16 @@ declare namespace BrowserWindow {
 
   // tabbrowser/content/tab-context-menu.mjs
   var TabContextMenu: typeof import("chrome://browser/content/tabbrowser/tab-context-menu.mjs").TabContextMenu;
+
+  // toolkit/content/viewZoomOverlay.js
+  var ZoomManager: {
+    readonly MIN: number;
+    readonly MAX: number;
+    useFullZoom: boolean;
+    zoom: number;
+    getZoomForBrowser(aBrowser: MozBrowser): number;
+    setZoomForBrowser(aBrowser: MozBrowser, aVal: number): void;
+    enlargeForBrowser(aBrowser: MozBrowser): void;
+    reduceForBrowser(aBrowser: MozBrowser): void;
+  };
 }

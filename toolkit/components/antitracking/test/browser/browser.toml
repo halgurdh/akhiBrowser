@@ -58,8 +58,6 @@ support-files = [
   "!/toolkit/content/tests/browser/common/mockTransfer.js",
 ]
 
-["browser_AntiTrackingETPHeuristic.js"]
-
 ["browser_PBMCookieBehavior.js"]
 
 ["browser_aboutblank.js"]
@@ -166,6 +164,9 @@ support-files = ["localStorageEvents.html"]
 ["browser_partitionedLockManager.js"]
 
 ["browser_partitionedMessaging.js"]
+
+["browser_partitionedPopupIframe.js"]
+support-files = ["cookies.sjs"]
 
 ["browser_partitionedServiceWorkers.js"]
 skip-if = [

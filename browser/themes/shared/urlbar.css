@@ -276,7 +276,9 @@ toolbar[inactive="true"] .urlbar,
      it. */
   --urlbar-background-color: var(--input-background-color);
   --urlbar-background-color-focus: var(--input-background-color);
-  --toolbar-field-text-color: var(--input-text-color);
+  @media not (prefers-contrast) {
+    --toolbar-field-text-color: var(--input-text-color);
+  }
   --toolbar-field-text-color-focus: var(--input-text-color);
   --toolbar-field-border-color: var(--border-color-deemphasized);
 
@@ -921,11 +923,6 @@ toolbar[inactive="true"] .urlbar,
   }
 }
 
-#star-button[starred] {
-  fill-opacity: 1;
-  fill: var(--toolbarbutton-icon-fill-attention);
-}
-
 /* URL bar and page action buttons */
 
 /*
@@ -1006,7 +1003,9 @@ toolbar[inactive="true"] .urlbar,
 
 .searchbar-textbox:placeholder-shown::-moz-search-clear-button,
 .urlbar-input:placeholder-shown::-moz-search-clear-button {
-  display: none;
+  /* Toggling display would reframe the input and reset its scroll position. */
+  width: 0;
+  margin-inline: 0;
 }
 
 .searchbar-textbox::-moz-search-clear-button,
@@ -1425,7 +1424,7 @@ toolbar[inactive="true"] .urlbar,
       gap: var(--space-xsmall);
     }
 
-    .urlbar:is([sap-name="searchbar"], [sap-name="newtab_searchbar"]) & {
+    .urlbar:is([sap-name="searchbar"], [sap-name="newtab_searchbar"], [sap-name="private_newtab_searchbar"]) & {
       gap: var(--space-xsmall);
     }
   }
@@ -1436,7 +1435,7 @@ toolbar[inactive="true"] .urlbar,
     top: -999px;
   }
 
-  .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"]) & {
+  .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"], [sap-name="private_newtab_searchbar"]) & {
     @media (not -moz-pref("browser.urlbar.searchModeSwitcher.featureGate")) and (not -moz-pref("browser.urlbar.scotchBonnet.enableOverride")) {
       display: none;
     }
@@ -1586,7 +1585,7 @@ toolbar[inactive="true"] .urlbar,
   max-width: var(--search-engine-name-max-width);
 
   @media not -moz-pref("browser.urlbar.unifiedSearchButton.always") {
-    .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"])[searchmode] & {
+    .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"], [sap-name="private_newtab_searchbar"])[searchmode] & {
       display: block;
     }
   }
@@ -1605,7 +1604,7 @@ toolbar[inactive="true"] .urlbar,
   align-self: center;
 
   @media not -moz-pref("browser.urlbar.unifiedSearchButton.always") {
-    .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"])[searchmode] & {
+    .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"], [sap-name="private_newtab_searchbar"])[searchmode] & {
       display: revert;
     }
   }
@@ -1620,7 +1619,7 @@ toolbar[inactive="true"] .urlbar,
     transition: 300ms transform ease-in-out;
   }
 
-  .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"])[searchmode] & {
+  .urlbar:not([sap-name="searchbar"], [sap-name="newtab_searchbar"], [sap-name="private_newtab_searchbar"])[searchmode] & {
     @media not -moz-pref("browser.urlbar.unifiedSearchButton.always") {
       display: none;
     }

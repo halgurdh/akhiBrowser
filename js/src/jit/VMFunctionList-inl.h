@@ -127,6 +127,11 @@ namespace jit {
   _(CheckProxyGetByValueResult, js::jit::CheckProxyGetByValueResult)           \
   _(ClassBodyLexicalEnvironmentObjectCreateWithoutEnclosing,                   \
     js::ClassBodyLexicalEnvironmentObject::createWithoutEnclosing)             \
+  _(CloneObjectBaselineFallback, js::CloneObjectBaselineFallback)              \
+  _(CloneObjectCopyInto, js::CloneObjectCopyInto)                              \
+  _(CloneObjectCopyPropertiesBaselineFallback,                                 \
+    js::CloneObjectCopyPropertiesBaselineFallback)                             \
+  _(CloneObjectOperation, js::CloneObjectOperation)                            \
   _(CloneRegExpObject, js::CloneRegExpObject)                                  \
   _(CloseIterOperation, js::CloseIterOperation)                                \
   _(CodePointAt, js::jit::CodePointAt)                                         \
@@ -137,6 +142,7 @@ namespace jit {
   _(CreateBigIntFromUint64, js::jit::CreateBigIntFromUint64)                   \
   _(CreateGenerator, js::jit::CreateGenerator)                                 \
   _(CreateGeneratorFromFrame, js::jit::CreateGeneratorFromFrame)               \
+  _(CreateModuleGenerator, js::jit::CreateModuleGenerator)                     \
   _(CreateSuppressedError, js::CreateSuppressedError)                          \
   _(CreateThisFromIC, js::jit::CreateThisFromIC)                               \
   _(CreateThisFromICWithAllocSite, js::jit::CreateThisFromICWithAllocSite)     \
@@ -158,6 +164,7 @@ namespace jit {
   _(DoBindNameFallback, js::jit::DoBindNameFallback)                           \
   _(DoCallFallback, js::jit::DoCallFallback)                                   \
   _(DoCheckPrivateFieldFallback, js::jit::DoCheckPrivateFieldFallback, 2)      \
+  _(DoCloneObjectFallback, js::jit::DoCloneObjectFallback)                     \
   _(DoCloseIterFallback, js::jit::DoCloseIterFallback)                         \
   _(DoCompareFallback, js::jit::DoCompareFallback, 2)                          \
   _(DoConcatStringObject, js::jit::DoConcatStringObject)                       \

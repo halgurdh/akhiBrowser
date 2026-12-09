@@ -393,17 +393,18 @@ static bool InvokeInterruptCallbacks(JSContext* cx) {
   return stop;
 }
 
-class MOZ_RAII AutoSetRealmHandlingInterrupt {
-  Realm* realm_;
+class MOZ_RAII AutoSetCompartmentHandlingInterrupt {
+  JS::Compartment* compartment_;
   bool wasHandling_;
 
  public:
-  explicit AutoSetRealmHandlingInterrupt(Realm* realm)
-      : realm_(realm), wasHandling_(realm->handlingInterrupt()) {
-    realm_->setHandlingInterrupt(true);
+  explicit AutoSetCompartmentHandlingInterrupt(JS::Compartment* compartment)
+      : compartment_(compartment),
+        wasHandling_(compartment->handlingInterrupt()) {
+    compartment_->setHandlingInterrupt(true);
   }
-  ~AutoSetRealmHandlingInterrupt() {
-    realm_->setHandlingInterrupt(wasHandling_);
+  ~AutoSetCompartmentHandlingInterrupt() {
+    compartment_->setHandlingInterrupt(wasHandling_);
   }
 };
 
@@ -411,7 +412,10 @@ static bool HandleInterrupt(JSContext* cx, bool invokeCallback,
                             bool oomStackTrace) {
   MOZ_ASSERT(!cx->zone()->isAtomsZone());
 
-  AutoSetRealmHandlingInterrupt markHandlingInterrupt(cx->realm());
+  mozilla::Maybe<AutoSetCompartmentHandlingInterrupt> markHandlingInterrupt;
+  if (!cx->realm()->isSystem()) {
+    markHandlingInterrupt.emplace(cx->compartment());
+  }
 
   cx->runtime()->gc.gcIfRequested();
 
@@ -755,19 +759,13 @@ void JSRuntime::commitPendingWrapperPreservations() {
 }
 
 void JSRuntime::commitPendingWrapperPreservations(JS::Zone* zone) {
+  JSContext* cx = mainContextFromOwnThread();
+  JS::AutoSuppressGCAnalysis nogc(cx);
+
   for (JSObject* wrapper : zone->slurpPendingWrapperPreservations()) {
     MOZ_RELEASE_ASSERT(!IsWrapper(wrapper));
-
-    JS::Value objectWrapperSlot =
-        JS::GetReservedSlot(wrapper, JS_OBJECT_WRAPPER_SLOT);
-    // This mirrors logic in MaybePreserveDOMWrapper, and should be kept in
-    // sync with that.
-    if (objectWrapperSlot.isUndefined() || !objectWrapperSlot.toPrivate()) {
-      continue;
-    }
-
-    Rooted<JSObject*> rooted(mainContextFromOwnThread(), wrapper);
-    preserveWrapperCallback(mainContextFromOwnThread(), rooted);
+    MOZ_ASSERT(wrapper->getClass()->preservesWrapper());
+    preserveWrapperCallback(cx, wrapper);
   }
 
   // The callback must not cause more wrappers to be preserved or they will

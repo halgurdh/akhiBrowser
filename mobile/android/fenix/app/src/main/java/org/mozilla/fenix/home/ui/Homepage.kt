@@ -56,6 +56,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mozilla.components.compose.base.modifier.thenConditional
+import mozilla.components.compose.base.modifier.verticalFadingEdges
 import mozilla.components.compose.base.theme.Theme
 import mozilla.components.feature.top.sites.TopSite
 import mozilla.components.support.ktx.android.net.hostWithoutCommonPrefixes
@@ -71,7 +72,6 @@ import org.mozilla.fenix.components.components
 import org.mozilla.fenix.components.AkhiHomeCard
 import org.mozilla.fenix.compose.MessageCard
 import org.mozilla.fenix.compose.home.HomeSectionHeader
-import org.mozilla.fenix.compose.verticalFadingEdges
 import org.mozilla.fenix.ext.components
 import org.mozilla.fenix.home.bookmarks.Bookmark
 import org.mozilla.fenix.home.bookmarks.interactor.BookmarksInteractor
@@ -118,7 +118,9 @@ import org.mozilla.fenix.home.topsites.store.PopularSite
 import org.mozilla.fenix.home.topsites.store.toPopularSite
 import org.mozilla.fenix.home.topsites.ui.AddShortcutBottomSheet
 import org.mozilla.fenix.home.topsites.ui.AddShortcutDialog
+import org.mozilla.fenix.home.topsites.ui.EditShortcutDialog
 import org.mozilla.fenix.home.ui.HomepageTestTag.HOMEPAGE
+import org.mozilla.fenix.messaging.MessageController
 import org.mozilla.fenix.theme.FirefoxTheme
 import org.mozilla.fenix.trackingprotection.TrackersBlockedCard
 import org.mozilla.fenix.utils.isLargeScreenSize
@@ -271,6 +273,9 @@ internal fun Homepage(
                                         )
                                         shortcutsDialogState = DialogState.AddShortcutBottomSheet
                                     },
+                                    onEditTopSiteClicked = { topSite ->
+                                        shortcutsDialogState = DialogState.EditShortcut(topSite = topSite)
+                                    },
                                 )
                             }
 
@@ -286,10 +291,14 @@ internal fun Homepage(
                                 SportsWidget(
                                     state = sportsWidgetState,
                                     modifier = Modifier.padding(top = FirefoxTheme.layout.space.static500),
+                                    onFullCalendarClicked = interactor::onSportsWidgetFullCalendarClicked,
+                                    onRefresh = interactor::onSportsWidgetRefreshClicked,
                                     onMatchClicked = interactor::onSportsWidgetMatchClicked,
                                     onMatchesAndResults = interactor::onSportsWidgetMatchesAndResultsClicked,
                                     onWallpapers = interactor::onSportsWidgetWallpapersClicked,
+                                    onShare = interactor::onSportsWidgetShareClicked,
                                     onRemove = interactor::onSportsWidgetRemoveClicked,
+                                    onShown = interactor::onSportsWidgetShown,
                                 )
                             }
 
@@ -356,7 +365,7 @@ internal fun Homepage(
 
                             val popularSites = observePopularSites(topSites = topSiteState?.topSites)
 
-                            when (shortcutsDialogState) {
+                            when (val dialogState = shortcutsDialogState) {
                                 DialogState.AddShortcutBottomSheet -> {
                                     AddShortcutBottomSheet(
                                         popularSites = popularSites,
@@ -386,6 +395,21 @@ internal fun Homepage(
                                                 url = url,
                                                 source = AddShortcutSource.MANUAL,
                                                 entryPoint = AddShortcutEntryPoint.HOMEPAGE,
+                                            )
+                                            shortcutsDialogState = DialogState.Closed
+                                        },
+                                    )
+                                }
+
+                                is DialogState.EditShortcut -> {
+                                    EditShortcutDialog(
+                                        topSite = dialogState.topSite,
+                                        onDismiss = { shortcutsDialogState = DialogState.Closed },
+                                        onConfirm = { title, url ->
+                                            interactor.onSaveTopSite(
+                                                topSite = dialogState.topSite,
+                                                title = title,
+                                                url = url,
                                             )
                                             shortcutsDialogState = DialogState.Closed
                                         },
@@ -485,13 +509,21 @@ private fun BannerCardSection(
         )
     }
     nimbusMessage?.apply {
+        LaunchedEffect(message.id) { messageCardInteractor.onMessageDisplayed(message.id) }
+
         Spacer(modifier = Modifier.height(12.dp))
 
         MessageCard(
             messageCardState = cardState,
             modifier = Modifier.padding(horizontal = 16.dp),
-            onClick = { messageCardInteractor.onMessageClicked(message) },
-            onCloseButtonClick = { messageCardInteractor.onMessageClosedClicked(message) },
+            onClick = {
+                messageCardInteractor.onMessageClicked(
+                    message.id,
+                    MessageController.ActionName.PRIMARY_BUTTON,
+                    message.messageAction,
+                )
+            },
+            onCloseButtonClick = { messageCardInteractor.onMessageClosedClicked(message.id) },
         )
     }
 }
@@ -502,12 +534,14 @@ private fun TopSitesSection(
     interactor: TopSiteInteractor,
     onTopSitesItemBound: () -> Unit,
     onAddShortcutClicked: () -> Unit,
+    onEditTopSiteClicked: (topSite: TopSite) -> Unit,
 ) {
     TopSites(
         state = state,
         interactor = interactor,
         onTopSitesItemBound = onTopSitesItemBound,
         onAddShortcutClicked = onAddShortcutClicked,
+        onEditTopSiteClicked = onEditTopSiteClicked,
     )
 }
 

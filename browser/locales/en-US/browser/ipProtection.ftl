@@ -23,81 +23,19 @@ ipprotection-help-button =
 
 ipprotection-title = VPN
 
-## Feature introduction callout
-
-# Original strings
-
-ipprotection-feature-introduction-title = Introducing VPN, now right inside your browser
-ipprotection-feature-introduction-title-1 = Try { -brand-product-name }’s built-in VPN
-ipprotection-feature-introduction-link-text-2 = Use our new <a data-l10n-name="learn-more-vpn">built-in VPN</a> to hide your location and protect your data.
-
-# Unlimited bandwidth summer promotion
-
-ipprotection-feature-introduction-text-summer-promo-1 = Turn it on to keep your browsing more private. <a data-l10n-name="summer-promo-link">Get unlimited bandwidth</a> and more locations to browse from. Now until August 31.
-ipprotection-feature-introduction-title-summer-promo = Got travel plans? Take privacy with you.
-ipprotection-feature-introduction-description-summer-promo = Go farther with { -brand-product-name }’s built-in VPN: more locations, unlimited bandwidth. Now until August 31.
-
-## Unlimited bandwidth summer promotion offramp callouts
-
-# Generic summer promo offramp message
-ipprotection-summer-promo-offramp-generic-title = Your built-in VPN limits reset September 1
-# Variables
-#   $maxUsage (number) - The maximum amount of data a user can use in a month (in GB)
-ipprotection-summer-promo-offramp-generic-description = Use your { $maxUsage } GB and 6 locations for extra privacy to make your browsing harder to trace back to you.
-
-# Generic summer promo offramp message for users who cannot upgrade to Mozilla VPN due to locale and already have Firefox as their default browser
-# Variables
-#   $maxUsage (number) - The maximum amount of data a user can use in a month (in GB)
-ipprotection-summer-promo-offramp-generic-description-default-browser-users-no-upgrade = Use your { $maxUsage } GB and more than 20 locations for extra privacy to make your browsing harder to trace back to you.
-
-# Mozilla VPN subscriber summer promo offramp message
-# Message shown to current subscribers of Mozilla VPN
-# Refers to subscribers now receiving unlimited bandwidth and more locations in the Firefox built-in VPN
-ipprotection-summer-promo-offramp-subscriber-title = Your built-in VPN just got better
-ipprotection-summer-promo-offramp-subscriber-description = You now get unlimited bandwidth and more locations as a { -mozilla-vpn-brand-name } subscriber.
-
-# Default browser incentive summer promo offramp message
-# "Make Firefox your go-to browser" refers to setting Firefox to default.
-# This appears in a promo message with a button labeled "Set to default"
-ipprotection-summer-promo-offramp-default-browser-incentive-title = Keep your extra built-in VPN locations
-ipprotection-summer-promo-offramp-default-browser-incentive-description = Make { -brand-product-name } your go-to browser and get more than 20 extra places to browse from after August 31.
-
-# Mozilla VPN upsell summer promo offramp message
-# "Level up" refers to enhancing VPN functionality from the Firefox built-in VPN
-ipprotection-summer-promo-offramp-subscription-upsell-title = Level up with { -mozilla-vpn-brand-name }
-ipprotection-summer-promo-offramp-subscription-upsell-description = Keep unlimited bandwidth after August 31, with 300+ locations on 5 devices to make your browsing harder to trace back to you.
-
-## Summer promo offramp callout buttons
-
-ipprotection-summer-promo-offramp-open-vpn-primary-button = Open VPN
-ipprotection-summer-promo-offramp-set-to-default-primary-button = Set to default
-ipprotection-summer-promo-offramp-get-subscription-button = Get { -mozilla-vpn-brand-name }
-ipprotection-summer-promo-offramp-dismiss-secondary-button = Dismiss
-
 ## Callout shown when the user opens a private browsing window
 
 ipprotection-feature-introduction-title-private-browsing = Maximize privacy with { -brand-product-name }’s built-in VPN
-ipprotection-feature-introduction-link-text-private-browsing-2 = Use our new <a data-l10n-name="learn-more-vpn">built-in VPN</a> to hide your location and protect your data, even when you’re in a Private Window.
-ipprotection-feature-introduction-description-private-browsing = Browse with extra protection by hiding your location, even when you’re in a Private Window.
-# Alternate version of the feature discovery callout copy used after we've released site inclusions for the VPN. Users have the option to turn the VPN on for specific sites only
 ipprotection-feature-introduction-description-private-browsing-3 = Help hide your location as you browse. Set rules to turn on VPN when you want <a data-l10n-name="learn-more-vpn">extra privacy</a> or location-based browsing, and off when you don’t.
 
 ## Callout shown when the user logs in to a captive portal network
 
 ipprotection-feature-introduction-title-captive-portal = On public Wi-Fi? Try { -brand-product-name }’s built-in VPN.
-ipprotection-feature-introduction-description-captive-portal = Browse with extra protection by hiding your location, even on public Wi-Fi.
+ipprotection-feature-introduction-description-inclusions = Help hide your location for <a data-l10n-name="learn-more-vpn">extra privacy</a> as you browse. Set the VPN on or off for certain sites.
 
 ## Callout shown to users who have expressed an interest in privacy and security
 
-ipprotection-feature-introduction-title-privacy = Add another layer of privacy
 ipprotection-feature-introduction-title-privacy-1 = Add another layer of privacy with built-in VPN
-ipprotection-feature-introduction-link-text-privacy-3 = Get <a data-l10n-name="learn-more-vpn">extra privacy</a> by choosing from multiple locations to hide where you browse.
-
-# Used for multiple discovery callouts after release of the site inclusions feature
-ipprotection-feature-introduction-description-inclusions = Help hide your location for <a data-l10n-name="learn-more-vpn">extra privacy</a> as you browse. Set the VPN on or off for certain sites.
-
-# Used for discovery callouts for both captive portal login and private browsing
-ipprotection-feature-introduction-link-text-captive-portal-1 = Get <a data-l10n-name="learn-more-vpn">extra privacy</a> by choosing from several locations to hide where you browse.
 
 ## Buttons used for all feature introduction callouts
 
@@ -108,24 +46,14 @@ ipprotection-feature-introduction-button-secondary-not-now-menuitem =
 ipprotection-feature-introduction-button-secondary-no-thanks = No thanks
 ipprotection-feature-introduction-button-secondary-no-thanks-menuitem =
     .label = No thanks
-ipprotection-feature-introduction-button-secondary-remove = Remove VPN from toolbar
 ipprotection-feature-introduction-button-secondary-remove-1 =
     .label = Remove VPN from toolbar
-ipprotection-feature-introduction-button-open-vpn = Open VPN
-ipprotection-feature-introduction-button-get-started = Get started
 
 ## Site settings callout
 
 ipprotection-site-settings-callout-title = Choose where you use VPN
 ipprotection-site-settings-callout-subtitle = Turn VPN off for a specific site and we’ll remember it next time you visit.
 ipprotection-site-settings-callout-button = Got it
-
-## Location selection callout
-
-ipprotection-location-selection-callout-title = New: Switch up your location
-ipprotection-location-selection-callout-description-1 = <a data-l10n-name="learn-more-vpn">{ -brand-product-name }’s built-in VPN</a> lets you choose from several browsing locations, or let us pick the fastest one for you.
-ipprotection-location-selection-callout-primary-button = Try it
-ipprotection-location-selection-callout-secondary-button = Dismiss
 
 ## VPN for Android promo callout
 
@@ -151,12 +79,20 @@ ipprotection-holiday-promo-description = Make your browsing private and harder t
 ipprotection-holiday-promo-primary-button = Open VPN
 ipprotection-holiday-promo-secondary-button = Dismiss
 
+## Holiday Promotion Offramp Callout
+
+ipprotection-holiday-promo-offramp-title = Unlimited VPN data ends January 31
+# "On public Wi-Fi or shopping?" is short for "Are you on public Wi-Fi or shopping online?".
+# "Your monthly limit returns" means the usual monthly data limit applies again starting February 1.
+# Variables
+#   $maxUsage (number) - The maximum amount of data a user can use in a month (in GB)
+ipprotection-holiday-promo-offramp-description = On public Wi-Fi or shopping? Use VPN to help keep your browsing private. Your { $maxUsage } GB monthly limit returns February 1.
+
 ## Panel
 
 # Also used for the callout shown in private browsing
 unauthenticated-vpn-title = Try { -brand-product-name }’s built-in VPN
 
-unauthenticated-hide-location-message-3 = <a data-l10n-name="learn-more-vpn">Hide your location</a> while browsing in { -brand-product-name }.
 unauthenticated-private-location-message = Helps <a data-l10n-name="learn-more-vpn">keep your location private</a> in { -brand-product-name }.
 unauthenticated-choose-location-message-1 = Choose from several locations or let { -brand-product-name } pick the fastest one.
 unauthenticated-site-rules-message = Control which sites use VPN and which sites don’t.
@@ -180,6 +116,12 @@ site-rules-status-heading = Your rule
 site-rules-description-exclusion = VPN is off for this site
 # Used in the panel when a user navigates to a site where the VPN is on due to a site inclusion
 site-rules-description-inclusion = VPN is on for this site
+# Status shown in the panel when a user navigates to a site where the VPN is off due to a site exclusion
+site-rules-status-on-elsewhere = VPN is on for other sites
+  .aria-label = VPN is on for other sites
+# Status shown in the panel when a user navigates to a site where the VPN is on due to a site inclusion
+site-rules-status-off-elsewhere = VPN is off for other sites
+  .aria-label = VPN is off for other sites
 
 # Message shown in the panel the first time a user turns on the VPN, offering to always turn on VPN for the current website
 # Variables
@@ -199,8 +141,6 @@ ipprotection-connection-status-disconnected-1 = VPN is off
   .aria-label = VPN is off
 ipprotection-connection-status-excluded-1 = VPN is off for this site
   .aria-label = VPN is off for this site
-ipprotection-connection-status-connecting-1 = VPN is connecting…
-  .aria-label = VPN is connecting…
 
 # Button to turn off the VPN
 ipprotection-button-turn-vpn-off-1 = Turn off
@@ -209,8 +149,6 @@ ipprotection-button-turn-vpn-off-1 = Turn off
 ipprotection-button-turn-vpn-off-excluded-site = Turn off VPN everywhere
 # Button to turn on the VPN
 ipprotection-button-turn-vpn-on-1 = Turn on
-# Button while VPN is connecting
-ipprotection-button-connecting = Turning on…
 
 ## Unlimited bandwidth disclaimer shown during a promotion or if the user has a Mozilla VPN subscription
 
@@ -273,17 +211,17 @@ upgrade-vpn-button = Try { -mozilla-vpn-brand-name }
 
 ipprotection-connection-status-try-again-button = Try again
 # Label for button that causes the VPN to deactivate the VPN (but any site inclusions continue to use the VPN)
-ipprotection-connection-error-continue-without-vpn = Continue without VPN
+ipprotection-connection-error-continue-without-vpn-1 = Turn off VPN
 # Shown in place of the error title while the VPN tries to connect again
-ipprotection-connection-status-trying-again-title = Trying again…
-  .aria-label = Trying again…
+ipprotection-connection-status-trying-again-title-1 = Connecting…
+  .aria-label = Connecting…
 
 ipprotection-connection-status-network-error-title-1 = Check your internet connection
   .aria-label = Check your internet connection
 ipprotection-connection-status-network-error-description = Connect to the internet, then try turning VPN on.
 
-ipprotection-connection-status-blocked-error-title-1 = VPN is unavailable
-  .aria-label = VPN is unavailable
+ipprotection-connection-status-blocked-error-title-2 = Couldn’t connect to VPN
+  .aria-label = Couldn’t connect to VPN
 # "Where" refers to the user's location. It does not refer to apps or devices because the built-in VPN only protects a user's browsing in Firefox
 ipprotection-connection-status-blocked-error-description-1 = Local laws and restrictions limit where you can use VPN. <a data-l10n-name="learn-more-link">Learn more</a>
 
@@ -317,10 +255,6 @@ ipprotection-message-continuous-onboarding-site-settings = { -brand-short-name }
 confirmation-hint-ipprotection-navigated-to-excluded-site = VPN is off for this site
 confirmation-hint-ipprotection-navigated-to-included-site = VPN is on for this site
 
-ipprotection-open-button = Open { -brand-product-name }
-ipprotection-come-back-title = Come back to try built-in VPN
-ipprotection-message-body-hide-location = Hide your location when you browse in { -brand-product-name } for more privacy and control.
-
 ## IP Protection bandwidth callouts
 
 ipprotection-bandwidth-upgrade-title = Like built-in VPN? Get even more protection outside { -brand-product-name } with { -mozilla-vpn-brand-name }.
@@ -342,13 +276,9 @@ ip-protection-bandwidth-warning-infobar-message-90-mb = <strong>You’re almost 
 
 ## IP Protection Settings
 
-ip-protection-description =
-  .label = VPN
-  .description = Built-in VPN to enhance your privacy while browsing on { -brand-short-name }.
 ip-protection-description-1 =
   .label = Built-in VPN
   .description = Get extra privacy by hiding your location while browsing.
-ip-protection-learn-more = Learn more
 
 ip-protection-not-opted-in-4 =
   .heading = Try { -brand-short-name }’s built-in VPN
@@ -408,13 +338,6 @@ ip-protection-autostart-checkbox =
   .label = When I open { -brand-short-name }
 ip-protection-autostart-private-checkbox =
   .label = In private windows
-
-ip-protection-vpn-upgrade-link =
-  .label = Get even more protection outside { -brand-short-name } with { -mozilla-vpn-brand-name }
-  .description = Choose custom VPN locations and add protection to all your apps on up to five devices, whether you’re at home or on public Wi-Fi.
-ip-protection-vpn-upgrade-link-1 =
-  .label = Take protection further with { -mozilla-vpn-brand-name }
-  .description = Choose from 300+ locations and protect all your apps on up to 5 devices.
 
 ## IP Protection dialogs
 

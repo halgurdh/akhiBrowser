@@ -6,6 +6,7 @@ package org.mozilla.fenix.components.menu.store
 
 import android.app.PendingIntent
 import mozilla.components.compose.menu.store.MenuEvent
+import mozilla.components.compose.menu.store.MenuImpressionEvent
 import mozilla.components.feature.addons.Addon
 import mozilla.components.service.fxa.manager.AccountState
 import org.mozilla.fenix.components.menu.MenuAccessPoint
@@ -54,6 +55,15 @@ sealed class MenuAction : MenuEvent {
     /** [MenuAction] dispatched when default browser menu banner is dismissed. */
     data object DefaultBrowserMenuBannerDismissed : MenuAction()
 
+    /** [MenuAction] dispatched when a newly opened menu shows the customize menu banner. */
+    data object CustomizeMenuBannerShown : MenuAction()
+
+    /** [MenuAction] dispatched when the customize menu banner is clicked. */
+    data object CustomizeMenuBannerClicked : MenuAction()
+
+    /** [MenuAction] dispatched when the customize menu banner is dismissed. */
+    data object CustomizeMenuBannerDismissed : MenuAction()
+
     /**
      * [MenuAction] dispatched when an addon is to be installed.
      *
@@ -100,10 +110,10 @@ sealed class MenuAction : MenuEvent {
     data object OnMoreMenuClicked : MenuAction()
 
     /** [MenuAction] dispatched to record that the summarize page menu has been exposed to the user */
-    data object OnSummarizationMenuExposed : MenuAction()
+    data object OnSummarizationMenuExposed : MenuAction(), MenuImpressionEvent
 
     /** [MenuAction] dispatched to record that the tab group menu item has been exposed to the user */
-    data object OnTabGroupMenuItemExposed : MenuAction()
+    data object OnTabGroupMenuItemExposed : MenuAction(), MenuImpressionEvent
 
     /**
      * [MenuAction] dispatched to update the IP protection menu item state.

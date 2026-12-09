@@ -1,6 +1,6 @@
 [DEFAULT]
 head = "head_psm.js"
-tags = "psm condprof"
+tags = "psm"
 firefox-appdir = "browser"
 prefs = [
   "security.pki.certificate_transparency.mode=1",
@@ -55,7 +55,6 @@ support-files = [
 ["test_add_preexisting_cert.js"]
 
 ["test_allow_all_cert_errors.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_baseline_requirements_subject_common_name.js"]
 
@@ -93,7 +92,6 @@ run-if = [
 # nsCertificateDialogs not available in geckoview, bug 1554276
 
 ["test_cert_chains.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_cert_dbKey.js"]
 
@@ -112,13 +110,10 @@ run-if = [
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
 
 ["test_cert_override_user_context_resumption.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_cert_overrides.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_cert_overrides_read_only.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_cert_sha1.js"]
 
@@ -135,6 +130,12 @@ tags = "addons psm blocklist"
 ["test_cert_storage_preexisting.js"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
 
+["test_cert_storage_prune.js"]
+head = "head_psm.js head_cert_storage_db.js"
+
+["test_cert_storage_prune_marker.js"]
+head = "head_psm.js head_cert_storage_db.js"
+
 ["test_cert_trust.js"]
 
 ["test_cert_utf8.js"]
@@ -145,7 +146,6 @@ prefs = ["security.storage.encryption.sqlite.enabled=false"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
 
 ["test_client_auth_speculative_connection.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_constructX509FromBase64.js"]
 
@@ -155,7 +155,6 @@ run-sequentially = ["true"] # hardcoded ports
 run-if = [
   "debug", # Requires hard-coded debug-only data
 ]
-run-sequentially = ["true"] # hardcoded ports
 tags = "remote-settings psm"
 
 ["test_crlite_preexisting.js"]
@@ -173,7 +172,6 @@ run-if = [
 run-if = [
   "debug", # Requires hard-coded debug-only data
 ]
-run-sequentially = ["true"] # hardcoded ports
 skip-if = [
   "os == 'win' && os_version == '11.26100' && arch == 'x86_64' && msix",
   "os == 'win' && os_version == '11.26200' && arch == 'x86_64' && msix",
@@ -183,7 +181,6 @@ skip-if = [
 run-if = [
   "debug", # Requires hard-coded debug-only data
 ]
-run-sequentially = ["true"] # hardcoded ports
 skip-if = [
   "os == 'win' && os_version == '11.26100' && arch == 'x86_64' && msix",
   "os == 'win' && os_version == '11.26200' && arch == 'x86_64' && msix",
@@ -201,21 +198,14 @@ prefs = ["security.storage.encryption.sqlite.enabled=false"]
 run-if = [
   "os != 'android'", # Android always has and always will use the new format, so this test doesn't apply.
 ]
-skip-if = [
-  "os == 'linux' && os_version == '24.04' && arch == 'x86_64' && display == 'x11' && opt && condprof",
-  "os == 'win' && os_version == '11.26200' && arch == 'x86_64' && opt && condprof",
-]
 
 ["test_delegated_credentials.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_der.js"]
 
 ["test_encrypted_client_hello.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_encrypted_client_hello_client_only.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_enterprise_roots.js"]
 # This feature is implemented for Windows and OS X.
@@ -229,10 +219,8 @@ skip-if = [
 
 ["test_ev_certs.js"]
 tags = "blocklist psm"
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_faulty_server.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_forget_about_site_security_headers.js"]
 
@@ -244,22 +232,17 @@ run-sequentially = ["true"] # hardcoded ports
 
 ["test_intermediate_preloads.js"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
-run-sequentially = ["true"] # hardcoded ports
 tags = "blocklist psm remote-settings"
 
 ["test_keysize.js"]
 
 ["test_keysize_ev.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_logoutAndTeardown.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_missing_intermediate.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_mldsa.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_mldsa_verification.js"]
 
@@ -268,7 +251,6 @@ run-sequentially = ["true"] # hardcoded ports
 ["test_nonascii_path.js"]
 
 ["test_nsCertType.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_nsIX509CertValidity.js"]
 
@@ -277,38 +259,27 @@ run-sequentially = ["true"] # hardcoded ports
 ["test_nss_errors_service.js"]
 
 ["test_ocsp_caching.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_enabled_pref.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_must_staple.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_no_hsts_upgrade.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_private_caching.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_required.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_stapling.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_stapling_expired.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_stapling_with_intermediate.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_timeout.js"]
 requesttimeoutfactor = 2  # Slow on Linux and Windows
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ocsp_url.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_onecrl_loads_bundle.js"]
 
@@ -326,7 +297,6 @@ run-if = [
 ["test_password_prompt.js"]
 
 ["test_pinning.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_qwacs.js"]
 
@@ -348,7 +318,6 @@ run-if = [
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
 
 ["test_session_resumption.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_signed_apps.js"]
 
@@ -358,47 +327,27 @@ prefs = [
 ]
 
 ["test_ssl_session_cache_pbm_exit.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_ssl_status.js"]
-run-sequentially = ["true"] # hardcoded ports
 
 ["test_sss_eviction.js"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
-run-if = [
-  "!condprof", # Bug 1769154 - as designed
-]
 
 ["test_sss_migration.js"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
-run-if = [
-  "!condprof", # Bug 1769154 - as designed
-]
 
 ["test_sss_originAttributes.js"]
 
 ["test_sss_readstate.js"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
-run-if = [
-  "!condprof", # Bug 1769154 - as designed
-]
 
 ["test_sss_readstate_empty.js"]
-run-if = [
-  "!condprof", # Bug 1769154 - as designed
-]
 
 ["test_sss_readstate_garbage.js"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
-run-if = [
-  "!condprof", # Bug 1769154 - as designed
-]
 
 ["test_sss_readstate_huge.js"]
 prefs = ["security.storage.encryption.sqlite.enabled=false"]
-run-if = [
-  "!condprof", # Bug 1769154 - as designed
-]
 
 ["test_sss_resetState.js"]
 

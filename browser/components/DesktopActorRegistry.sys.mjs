@@ -366,10 +366,7 @@ let JSWINDOWACTORS = {
         "BackupUI:EnableEncryption": { wantUntrusted: true },
         "BackupUI:DisableEncryption": { wantUntrusted: true },
         "BackupUI:ShowBackupLocation": { wantUntrusted: true },
-        "BackupUI:SetEmbeddedComponentPersistentData": { wantUntrusted: true },
-        "BackupUI:FlushEmbeddedComponentPersistentData": {
-          wantUntrusted: true,
-        },
+        "BackupUI:ClearPendingBackupLocation": { wantUntrusted: true },
         "BackupUI:ErrorBarDismissed": { wantUntrusted: true },
         "BackupUI:FindBackupsInWellKnownLocations": { wantUntrusted: true },
         "BackupUI:ProbeDefaultBackupDir": { wantUntrusted: true },
@@ -933,25 +930,6 @@ let JSWINDOWACTORS = {
     safeForUntrustedWebProcess: true,
   },
 
-  SearchSERPTelemetry: {
-    parent: {
-      esModuleURI: "resource:///actors/SearchSERPTelemetryParent.sys.mjs",
-    },
-    child: {
-      esModuleURI: "resource:///actors/SearchSERPTelemetryChild.sys.mjs",
-      events: {
-        DOMContentLoaded: {},
-        pageshow: { mozSystemGroup: true },
-        // The 'pagehide' event is only used to clean up state, and should not
-        // force actor creation.
-        pagehide: { createActor: false },
-        load: { mozSystemGroup: true, capture: true },
-      },
-    },
-    matches: ["https://*/*"],
-    safeForUntrustedWebProcess: true,
-  },
-
   AboutStudies: {
     parent: {
       esModuleURI:
@@ -1121,6 +1099,7 @@ let JSWINDOWACTORS = {
       "chrome://browser/content/browser.xhtml",
       "about:home",
       "about:newtab",
+      "about:privatebrowsing",
     ],
     // The actor must never load in a web content process: it exposes the
     // urlbar's full result set and navigation surface, and it deliberately

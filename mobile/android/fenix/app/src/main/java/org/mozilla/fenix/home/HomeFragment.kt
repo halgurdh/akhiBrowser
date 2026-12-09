@@ -90,13 +90,10 @@ import mozilla.components.support.utils.ext.navigateToDefaultBrowserAppsSettings
 import mozilla.telemetry.glean.private.NoExtras
 import org.mozilla.fenix.BrowserDirection
 import org.mozilla.fenix.GleanMetrics.HomeScreen
-import org.mozilla.fenix.GleanMetrics.Vpn
 import org.mozilla.fenix.HomeActivity
 import org.mozilla.fenix.NavGraphDirections
 import org.mozilla.fenix.OnLongPressedListener
 import org.mozilla.fenix.R
-import org.mozilla.fenix.biometricauthentication.AuthenticationStatus
-import org.mozilla.fenix.biometricauthentication.BiometricAuthenticationManager
 import org.mozilla.fenix.browser.BrowserFragmentDirections
 import org.mozilla.fenix.browser.SwipeGestureLayout
 import org.mozilla.fenix.browser.TabPreview
@@ -104,7 +101,6 @@ import org.mozilla.fenix.browser.browsingmode.BrowsingMode
 import org.mozilla.fenix.browser.tabstrip.TabStrip
 import org.mozilla.fenix.browser.tabstrip.TabStripColors
 import org.mozilla.fenix.browser.tabstrip.ext.handleTabStripLastTabClosed
-import org.mozilla.fenix.components.Components
 import org.mozilla.fenix.components.HomepageThumbnailIntegration
 import org.mozilla.fenix.components.LensFeature
 import org.mozilla.fenix.components.QrScanFenixFeature
@@ -112,8 +108,6 @@ import org.mozilla.fenix.components.VoiceSearchFeature
 import org.mozilla.fenix.components.accounts.FenixFxAEntryPoint
 import org.mozilla.fenix.components.appstate.AppAction
 import org.mozilla.fenix.components.appstate.AppAction.ContentRecommendationsAction
-import org.mozilla.fenix.components.appstate.AppAction.MessagingAction
-import org.mozilla.fenix.components.appstate.AppAction.MessagingAction.MicrosurveyAction
 import org.mozilla.fenix.components.appstate.AppAction.ReviewPromptAction.CheckIfEligibleForReviewPrompt
 import org.mozilla.fenix.components.appstate.AppState
 import org.mozilla.fenix.components.components
@@ -150,6 +144,7 @@ import org.mozilla.fenix.home.sessioncontrol.SessionControlController
 import org.mozilla.fenix.home.sessioncontrol.SessionControlControllerCallback
 import org.mozilla.fenix.home.sessioncontrol.SessionControlInteractor
 import org.mozilla.fenix.home.sports.SportsWidgetController
+import org.mozilla.fenix.home.sports.createSportsWidgetShareThumbnail
 import org.mozilla.fenix.home.store.HomeToolbarStoreBuilder
 import org.mozilla.fenix.home.store.HomepageState
 import org.mozilla.fenix.home.termsofuse.DefaultPrivacyNoticeBannerController
@@ -172,13 +167,16 @@ import org.mozilla.fenix.home.ui.Homepage
 import org.mozilla.fenix.home.ui.MiddleSearchPinState
 import org.mozilla.fenix.home.ui.WallpaperBackground
 import org.mozilla.fenix.home.ui.rememberMiddleSearchPinState
+import org.mozilla.fenix.ipprotection.recordProxyUnavailable
 import org.mozilla.fenix.ipprotection.store.Surface as IPProtectionSurface
 import org.mozilla.fenix.ipprotection.ui.IPProtectionBottomSheetFragment
 import org.mozilla.fenix.messaging.DefaultMessageController
 import org.mozilla.fenix.messaging.FenixMessageSurfaceId
 import org.mozilla.fenix.messaging.MessagingFeature
+import org.mozilla.fenix.messaging.MicrosurveyMessageController
 import org.mozilla.fenix.microsurvey.ui.MicrosurveyRequestPrompt
 import org.mozilla.fenix.microsurvey.ui.ext.MicrosurveyUIData
+import org.mozilla.fenix.microsurvey.ui.ext.toMicrosurveyUIData
 import org.mozilla.fenix.nimbus.FxNimbus
 import org.mozilla.fenix.onboarding.OnboardingFragmentDirections
 import org.mozilla.fenix.onboarding.OnboardingReason
@@ -247,6 +245,10 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
     }
 
     private val dateTimeProvider: DateTimeProvider by lazy { DefaultDateTimeProvider() }
+
+    private val microsurveyMessageController by lazy {
+        MicrosurveyMessageController(appStore = requireComponents.appStore)
+    }
 
     private val tabGroupsStripStore by lazy {
         TabGroupsStripStore(
@@ -632,10 +634,7 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
      */
     private fun isToolbarSwipeToSwitchTabsEnabled(): Boolean =
         with(requireComponents.settings) {
-            isSwipeToolbarToSwitchTabsEnabled &&
-                !isTabStripEnabled &&
-                !shouldShowTabGroupsStrip &&
-                enableHomepageAsNewTab
+            isSwipeToolbarToSwitchTabsEnabled && !isTabStripEnabled && enableHomepageAsNewTab
         }
 
     @Suppress("ReturnCount")
@@ -698,10 +697,11 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
                 val isToolbarAtTop = settings.toolbarPosition == ToolbarPosition.TOP
                 val captureToolbarBounds = remember { isToolbarSwipeToSwitchTabsEnabled() }
 
+                val microsurveyMessage = appState.value.messaging.messageToShow[FenixMessageSurfaceId.MICROSURVEY]
+                val microsurveyUIData = remember(microsurveyMessage?.id) { microsurveyMessage?.toMicrosurveyUIData() }
+
                 val microsurveyVisible =
-                    settings.microsurveyFeatureEnabled &&
-                        !appState.value.mode.isPrivate &&
-                        appState.value.microsurvey.current != null
+                    settings.microsurveyFeatureEnabled && !appState.value.mode.isPrivate && microsurveyMessage != null
 
                 val isPrivateMode = appState.value.mode.isPrivate
                 val currentWallpaper = appState.value.wallpaperState.currentWallpaper
@@ -800,7 +800,8 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
                                 innerPadding = innerPadding,
                                 fadeContentEdges = fadeContentEdges,
                                 microsurveyVisible = microsurveyVisible,
-                                microsurvey = appState.value.microsurvey.current,
+                                microsurvey = microsurveyUIData,
+                                microsurveyMessageController = microsurveyMessageController,
                             )
                         }
                     }
@@ -1003,6 +1004,7 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
         fadeContentEdges: Boolean,
         microsurveyVisible: Boolean,
         microsurvey: MicrosurveyUIData?,
+        microsurveyMessageController: MicrosurveyMessageController,
     ) {
         Box(
             modifier =
@@ -1044,6 +1046,7 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
             if (microsurveyVisible) {
                 MicrosurveyPrompt(
                     microsurvey = microsurvey,
+                    microsurveyMessageController = microsurveyMessageController,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -1060,11 +1063,15 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
     @Composable
     private fun MicrosurveyPrompt(
         microsurvey: MicrosurveyUIData?,
+        microsurveyMessageController: MicrosurveyMessageController,
         modifier: Modifier = Modifier,
     ) {
         if (microsurvey == null) return
-        val appStore = requireComponents.appStore
         val navController = findNavController()
+
+        LaunchedEffect(microsurvey.id) {
+            microsurveyMessageController.onMessageDisplayed(microsurvey.id)
+        }
 
         Column(modifier = modifier) {
             HorizontalDivider()
@@ -1072,14 +1079,13 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
             MicrosurveyRequestPrompt(
                 microsurvey = microsurvey,
                 onStartSurveyClicked = {
-                    appStore.dispatch(MicrosurveyAction.Started(microsurvey.id))
                     navController.nav(
                         R.id.homeFragment,
                         HomeFragmentDirections.actionGlobalMicrosurveyDialog(microsurvey.id),
                     )
                 },
                 onCloseButtonClicked = {
-                    appStore.dispatch(MicrosurveyAction.Dismissed(microsurvey.id))
+                    microsurveyMessageController.onMicrosurveyDismissed(microsurvey.id)
                 },
             )
         }
@@ -1308,15 +1314,12 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
         // update it manually here.
         components.useCases.sessionUseCases.updateLastAccess()
 
-        evaluateMessagesForMicrosurvey(components)
-
-        BiometricAuthenticationManager.biometricAuthenticationNeededInfo.shouldShowAuthenticationPrompt = true
-        BiometricAuthenticationManager.biometricAuthenticationNeededInfo.authenticationStatus =
-            AuthenticationStatus.NOT_AUTHENTICATED
+        val appStore = components.appStore
+        appStore.dispatch(AppAction.SportsWidgetAction.HomepageForegroundChanged(isInForeground = true))
+        if (appStore.state.sportsWidgetState.isVisible) {
+            appStore.dispatch(AppAction.SportsWidgetAction.FetchMatches)
+        }
     }
-
-    private fun evaluateMessagesForMicrosurvey(components: Components) =
-        components.appStore.dispatch(MessagingAction.Evaluate(FenixMessageSurfaceId.MICROSURVEY))
 
     override fun onPause() {
         super.onPause()
@@ -1324,6 +1327,10 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
         // Counterpart to the update in onResume to keep the last access timestamp of the selected
         // tab up-to-date.
         requireComponents.useCases.sessionUseCases.updateLastAccess()
+
+        requireComponents.appStore.dispatch(
+            AppAction.SportsWidgetAction.HomepageForegroundChanged(isInForeground = false)
+        )
     }
 
     override fun onStop() {
@@ -1593,6 +1600,7 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
                     navController = findNavController(),
                     tabsUseCases = requireComponents.useCases.tabsUseCases,
                     fenixBrowserUseCases = requireComponents.useCases.fenixBrowserUseCases,
+                    tabDataCoordinator = requireComponents.tabDataCoordinator,
                     settings = requireComponents.settings,
                     snackbarHostState = snackbarHostState,
                     viewLifecycleScope = viewLifecycleOwner.lifecycleScope,
@@ -1628,12 +1636,13 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
     }
 
     private fun initIpProtectionBindings(view: View) {
+        val ipProtectionStore = requireComponents.ipProtection.store
         ipProtectionWarningBinding.set(
             feature =
                 IPProtectionWarningBinding(
-                    store = requireComponents.ipProtection.store,
+                    store = ipProtectionStore,
                     proxyUnavailable = {
-                        Vpn.proxyUnavailable.record()
+                        ipProtectionStore.recordProxyUnavailable()
                         findNavController().navigate(HomeFragmentDirections.actionGlobalIpProtectionUnavailableDialog())
                     },
                 ),
@@ -1736,9 +1745,21 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
                     ),
                 sportsWidgetController =
                     SportsWidgetController(
+                        appStore = requireComponents.appStore,
                         navController = findNavController(),
                         fenixBrowserUseCases = requireComponents.useCases.fenixBrowserUseCases,
+                        shareUseCases = requireComponents.useCases.shareUseCases,
                         settings = requireComponents.settings,
+                        shareTitle =
+                            getString(
+                                R.string.wrex_widget_share_title,
+                                getString(R.string.firefox),
+                                getString(R.string.wrexham_afc_team_name),
+                            ),
+                        createShareThumbnail = {
+                            createSportsWidgetShareThumbnail(requireContext().applicationContext)
+                        },
+                        scope = viewLifecycleOwner.lifecycleScope,
                     ),
             )
     }

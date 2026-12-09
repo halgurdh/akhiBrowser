@@ -615,6 +615,8 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
         {
             return false;
         }
+        // NOTE: When changing conditions based on parent_display, make sure to update
+        // need_to_unconditionally_recascade_for_reset_change, for the flag to actually make it.
         let parent_display = *self.style.get_parent_box().get_display();
         if self
             .style
@@ -638,8 +640,14 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
             // level container display type, they could also escape from the
             // line break suppression flag while they shouldn't. However, it is
             // generally fine as far as they can't break the line inside them.
+            // <br> and <wbr> are line breaks themselves, and never form ruby
+            // containers regardless of their display value.
             Display::RubyBaseContainer | Display::RubyTextContainer
-                if element.is_none_or(|e| e.is_html_element()) =>
+                if element.is_none_or(|e| {
+                    e.is_html_element()
+                        && e.local_name() != &**local_name!("br")
+                        && e.local_name() != &**local_name!("wbr")
+                }) =>
             {
                 false
             },

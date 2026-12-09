@@ -1,0 +1,22 @@
+# Smart Window telemetry tests that span features; first-turn telemetry is in turn/.
+[DEFAULT]
+support-files = [
+  "head.js",
+  "../head-common.js",
+]
+
+["browser_smartwindow_client_error_telemetry.js"]
+
+["browser_smartwindow_metrics_telemetry.js"]
+
+["browser_smartwindow_switcher_telemetry.js"]
+
+["browser_smartwindow_uitool_telemetry.js"]
+
+["browser_telemetry_memories.js"]
+
+["browser_telemetry_starters.js"]
+
+["browser_telemetry_storage.js"]
+
+["browser_telemetry_tools.js"]

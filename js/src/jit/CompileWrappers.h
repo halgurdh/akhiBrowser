@@ -76,12 +76,6 @@ class CompileRuntime {
   const JSClass* maybeWindowProxyClass();
 
   const void* mainContextPtr();
-  const void* addressOfJitActivation();
-  const void* addressOfJitStackLimit();
-  const void* addressOfJitStackLimitNoInterrupt();
-  const void* addressOfInterruptBits();
-  const void* addressOfRealm();
-  const void* addressOfZone();
   const void* addressOfMegamorphicCache();
   const void* addressOfMegamorphicSetPropCache();
   const void* addressOfStringToAtomCache();

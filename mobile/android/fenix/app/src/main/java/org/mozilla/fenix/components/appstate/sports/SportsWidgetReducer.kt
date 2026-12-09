@@ -11,9 +11,6 @@ import org.mozilla.fenix.components.appstate.AppState
 internal object SportsWidgetReducer {
     fun reduce(state: AppState, action: SportsWidgetAction): AppState =
         when (action) {
-            is SportsWidgetAction.FeatureEnabledChanged ->
-                state.copy(sportsWidgetState = state.sportsWidgetState.copy(isFeatureEnabled = action.isEnabled))
-
             is SportsWidgetAction.VisibilityChanged ->
                 state.copy(sportsWidgetState = state.sportsWidgetState.copy(isVisible = action.isVisible))
 
@@ -27,5 +24,13 @@ internal object SportsWidgetReducer {
 
             is SportsWidgetAction.DebugToolVisibilityChanged ->
                 state.copy(sportsWidgetState = state.sportsWidgetState.copy(isDebugToolVisible = action.isVisible))
+
+            is SportsWidgetAction.HomepageForegroundChanged ->
+                state.copy(
+                    sportsWidgetState = state.sportsWidgetState.copy(isHomepageInForeground = action.isInForeground)
+                )
+
+            SportsWidgetAction.FetchMatches,
+            is SportsWidgetAction.RefreshRequested -> state
         }
 }

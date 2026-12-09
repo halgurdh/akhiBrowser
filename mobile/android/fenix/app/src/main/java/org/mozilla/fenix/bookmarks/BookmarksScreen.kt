@@ -90,6 +90,10 @@ import mozilla.components.compose.base.button.FloatingActionButton
 import mozilla.components.compose.base.button.IconButton
 import mozilla.components.compose.base.button.OutlinedButton
 import mozilla.components.compose.base.button.TextButton
+import mozilla.components.compose.base.favicon.Favicon
+import mozilla.components.compose.base.list.FaviconListItem
+import mozilla.components.compose.base.list.SelectableFaviconListItem
+import mozilla.components.compose.base.list.SelectableIconListItem
 import mozilla.components.compose.base.menu.DropdownMenu
 import mozilla.components.compose.base.menu.MenuItem
 import mozilla.components.compose.base.searchbar.TopSearchBar
@@ -99,7 +103,7 @@ import mozilla.components.compose.base.text.Text
 import mozilla.components.compose.base.textfield.TextField
 import mozilla.components.compose.base.utils.BackInvokedHandler
 import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags.ADDRESSBAR_SEARCH_BOX
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.R
 import org.mozilla.fenix.bookmarks.BookmarksTestTag.BOOKMARK_PLACEHOLDER
@@ -112,10 +116,6 @@ import org.mozilla.fenix.bookmarks.ui.EditFolderScreen
 import org.mozilla.fenix.bookmarks.ui.SelectFolderScreen
 import org.mozilla.fenix.components.AppStore
 import org.mozilla.fenix.components.components
-import org.mozilla.fenix.compose.Favicon
-import org.mozilla.fenix.compose.list.FaviconListItem
-import org.mozilla.fenix.compose.list.SelectableFaviconListItem
-import org.mozilla.fenix.compose.list.SelectableIconListItem
 import org.mozilla.fenix.tabstray.ui.tabpage.EmptyTabPage
 import org.mozilla.fenix.theme.FirefoxTheme
 
@@ -357,7 +357,7 @@ private fun BookmarksSearchListContent(
             FaviconListItem(
                 label = item.title,
                 url = item.previewImageUrl,
-                description = URLStringUtils.toLosslessDisplayUrl(item.url),
+                description = UrlStringUtils.toLosslessDisplayUrl(item.url),
                 onClick = { onBookmarkClicked(item) },
                 modifier = Modifier.width(FirefoxTheme.layout.size.containerMaxWidth).testTag(BOOKMARK_SEARCH_ITEM),
             )
@@ -491,7 +491,7 @@ private fun BookmarksListContent(
                     label = item.title,
                     url = item.previewImageUrl,
                     isSelected = isSelected,
-                    description = URLStringUtils.toLosslessDisplayUrl(item.url),
+                    description = UrlStringUtils.toLosslessDisplayUrl(item.url),
                     onClick = { dispatcher.invoke(BookmarkClicked(item)) },
                     onLongClick = { dispatcher.invoke(BookmarkLongClicked(item)) },
                     modifier =
@@ -1364,7 +1364,7 @@ private fun EditBookmarkScreen(store: BookmarksStore) {
                     bookmarkItem = bookmark,
                     urlText = urlText,
                     onTitleChanged = { store.dispatch(EditBookmarkAction.TitleChanged(it)) },
-                    onURLChanged = { store.dispatch(EditBookmarkAction.URLChanged(it)) },
+                    onURLChanged = { store.dispatch(EditBookmarkAction.UrlChanged(it)) },
                 )
                 Spacer(Modifier.height(24.dp))
                 FolderInfo(

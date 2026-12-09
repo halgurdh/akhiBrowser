@@ -57,8 +57,8 @@
  * `forwardOffset` or `defaultOffset` must be positive.
  *
  * Forward jumps must jump to a `JSOp::JumpTarget` instruction.  Backward jumps,
- * indicated by negative offsets, must jump to a `JSOp::LoopHead` instruction.
- * Jump offsets can't be zero.
+ * indicated by negative offsets, must be a `JSOp::Goto` to a `JSOp::LoopHead`
+ * instruction. Jump offsets can't be zero.
  *
  * Needless to say, scripts must not contain overlapping instruction sequences
  * (in the sense of <https://en.wikipedia.org/wiki/Overlapping_gene>).
@@ -873,6 +873,23 @@
      *   Stack: => obj
      */ \
     MACRO(NewInit, new_init, NULL, 2, 0, 1, JOF_UINT8|JOF_IC) \
+    /*
+     * Create and push a new plain object, copying own enumerable properties
+     * from `val` if it has any.
+     *
+     * This is used to implement object literals beginning with spread properties
+     * (e.g. `{...other, x, y}`).
+     *
+     * `propertyCount` is an estimate of the number of additional properties
+     * that will be added, to be used when deciding how many slots to allocate.
+     * It does not include `val`.
+     *
+     *   Category: Objects
+     *   Type: Creating objects
+     *   Operands: uint8_t propertyCount
+     *   Stack: val => obj
+     */ \
+    MACRO(CloneObject, clone_object, NULL, 2, 1, 1, JOF_UINT8|JOF_IC) \
     /*
      * Create and push a new object of a predetermined shape.
      *
@@ -2018,9 +2035,10 @@
      * frame's return value slot is returned to the caller. It should be an
      * object of the form `{value: returnValue, done: true}`.
      *
-     * If the current function is an async function or async generator, the
+     * If the current script is an async function or async generator, the
      * frame's return value slot must contain the current frame's result
-     * promise, which must already be resolved or rejected.
+     * promise, which must already be resolved or rejected. This doesn't apply
+     * to async modules because they're compiled with `noScriptRval`.
      *
      *   Category: Functions
      *   Type: Generators and async functions
@@ -2322,12 +2340,9 @@
      * If ToBoolean(`cond`) is true, jump to a 32-bit offset from the current
      * instruction.
      *
-     * `offset` may be positive or negative. This is the instruction used at the
-     * end of a do-while loop to jump back to the top.
-     *
      *   Category: Control flow
      *   Type: Jumps
-     *   Operands: int32_t offset
+     *   Operands: int32_t forwardOffset
      *   Stack: cond =>
      */ \
     MACRO(JumpIfTrue, jump_if_true, NULL, 5, 1, 0, JOF_JUMP|JOF_IC) \
@@ -2458,6 +2473,9 @@
      * Every stack frame has a `returnValue` slot, used by top-level scripts,
      * generators, async functions, and derived class constructors. Plain
      * functions usually use `JSOp::Return` instead.
+     *
+     * This instruction must not be used in a toplevel script compiled with the
+     * `noScriptRval` option.
      *
      *   Category: Control flow
      *   Type: Return
@@ -3616,7 +3634,6 @@
  */
 
 #define FOR_EACH_TRAILING_UNUSED_OPCODE(MACRO) \
-  MACRO(240)                                   \
   MACRO(241)                                   \
   MACRO(242)                                   \
   MACRO(243)                                   \

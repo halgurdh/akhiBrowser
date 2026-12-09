@@ -84,7 +84,9 @@ use style::invalidation::element::relative_selector::{
     DomMutationOperation, RelativeSelectorDependencyCollector, RelativeSelectorInvalidator,
 };
 use style::invalidation::element::restyle_hints::RestyleHint;
-use style::invalidation::element::state_and_attributes::propagate_dirty_bit_up_to;
+use style::invalidation::element::state_and_attributes::{
+    invalidated_sibling_subtree, propagate_dirty_bit_up_to,
+};
 use style::invalidation::stylesheets::RuleChangeKind;
 use style::logical_geometry::{LogicalAxis, PhysicalAxis, PhysicalSide, WritingMode};
 use style::media_queries::MediaList;
@@ -153,7 +155,7 @@ use style::values::computed::position::{AnchorFunction, PositionArea};
 use style::values::computed::{self, ContentVisibility, Context, ToComputedValue};
 use style::values::distance::{ComputeSquaredDistance, SquaredDistance};
 use style::values::generics::Optional;
-use style::values::generics::color::ColorMixFlags;
+use style::values::generics::color::ColorMixKind;
 use style::values::generics::easing::BeforeFlag;
 use style::values::generics::font::{FeatureTagValue, VariationValue};
 use style::values::generics::length::GenericAnchorSizeFunction;
@@ -4274,15 +4276,15 @@ pub unsafe extern "C" fn Servo_CounterStyleRule_IsInRange(
 
         let in_range = range.0.iter().any(|r| {
             if let CounterBound::Integer(start) = &r.start {
-                // The value is enforced to be resolvable at parse time
-                if start.get().unwrap() > ordinal {
+                // The value is enforced to be resolvable at parse time (see CounterRanges::parse)
+                if start.resolve().unwrap() > ordinal {
                     return false;
                 }
             }
 
             if let CounterBound::Integer(end) = &r.end {
-                // The value is enforced to be resolvable at parse time
-                if end.get().unwrap() < ordinal {
+                // The value is enforced to be resolvable at parse time (see CounterRanges::parse)
+                if end.resolve().unwrap() < ordinal {
                     return false;
                 }
             }
@@ -8359,6 +8361,7 @@ fn restyle_for_nth_of(element: GeckoElement, flags: ElementSelectorFlags) {
             if let Some(mut data) = sib.mutate_data() {
                 data.hint.insert(RestyleHint::restyle_subtree());
             }
+            invalidated_sibling_subtree(sib, element, false);
             sibling = get_sibling(sib);
         }
     }
@@ -10533,11 +10536,11 @@ pub extern "C" fn Servo_InterpolateColor(
 
     mix::mix_many(
         interpolation,
-        [
+        &[
             mix::ColorMixItem::new(*start_color, 1.0 - progress),
             mix::ColorMixItem::new(*end_color, progress),
         ],
-        ColorMixFlags::empty(),
+        ColorMixKind::Weighted,
     )
 }
 

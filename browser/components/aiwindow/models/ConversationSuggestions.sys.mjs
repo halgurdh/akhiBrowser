@@ -230,7 +230,7 @@ export async function generateConversationStartersSidebar(
 
     const conversation = await lazy.buildConversation(
       lazy.MODEL_FEATURES.CONVERSATION_SUGGESTIONS_SIDEBAR_STARTER,
-      { flowId }
+      { flowId, signal }
     );
     const [
       { prompt: conversationStarterSystemPrompt },
@@ -252,7 +252,7 @@ export async function generateConversationStartersSidebar(
       open_tabs: openedTabs,
       n: String(n),
       date: today,
-      locale: Services.locale.appLocaleAsBCP47,
+      locale: Services.locale.appLocale,
       assistant_limitations: assistantLimitations,
     });
 

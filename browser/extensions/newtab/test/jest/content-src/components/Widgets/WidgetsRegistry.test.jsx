@@ -2,13 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { actionTypes as at } from "common/Actions.mjs";
 import {
   WIDGET_REGISTRY,
+  getHideAllTargets,
   getWidgetOrder,
   getWidgets,
   isWeatherAvailable,
   isWidgetAddable,
   isWidgetEnabled,
+  isWidgetUserEnabled,
   isWidgetToggleVisible,
   isWidgetsContainerVisible,
   resolveWidgetSize,
@@ -28,11 +31,25 @@ import {
   resolvePrivacyDisplayCount,
   resolvePrivacyShowVpnMessages,
   resolvePrivacyCelebrationThreshold,
+  setWidgetEnabled,
+  setWidgetSize,
   PREF_WIDGETS_ORDER,
 } from "common/WidgetsRegistry.mjs";
 
 const registryIds = WIDGET_REGISTRY.map(w => w.id);
 const listsWidget = WIDGET_REGISTRY.find(w => w.id === "lists");
+const generatedWidget = {
+  id: "generated@mozilla.org",
+  extensionID: "generated@mozilla.org",
+  src: "moz-extension://uuid/widget.html",
+  name: "Tally",
+  validSizes: ["medium", "large"],
+  enabled: true,
+  size: "medium",
+  telemetryName: "generated",
+  generated: true,
+  systemEnabledPref: "widgets.generated.enabled",
+};
 
 describe("isWidgetToggleVisible", () => {
   it("is false when nothing enables it", () => {
@@ -292,11 +309,11 @@ describe("getWidgetOrder", () => {
       "clocks",
       "privacy",
       "crossword",
-      "pictureOfTheDay",
       "recentSearches",
+      "pictureOfTheDay",
+      "solitaire",
       "horoscopes",
       "travel",
-      "solitaire",
       "wrexhamAFC",
     ]);
   });
@@ -304,35 +321,44 @@ describe("getWidgetOrder", () => {
   it("appends missing registry IDs after saved ones", () => {
     expect(getWidgetOrder("weather")).toEqual([
       "weather",
-      "pictureOfTheDay",
-      "clocks",
-      "lists",
-      "focusTimer",
+      "recentSearches",
       "privacy",
       "crossword",
-      "recentSearches",
+      "pictureOfTheDay",
+      "clocks",
+      "focusTimer",
+      "lists",
+      "solitaire",
       "horoscopes",
       "travel",
-      "solitaire",
       "wrexhamAFC",
     ]);
   });
 
-  it("filters out unknown IDs from the saved pref", () => {
+  it("keeps unknown IDs from the saved pref", () => {
     expect(getWidgetOrder("unknownWidget,lists,weather")).toEqual([
+      "unknownWidget",
       "lists",
       "weather",
+      "recentSearches",
+      "privacy",
+      "crossword",
       "pictureOfTheDay",
       "clocks",
       "focusTimer",
-      "privacy",
-      "crossword",
-      "recentSearches",
+      "solitaire",
       "horoscopes",
       "travel",
-      "solitaire",
       "wrexhamAFC",
     ]);
+  });
+
+  it("keeps an unknown ID once", () => {
+    expect(
+      getWidgetOrder("unknownWidget,lists,unknownWidget").filter(
+        id => id === "unknownWidget"
+      )
+    ).toHaveLength(1);
   });
 
   it("handles partial order with only one ID", () => {
@@ -346,15 +372,15 @@ describe("getWidgetOrder", () => {
     expect(result).toEqual([
       "focusTimer",
       "lists",
+      "recentSearches",
+      "privacy",
+      "crossword",
       "pictureOfTheDay",
       "clocks",
       "weather",
-      "privacy",
-      "crossword",
-      "recentSearches",
+      "solitaire",
       "horoscopes",
       "travel",
-      "solitaire",
       "wrexhamAFC",
     ]);
     expect(result.length).toBe(registryIds.length);
@@ -375,14 +401,14 @@ describe("resolveWidgetOrder", () => {
       "weather",
       "lists",
       "focusTimer",
-      "pictureOfTheDay",
-      "clocks",
+      "recentSearches",
       "privacy",
       "crossword",
-      "recentSearches",
+      "pictureOfTheDay",
+      "clocks",
+      "solitaire",
       "horoscopes",
       "travel",
-      "solitaire",
       "wrexhamAFC",
     ]);
   });
@@ -397,16 +423,81 @@ describe("resolveWidgetOrder", () => {
       "focusTimer",
       "weather",
       "lists",
-      "pictureOfTheDay",
-      "clocks",
+      "recentSearches",
       "privacy",
       "crossword",
-      "recentSearches",
+      "pictureOfTheDay",
+      "clocks",
+      "solitaire",
       "horoscopes",
       "travel",
-      "solitaire",
       "wrexhamAFC",
     ]);
+  });
+
+  describe("trainhopConfig.widgetOrder", () => {
+    const orderStartingWith = ids => [
+      ...ids,
+      ...registryIds.filter(id => !ids.includes(id)),
+    ];
+
+    it("is used on its own", () => {
+      expect(
+        resolveWidgetOrder({
+          [PREF_WIDGETS_ORDER]: "",
+          trainhopConfig: { widgetOrder: { order: "clocks,lists" } },
+        })
+      ).toEqual(orderStartingWith(["clocks", "lists"]));
+    });
+
+    it("takes precedence over widgets.order", () => {
+      expect(
+        resolveWidgetOrder({
+          [PREF_WIDGETS_ORDER]: "",
+          trainhopConfig: {
+            widgetOrder: { order: "clocks,lists" },
+            widgets: { order: "focusTimer,weather,lists" },
+          },
+        })
+      ).toEqual(orderStartingWith(["clocks", "lists"]));
+    });
+
+    it.each([
+      ["an empty string", ""],
+      ["an array", ["clocks", "lists"]],
+      ["a number", 3],
+    ])("falls back to widgets.order when it is %s", (_, order) => {
+      expect(
+        resolveWidgetOrder({
+          [PREF_WIDGETS_ORDER]: "",
+          trainhopConfig: {
+            widgetOrder: { order },
+            widgets: { order: "focusTimer,weather" },
+          },
+        })
+      ).toEqual(orderStartingWith(["focusTimer", "weather"]));
+    });
+
+    it("falls back to registry order when no trainhop order is a string", () => {
+      expect(
+        resolveWidgetOrder({
+          [PREF_WIDGETS_ORDER]: "",
+          trainhopConfig: {
+            widgetOrder: { order: ["clocks"] },
+            widgets: { order: ["lists"] },
+          },
+        })
+      ).toEqual(registryIds);
+    });
+
+    it("loses to the user-saved order", () => {
+      expect(
+        resolveWidgetOrder({
+          [PREF_WIDGETS_ORDER]: "lists,focusTimer",
+          trainhopConfig: { widgetOrder: { order: "clocks,weather" } },
+        })
+      ).toEqual(orderStartingWith(["lists", "focusTimer"]));
+    });
   });
 
   it("user order takes precedence over trainhop order", () => {
@@ -419,14 +510,14 @@ describe("resolveWidgetOrder", () => {
       "lists",
       "focusTimer",
       "weather",
-      "pictureOfTheDay",
-      "clocks",
+      "recentSearches",
       "privacy",
       "crossword",
-      "recentSearches",
+      "pictureOfTheDay",
+      "clocks",
+      "solitaire",
       "horoscopes",
       "travel",
-      "solitaire",
       "wrexhamAFC",
     ]);
   });
@@ -675,6 +766,93 @@ describe("isWidgetEnabled", () => {
   });
 });
 
+describe("isWidgetUserEnabled", () => {
+  it("reads the enabled pref of a built-in widget", () => {
+    expect(
+      isWidgetUserEnabled(
+        { ...listsWidget, enabled: true },
+        { [listsWidget.enabledPref]: false }
+      )
+    ).toBe(false);
+    expect(
+      isWidgetUserEnabled(listsWidget, { [listsWidget.enabledPref]: true })
+    ).toBe(true);
+  });
+
+  it("reads the enabled field of an extension widget", () => {
+    expect(isWidgetUserEnabled(generatedWidget, {})).toBe(true);
+    expect(
+      isWidgetUserEnabled({ ...generatedWidget, enabled: false }, {})
+    ).toBe(false);
+  });
+});
+
+describe("isWidgetEnabled for an extension widget", () => {
+  it("follows its system pref and enabled field", () => {
+    let prefs = { "widgets.generated.enabled": true };
+    expect(isWidgetEnabled(generatedWidget, prefs, true)).toBe(true);
+    expect(isWidgetEnabled(generatedWidget, {}, true)).toBe(false);
+    expect(
+      isWidgetEnabled({ ...generatedWidget, enabled: false }, prefs, true)
+    ).toBe(false);
+  });
+});
+
+describe("setWidgetEnabled and setWidgetSize", () => {
+  it("set the prefs of a built-in widget", () => {
+    expect(setWidgetEnabled(listsWidget, false)).toMatchObject({
+      type: at.SET_PREF,
+      data: { name: listsWidget.enabledPref, value: false },
+      meta: { skipLocal: true },
+    });
+    expect(setWidgetSize(listsWidget, "large")).toMatchObject({
+      type: at.SET_PREF,
+      data: { name: listsWidget.sizePref, value: "large" },
+      meta: { skipLocal: true },
+    });
+  });
+
+  it("send WIDGETS_EXTENSIONS_SET for an extension widget", () => {
+    expect(setWidgetEnabled(generatedWidget, false)).toMatchObject({
+      type: at.WIDGETS_EXTENSIONS_SET,
+      data: { id: generatedWidget.id, enabled: false },
+      meta: { skipLocal: true },
+    });
+    expect(setWidgetSize(generatedWidget, "large")).toMatchObject({
+      type: at.WIDGETS_EXTENSIONS_SET,
+      data: { id: generatedWidget.id, size: "large" },
+      meta: { skipLocal: true },
+    });
+  });
+});
+
+describe("getHideAllTargets", () => {
+  it("carries each widget", () => {
+    expect(
+      getHideAllTargets(
+        [listsWidget, generatedWidget],
+        {},
+        {
+          [generatedWidget.id]: true,
+        }
+      )
+    ).toContainEqual({
+      widget: generatedWidget,
+      enabledPref: undefined,
+      telemetryName: "generated",
+      active: true,
+    });
+  });
+
+  it("skips an extension widget outside the row", () => {
+    expect(
+      getHideAllTargets([listsWidget, generatedWidget], {}, {}).map(
+        target => target.widget
+      )
+    ).toEqual([listsWidget]);
+  });
+});
+
 describe("getChosenOption and resolveWidgetDisplaySize", () => {
   const VIEW = {
     type: "choice",
@@ -843,6 +1021,10 @@ describe("resolveWidgetSize", () => {
       })
     ).toBe("large");
   });
+
+  it("returns the size field of an extension widget", () => {
+    expect(resolveWidgetSize(generatedWidget, {})).toBe("medium");
+  });
 });
 
 describe("resolveWidgetHasSidebar", () => {
@@ -933,7 +1115,7 @@ describe("resolveSidebarWidget", () => {
 
   it("returns only the first qualifying widget in registry order", () => {
     const both = { ...weatherSmall, ...privacySmall };
-    expect(resolveSidebarWidget(both)).toBe(weatherWidget);
+    expect(resolveSidebarWidget(both)).toBe(privacyWidget);
   });
 });
 
@@ -1132,7 +1314,7 @@ describe("getWidgets", () => {
     const src = "moz-extension://test/w.html";
     expect(
       getWidgets([extensionWidget], {
-        [extensionWidget.extensionID]: { src },
+        [extensionWidget.extensionID]: { id: extensionWidget.extensionID, src },
       })
     ).toEqual([{ ...extensionWidget, src }]);
   });
@@ -1141,6 +1323,16 @@ describe("getWidgets", () => {
     expect(getWidgets([listsWidget, extensionWidget], undefined)).toEqual([
       listsWidget,
     ]);
+  });
+
+  it("puts ExtensionWidgets entries no registry entry names last", () => {
+    let src = "moz-extension://test/w.html";
+    expect(
+      getWidgets([listsWidget, extensionWidget], {
+        [extensionWidget.extensionID]: { id: extensionWidget.extensionID, src },
+        [generatedWidget.id]: generatedWidget,
+      })
+    ).toEqual([listsWidget, { ...extensionWidget, src }, generatedWidget]);
   });
 });
 
@@ -1541,5 +1733,27 @@ describe("framed widget telemetry allowlists", () => {
     expect(isRecordedFrameUserEvent(lists, { user_action: "route_swap" })).toBe(
       false
     );
+  });
+
+  it("records link_open for framed widgets only, in normalized form", () => {
+    const linkOpen = action_value =>
+      isRecordedFrameUserEvent(travel, {
+        user_action: "link_open",
+        action_value,
+      });
+    expect(linkOpen("read_more")).toBe(true);
+    expect(linkOpen("other")).toBe(true);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    for (const value of ["https://x", "Paris", "a1b2c3d4", undefined]) {
+      expect(linkOpen(value)).toBe(false);
+    }
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    expect(
+      isRecordedFrameUserEvent(lists, {
+        user_action: "link_open",
+        action_value: "read_more",
+      })
+    ).toBe(false);
   });
 });

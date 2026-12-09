@@ -1881,15 +1881,21 @@ TextRenderedRun TextRenderedRunIterator::Next() {
 
     charIndex = mTextElementCharIndex;
 
-    // Find the end of the rendered run, by looking through the
-    // SVGTextFrame's positions array until we find one that is recorded
-    // as a run boundary.
     uint32_t runStart,
         runEnd;  // XXX Replace runStart with mTextElementCharIndex.
     runStart = mTextElementCharIndex;
+    const uint32_t frameEndTextElementCharIndex =
+        mFrameStartTextElementCharIndex + frame->GetContentLength();
+    MOZ_ASSERT(runStart < frameEndTextElementCharIndex,
+               "run should start within the current frame");
+
+    // Find the end of the rendered run, by looking through the
+    // SVGTextFrame's positions array until we find one that is recorded
+    // as a run boundary, or we reach the end of the current frame.
+    const uint32_t scanEnd = std::min<uint32_t>(GetRoot()->mPositions.Length(),
+                                                frameEndTextElementCharIndex);
     runEnd = runStart + 1;
-    while (runEnd < GetRoot()->mPositions.Length() &&
-           !GetRoot()->mPositions[runEnd].mRunBoundary) {
+    while (runEnd < scanEnd && !GetRoot()->mPositions[runEnd].mRunBoundary) {
       runEnd++;
     }
 
@@ -1899,17 +1905,6 @@ TextRenderedRun TextRenderedRunIterator::Next() {
         frame->GetContentOffset() + runStart - mFrameStartTextElementCharIndex;
     length = runEnd - runStart;
 
-    // If the end of the frame's content comes before the run boundary we found
-    // in SVGTextFrame's position array, we need to shorten the rendered run.
-    uint32_t contentEnd = frame->GetContentEnd();
-    if (offset + length > contentEnd) {
-      length = contentEnd - offset;
-    }
-
-    NS_ASSERTION(offset >= uint32_t(frame->GetContentOffset()),
-                 "invalid offset");
-    NS_ASSERTION(offset + length <= contentEnd, "invalid offset or length");
-
     // Get the frame's baseline position.
     frame->EnsureTextRun(nsTextFrame::eInflated);
     baseline = GetBaselinePosition(
@@ -1918,7 +1913,6 @@ TextRenderedRun TextRenderedRunIterator::Next() {
 
     // Trim the offset/length to remove any leading/trailing white space.
     uint32_t untrimmedOffset = offset;
-    uint32_t untrimmedLength = length;
     nsTextFrame::TrimmedOffsets trimmedOffsets =
         frame->GetTrimmedOffsets(frame->CharacterDataBuffer());
     TrimOffsets(offset, length, trimmedOffsets);
@@ -1938,11 +1932,11 @@ TextRenderedRun TextRenderedRunIterator::Next() {
 
     // Update our global character index to move past the characters
     // corresponding to this rendered run.
-    mTextElementCharIndex += untrimmedLength;
+    mTextElementCharIndex = runEnd;
 
     // If we have moved past the end of the current frame's content, we need to
     // advance to the next frame.
-    if (offset + untrimmedLength >= contentEnd) {
+    if (runEnd >= frameEndTextElementCharIndex) {
       mFrameIterator.GetNext();
       mTextElementCharIndex += mFrameIterator.UndisplayedCharacters();
       mFrameStartTextElementCharIndex = mTextElementCharIndex;
@@ -2797,8 +2791,20 @@ bool DisplaySVGText::ShouldBeActive(
     mozilla::wr::IpcResourceUpdateQueue& aResources,
     const mozilla::layers::StackingContextHelper& aSc,
     mozilla::layers::RenderRootStateManager* aManager,
-    nsDisplayListBuilder* aDisplayListBuilder) {
+    nsDisplayListBuilder* aDisplayListBuilder, bool aAllowFalsePositive) {
   auto* frame = static_cast<SVGTextFrame*>(mFrame);
+  bool usesColorFonts = false;
+  if (frame->CheckWebRenderSupport(aSc, &usesColorFonts).isErr()) {
+    return false;
+  }
+  // A false positive is acceptable when the answer does not make this item
+  // active, for example when the grouper checks the children of a container to
+  // decide whether the container is active. The item gets an exact answer
+  // before the grouper makes it active, when its own list is grouped. At worst
+  // a false positive creates an unneeded layer split.
+  if (aAllowFalsePositive || !usesColorFonts) {
+    return true;
+  }
   return frame
       ->CreateWebRenderCommands(aBuilder, aResources, aSc, aManager,
                                 aDisplayListBuilder, this, /*aDryRun=*/true)
@@ -2867,7 +2873,7 @@ void SVGTextFrame::BuildDisplayList(nsDisplayListBuilder* aBuilder,
     // painting.
     return;
   }
-  if (!IsVisibleForPainting() && aBuilder->IsForPainting()) {
+  if (!IsVisibleOrMayHaveVisibleDescendants() && aBuilder->IsForPainting()) {
     return;
   }
   DisplayOutline(aBuilder, aLists);
@@ -3309,12 +3315,9 @@ void SVGTextFrame::PaintSVG(gfxContext& aContext, const gfxMatrix& aTransform,
   }
 }
 
-WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
-    wr::DisplayListBuilder& aBuilder, wr::IpcResourceUpdateQueue& aResources,
-    const layers::StackingContextHelper& aSc,
-    layers::RenderRootStateManager* aManager,
-    nsDisplayListBuilder* aDisplayListBuilder, DisplaySVGText* aItem,
-    bool aDryRun) {
+WebRenderCommandsResult SVGTextFrame::CheckWebRenderSupport(
+    const layers::StackingContextHelper& aSc, bool* aUsesColorFonts) {
+  *aUsesColorFonts = false;
   if (!StaticPrefs::gfx_webrender_svg_text()) {
     return Err("WebRender SVG text is disabled");
   }
@@ -3339,13 +3342,6 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
   }
 
   nsPresContext* presContext = PresContext();
-  const int32_t auPerDevPx = presContext->AppUnitsPerDevPixel();
-
-  // Same setup as PaintSVG: the text frames paint in device pixels, offset by
-  // the item's position relative to the reference frame.
-  nsPoint offset = aItem->ToReferenceFrame() - GetPosition();
-  gfxMatrix currentMatrix = gfxMatrix::Translation(
-      nsLayoutUtils::PointToGfxPoint(offset, auPerDevPx));
 
   RefPtr<nsCaret> caret = presContext->PresShell()->GetActiveCaret();
   nsIFrame* caretFrame = caret->GetPaintGeometry();
@@ -3359,8 +3355,8 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
   const gfx::MatrixScales inheritedScale = aSc.GetInheritedScale();
   const float scScale = std::max(inheritedScale.xScale, inheritedScale.yScale);
 
-  // First pass: static checks that do not depend on the fonts, so that the
-  // common failure cases do not pay for a text painting pass.
+  // These checks do not depend on the fonts, so that the common failure cases
+  // do not pay for a text painting pass.
   TextRenderedRunIterator checkIt(
       this, TextRenderedRunIterator::RenderedRunFilter::VisibleFrames);
   for (TextRenderedRun run = checkIt.Current(); run.mFrame;
@@ -3390,6 +3386,9 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
     if (frame->StyleText()->HasTextShadow()) {
       return Err("text-shadow is not supported");
     }
+    if (frame->StyleText()->mWebkitTextStrokeWidth != 0) {
+      return Err("-webkit-text-stroke is not supported");
+    }
     if (frame->StyleText()->mTextRendering ==
         StyleTextRendering::Geometricprecision) {
       return Err("text-rendering: geometricPrecision is not supported");
@@ -3416,7 +3415,51 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
         kWebRenderFontSizeLimit) {
       return Err("font size exceeds the WebRender glyph rasterization limit");
     }
+
+    // Some SVG-in-OpenType and COLR glyphs can't be drawn by WebRender, which
+    // is only determined while emitting them.
+    if (!*aUsesColorFonts) {
+      frame->EnsureTextRun(nsTextFrame::eInflated);
+      if (gfxTextRun* textRun = frame->GetTextRun(nsTextFrame::eInflated)) {
+        uint32_t numGlyphRuns;
+        const gfxTextRun::GlyphRun* glyphRuns =
+            textRun->GetGlyphRuns(&numGlyphRuns);
+        for (uint32_t i = 0; i < numGlyphRuns; ++i) {
+          gfxFont* font = glyphRuns[i].mFont;
+          gfxFontEntry* fontEntry = font->GetFontEntry();
+          if (fontEntry->TryGetSVGData(font) ||
+              fontEntry->TryGetColorGlyphs()) {
+            *aUsesColorFonts = true;
+            break;
+          }
+        }
+      }
+    }
   }
+
+  return Ok();
+}
+
+WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
+    wr::DisplayListBuilder& aBuilder, wr::IpcResourceUpdateQueue& aResources,
+    const layers::StackingContextHelper& aSc,
+    layers::RenderRootStateManager* aManager,
+    nsDisplayListBuilder* aDisplayListBuilder, DisplaySVGText* aItem,
+    bool aDryRun) {
+  bool usesColorFonts = false;
+  MOZ_TRY(CheckWebRenderSupport(aSc, &usesColorFonts));
+
+  nsPresContext* presContext = PresContext();
+  const int32_t auPerDevPx = presContext->AppUnitsPerDevPixel();
+
+  // Same setup as PaintSVG: the text frames paint in device pixels, offset by
+  // the item's position relative to the reference frame.
+  nsPoint offset = aItem->ToReferenceFrame() - GetPosition();
+  gfxMatrix currentMatrix = gfxMatrix::Translation(
+      nsLayoutUtils::PointToGfxPoint(offset, auPerDevPx));
+
+  SVGContextPaint* outerContextPaint =
+      SVGContextPaint::GetContextPaint(GetContent());
 
   // Everything from here on emits WebRender commands. They are recorded under
   // a save point so that a failure reported by the text drawer, or a dry run,
@@ -3428,7 +3471,8 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
     bool snap;
     nsRect itemBounds = aItem->GetBounds(aDisplayListBuilder, &snap);
     RefPtr<layout::TextDrawTarget> textDrawer = new layout::TextDrawTarget(
-        aBuilder, aResources, aSc, aManager, aItem, itemBounds,
+        aBuilder, aResources, aSc, aManager, aItem->Frame(),
+        aItem->BackfaceIsHidden(), itemBounds,
         /* aCallerDoesSaveRestore = */ true);
     if (!textDrawer->IsValid()) {
       aBuilder.Restore();
@@ -3515,6 +3559,9 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
   }
 
   if (!ok) {
+    MOZ_ASSERT(usesColorFonts,
+               "CheckWebRenderSupport must predict every emission failure of "
+               "text that does not use color fonts");
     aBuilder.Restore();
     return Err("text drawer could not emit all glyph commands");
   }
@@ -3653,9 +3700,17 @@ static TextRenderedRun::GeometryFlags TextRenderedRunFlagsForBBoxContribution(
   if (aBBoxFlags.contains(SVGBBoxFlag::IncludeFillGeometry)) {
     flags += TextRenderedRun::GeometryFlag::IncludeFill;
   }
-  if (aBBoxFlags.contains(SVGBBoxFlag::IncludeStrokeGeometry) ||
-      (aBBoxFlags.contains(SVGBBoxFlag::IncludeStroke) &&
-       SVGUtils::HasStroke(aRun.mFrame))) {
+  if ((aBBoxFlags.contains(SVGBBoxFlag::IncludeStrokeGeometry) ||
+       (aBBoxFlags.contains(SVGBBoxFlag::IncludeStroke) &&
+        SVGUtils::HasStroke(aRun.mFrame))) &&
+      // If this frame has non-scaling-stroke and we would like to compute its
+      // stroke, it may cause a potential cyclical dependency if the caller is
+      // for transform. In this case, we have to fall back to fill-box.
+      // https://github.com/w3c/csswg-drafts/issues/9640
+      // Note vector-effect is a reset property so we must get it from the
+      // parent of the anonymous text frame.
+      !(aBBoxFlags.contains(SVGBBoxFlag::AvoidCycleIfNonScalingStroke) &&
+        aRun.mFrame->GetParent()->StyleSVGReset()->HasNonScalingStroke())) {
     flags += TextRenderedRun::GeometryFlag::IncludeStroke;
   }
   return flags;
@@ -4122,7 +4177,10 @@ already_AddRefed<DOMSVGPoint> SVGTextFrame::GetStartPositionOfChar(
     return nullptr;
   }
 
-  UpdateGlyphPositioning();
+  if (!UpdateGlyphPositioning()) {
+    aRv.ThrowInvalidStateError("No layout information available for SVG text");
+    return nullptr;
+  }
 
   CharIterator it(this, CharIterator::CharacterFilter::Addressable, aElement);
   if (!it.AdvanceToSubtree() || !it.Next(aCharNum) || it.IsAfterSubtree()) {
@@ -4209,7 +4267,10 @@ already_AddRefed<DOMSVGPoint> SVGTextFrame::GetEndPositionOfChar(
     return nullptr;
   }
 
-  UpdateGlyphPositioning();
+  if (!UpdateGlyphPositioning()) {
+    aRv.ThrowInvalidStateError("No layout information available for SVG text");
+    return nullptr;
+  }
 
   CharIterator it(this, CharIterator::CharacterFilter::Addressable, aElement);
   if (!it.AdvanceToSubtree() || !it.Next(aCharNum) || it.IsAfterSubtree()) {
@@ -4255,7 +4316,10 @@ already_AddRefed<SVGRect> SVGTextFrame::GetExtentOfChar(
     return nullptr;
   }
 
-  UpdateGlyphPositioning();
+  if (!UpdateGlyphPositioning()) {
+    aRv.ThrowInvalidStateError("No layout information available for SVG text");
+    return nullptr;
+  }
 
   // Search for the character whose addressable index is aCharNum.
   CharIterator it(this, CharIterator::CharacterFilter::Addressable, aElement);
@@ -4325,7 +4389,10 @@ float SVGTextFrame::GetRotationOfChar(dom::SVGTextContentElement* aElement,
     return 0;
   }
 
-  UpdateGlyphPositioning();
+  if (!UpdateGlyphPositioning()) {
+    aRv.ThrowInvalidStateError("No layout information available for SVG text");
+    return 0;
+  }
 
   CharIterator it(this, CharIterator::CharacterFilter::Addressable, aElement);
   if (!it.AdvanceToSubtree() || !it.Next(aCharNum) || it.IsAfterSubtree()) {
@@ -5362,10 +5429,10 @@ void SVGTextFrame::NotifyGlyphMetricsChange(bool aUpdateTextCorrespondence) {
   ScheduleReflowSVG();
 }
 
-void SVGTextFrame::UpdateGlyphPositioning() {
+bool SVGTextFrame::UpdateGlyphPositioning() {
   nsIFrame* kid = PrincipalChildList().FirstChild();
   if (!kid) {
-    return;
+    return false;
   }
 
   if (HasAnyStateBits(NS_STATE_SVG_TEXT_IN_REFLOW)) {
@@ -5373,12 +5440,15 @@ void SVGTextFrame::UpdateGlyphPositioning() {
     // MaybeResolveBidiForAnonymousBlockChild), so positions can't be computed
     // now. Leave no stale positions behind for callers to iterate over.
     mPositions.Clear();
-    return;
+    return false;
   }
 
   if (HasAnyStateBits(NS_STATE_SVG_POSITIONING_DIRTY)) {
     DoGlyphPositioning();
   }
+
+  // DoGlyphPositioning can defer its work until the next reflow.
+  return !HasAnyStateBits(NS_STATE_SVG_POSITIONING_DIRTY);
 }
 
 void SVGTextFrame::MaybeResolveBidiForAnonymousBlockChild() {

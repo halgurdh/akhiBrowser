@@ -39,8 +39,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   MacAttribution:
     "moz-src:///browser/components/attribution/MacAttribution.sys.mjs",
   MenuMessage: "resource:///modules/asrouter/MenuMessage.sys.mjs",
-  MessagingSystemAllowlists:
-    "resource://messaging-system/lib/MessagingSystemAllowlists.sys.mjs",
   MomentsPageHub: "resource:///modules/asrouter/MomentsPageHub.sys.mjs",
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   PanelTestProvider: "resource:///modules/asrouter/PanelTestProvider.sys.mjs",
@@ -778,7 +776,7 @@ export const MessageLoaderUtils = {
       und: "en-US",
     };
 
-    const locale = Services.locale.appLocaleAsBCP47;
+    const locale = Services.locale.appLocale;
     return localeMap[locale] ?? locale;
   },
 };
@@ -809,7 +807,7 @@ export class _ASRouter {
       messages: [],
       groups: [],
       errors: [],
-      localeInUse: Services.locale.appLocaleAsBCP47,
+      localeInUse: Services.locale.appLocale,
     };
     this._experimentChangedListeners = new Map();
     this._triggerHandler = this._triggerHandler.bind(this);
@@ -1114,17 +1112,8 @@ export class _ASRouter {
 
     const win = Services.wm.getMostRecentBrowserWindow() ?? null;
     const browser = win?.gBrowser?.selectedBrowser ?? null;
-    // pass skipLoadingMessages to avoid infinite recursion. pass browser and
-    // window into context so messages that may need a window or browser can
-    // target accordingly.
-    await this.sendTriggerMessage(
-      {
-        id: "messagesLoaded",
-        browser,
-        context: { browser, browserWindow: win },
-      },
-      true
-    );
+    // pass skipLoadingMessages to avoid infinite recursion.
+    await this.sendTriggerMessage({ id: "messagesLoaded", browser }, true);
   }
 
   /**
@@ -1139,7 +1128,7 @@ export class _ASRouter {
    */
   async _onLocaleChanged() {
     const { localeInUse } = this.state.localeInUse;
-    const newLocale = Services.locale.appLocaleAsBCP47;
+    const newLocale = Services.locale.appLocale;
     if (newLocale !== localeInUse) {
       const providers = [...this.state.providers];
       let needsUpdate = false;
@@ -1249,7 +1238,6 @@ export class _ASRouter {
       initialized: false,
     });
     await this._updateMessageProviders();
-    await lazy.MessagingSystemAllowlists.ensureInit();
     await this.loadMessagesFromAllProviders();
     await MessageLoaderUtils.cleanupCache(this.state.providers, routerStorage);
 
@@ -1602,16 +1590,6 @@ export class _ASRouter {
       // ever fired from UI the user clicked.
       "ENABLE_CLOSED_BROWSER_NOTIFICATIONS",
     ];
-    // ALLOWED_ACTION_MESSAGE_ACTIONS above is the in-tree baseline. It can be
-    // extended off-train via Remote Settings, except for the actions in
-    // MessagingSystemBlocklists.sys.mjs, which are filtered out before they
-    // reach this getter. If the collection is unavailable the getter returns
-    // nothing. MessagingSystemAllowlists.sys.mjs documents how the two in-tree
-    // lists and the collection resolve against each other.
-    const allowed = new Set([
-      ...ALLOWED_ACTION_MESSAGE_ACTIONS,
-      ...lazy.MessagingSystemAllowlists.getActionOnlyActions(),
-    ]);
     if (!action) {
       return false;
     }
@@ -1623,11 +1601,13 @@ export class _ASRouter {
         Array.isArray(actions) &&
         !!actions.length &&
         actions.every(
-          nested => nested?.type !== "MULTI_ACTION" && allowed.has(nested?.type)
+          nested =>
+            nested?.type !== "MULTI_ACTION" &&
+            ALLOWED_ACTION_MESSAGE_ACTIONS.includes(nested?.type)
         )
       );
     }
-    return allowed.has(action.type);
+    return ALLOWED_ACTION_MESSAGE_ACTIONS.includes(action.type);
   }
 
   /**

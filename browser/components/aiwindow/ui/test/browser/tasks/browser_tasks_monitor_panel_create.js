@@ -3,16 +3,8 @@
 
 "use strict";
 
-const { MonitorAgent } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs"
-);
-
-const { SpecialMessageActions } = ChromeUtils.importESModule(
-  "resource://messaging-system/lib/SpecialMessageActions.sys.mjs"
-);
-
 const TITLED_PAGE_URL =
-  "https://example.com/browser/browser/components/aiwindow/ui/test/browser/test_context_url_page.html";
+  "https://example.com/browser/browser/components/aiwindow/ui/test/browser/smartbar/test_context_url_page.html";
 
 let win;
 
@@ -22,10 +14,9 @@ add_setup(async function () {
 });
 
 describe("Monitor panel create view", () => {
-  let sandbox;
+  const sandbox = useSandbox();
 
   beforeEach(async () => {
-    sandbox = sinon.createSandbox();
     sandbox.stub(MonitorAgent, "listMonitors").resolves([]);
     await promiseNavigateAndLoad(
       win.gBrowser.selectedBrowser,
@@ -35,7 +26,6 @@ describe("Monitor panel create view", () => {
 
   afterEach(async () => {
     await closeMonitorPanel(win);
-    sandbox.restore();
   });
 
   it("opens from the Create new task row", async () => {
@@ -143,7 +133,8 @@ describe("Monitor panel create view", () => {
       const form = await openCreateView(contents);
 
       // pageUrls is seeded a render before the chip is drawn, so wait for it.
-      await TestUtils.waitForCondition(
+      await waitForChange(
+        form.shadowRoot,
         () => pageChips(form).length === 1,
         "Waiting for the seeded page to render as a chip"
       );
@@ -208,7 +199,7 @@ describe("Monitor panel create view", () => {
       await win.document.l10n.translateFragment(panel);
       Assert.equal(
         headerTitle(panel).textContent,
-        "Create new task",
+        "Create a task",
         "Header names the create view"
       );
       Assert.equal(
@@ -249,13 +240,17 @@ describe("Monitor panel create view", () => {
 });
 
 /**
- * Switches an open panel to the create view through its footer row.
+ * Switches an open panel to the create view. An empty panel offers this on its
+ * own button, and a populated one in the footer.
  *
  * @param {HTMLElement} contents - The panel's agent-monitor-panel element.
  * @returns {Promise<HTMLElement>} The rendered agent-monitor-item form.
  */
 async function openCreateView(contents) {
-  contents.shadowRoot.querySelector(".monitor-footer-row").click();
+  const create =
+    contents.shadowRoot.querySelector(".monitor-empty-watch") ??
+    contents.shadowRoot.querySelector(".monitor-footer-row");
+  create.click();
   await contents.updateComplete;
   const form = contents.shadowRoot.querySelector("agent-monitor-item");
   await form?.updateComplete;

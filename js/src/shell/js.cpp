@@ -1168,7 +1168,7 @@ static bool ShellInterruptCallback(JSContext* cx) {
 
     if (sc->interruptFunc.isObject()) {
       // We need to allow running the callback, which may be in the interrupted
-      // realm.
+      // compartment.
       js::AutoAllowScriptInInterrupt allowScript(cx);
 
       JSAutoRealm ar(cx, &sc->interruptFunc.toObject());
@@ -1203,9 +1203,10 @@ static bool ShellInterruptCallback(JSContext* cx) {
 
       RootedString str(cx, sc->interruptFunc.toString());
 
+      // This reports from the interrupted realm, so it must not run any code.
       Maybe<AutoReportException> are;
       if (!wasAlreadyThrowing) {
-        are.emplace(cx);
+        are.emplace(cx, JS::ErrorReportBuilder::NoSideEffects);
       }
 
       RootedObject glob(cx, NewStringInterruptCallbackGlobal(cx));
@@ -4061,10 +4062,10 @@ static bool CacheIRHealthReport(JSContext* cx, unsigned argc, Value* vp) {
 #endif /* JS_CACHEIR_SPEW */
 
 /* Pretend we can always preserve wrappers for dummy DOM objects. */
-static void DummyPreserveWrapperCallback(JSContext* cx, HandleObject obj) {}
+static void DummyPreserveWrapperCallback(JSContext* cx, JSObject* obj) {}
 
 /* Wrappers stay preserved for dummy DOM objects. */
-static bool DummyHasReleasedWrapperCallback(HandleObject obj) { return false; }
+static bool DummyHasReleasedWrapperCallback(JSObject* obj) { return false; }
 
 #ifdef FUZZING_JS_FUZZILLI
 static bool fuzzilli_hash(JSContext* cx, unsigned argc, Value* vp) {
@@ -5516,7 +5517,7 @@ static bool ParseModule(JSContext* cx, unsigned argc, Value* vp) {
 
   UniqueChars filename;
   CompileOptions options(cx);
-  JS::ModuleType moduleType = JS::ModuleType::JavaScript;
+  JS::ModuleType moduleType = JS::ModuleType::JavaScriptOrWasm;
   if (args.length() > 1) {
     if (!args[1].isString()) {
       const char* typeName = InformalValueTypeName(args[1]);
@@ -5565,7 +5566,7 @@ static bool ParseModule(JSContext* cx, unsigned argc, Value* vp) {
 
   RootedObject module(cx);
   switch (moduleType) {
-    case JS::ModuleType::JavaScript:
+    case JS::ModuleType::JavaScriptOrWasm:
     case JS::ModuleType::JSON: {
       if (!args[0].isString()) {
         const char* typeName = InformalValueTypeName(args[0]);
@@ -6449,9 +6450,7 @@ static bool FrontendTest(JSContext* cx, unsigned argc, Value* vp,
   size_t length = scriptContents->length();
 
   if (goal == frontend::ParseGoal::Module) {
-    // See frontend::CompileModule.
-    options.setForceStrictMode();
-    options.allowHTMLComments = false;
+    options.setModule();
   }
 
   if (dumpType == DumpType::Stencil) {
@@ -7939,7 +7938,7 @@ static void SingleStepCallback(void* arg, jit::Simulator* sim, void* pc) {
   state.lr = (void*)sim->getRegister(jit::Simulator::ra);
   state.fp = (void*)sim->getRegister(jit::Simulator::fp);
   // see WasmTailCallFPScratchReg and CollapseWasmFrameFast
-  state.tempFP = (void*)sim->getRegister(jit::Simulator::t3);
+  state.tempFP = (void*)sim->getRegister(jit::Simulator::t0);
 #  else
 #    error "NYI: Single-step profiling support"
 #  endif
@@ -11248,9 +11247,9 @@ js::shell::AutoReportException::~AutoReportException() {
     return;
   }
 
-  auto printError = [](JSContext* cx, auto& report, const auto& exnStack,
-                       const char* prefix = nullptr) {
-    if (!report.init(cx, exnStack, JS::ErrorReportBuilder::WithSideEffects)) {
+  auto printError = [&](JSContext* cx, auto& report, const auto& exnStack,
+                        const char* prefix = nullptr) {
+    if (!report.init(cx, exnStack, sniffingBehavior)) {
       fprintf(stderr, "out of memory initializing JS::ErrorReportBuilder\n");
       fflush(stderr);
       JS_ClearPendingException(cx);

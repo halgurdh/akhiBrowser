@@ -5,23 +5,6 @@
     <ID>BracesOnIfStatements:FullDisplayToolbar.kt$else</ID>
     <ID>BracesOnIfStatements:FullDisplayToolbar.kt$if</ID>
     <ID>BracesOnIfStatements:ParentBrowserMenuItem.kt$ParentBrowserMenuItem$if</ID>
-    <ID>ClassAcronymCasing:AMOAddonsProvider.kt$AMOAddonsProvider : AddonsProvider</ID>
-    <ID>ClassAcronymCasing:BrowserToolbarAction.kt$BrowserDisplayToolbarAction$ToolbarCFRDismissed : BrowserDisplayToolbarAction</ID>
-    <ID>ClassAcronymCasing:BrowserToolbarAction.kt$BrowserDisplayToolbarAction$ToolbarCFRShown : BrowserDisplayToolbarAction</ID>
-    <ID>ClassAcronymCasing:BrowserToolbarCFR.kt$BrowserToolbarCFR</ID>
-    <ID>ClassAcronymCasing:CFRPopup.kt$CFRPopup</ID>
-    <ID>ClassAcronymCasing:CFRPopup.kt$CFRPopupBackground</ID>
-    <ID>ClassAcronymCasing:CFRPopup.kt$CFRPopupProperties</ID>
-    <ID>ClassAcronymCasing:CFRPopupFullscreenLayout.kt$CFRPopupFullscreenLayout : AbstractComposeViewViewRootForInspector</ID>
-    <ID>ClassAcronymCasing:CFRPopupShape.kt$CFRPopupShape : Shape</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRBackground</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRColors</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRDefaults</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRPositionProvider : PopupPositionProvider</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRPositionProviderImpl : CFRPositionProvider</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRShape : Shape</ID>
-    <ID>ClassAcronymCasing:Choice.kt$Choice$CREATOR : Creator</ID>
-    <ID>ClassAcronymCasing:CreditCardUtils.kt$CreditCardIIN</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$AUDIO : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$EMAIL : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$GEO : HitResult</ID>
@@ -29,16 +12,8 @@
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$PHONE : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$UNKNOWN : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$VIDEO : HitResult</ID>
-    <ID>ClassAcronymCasing:HttpURLConnectionClient.kt$HttpURLConnectionClient : Client</ID>
-    <ID>ClassAcronymCasing:ICOIconDecoder.kt$ICOIconDecoder : ImageDecoder</ID>
-    <ID>ClassAcronymCasing:ParsedStructure.kt$ParsedStructure$CREATOR : Creator</ID>
-    <ID>ClassAcronymCasing:URLRenderer.kt$URLRenderer</ID>
-    <ID>ClassAcronymCasing:URLStringUtils.kt$URLStringUtils</ID>
-    <ID>ClassAcronymCasing:WebURLFinder.kt$WebURLFinder</ID>
     <ID>DisplayedTextCasing:IconsScreen.kt$uppercase()</ID>
     <ID>DisplayedTextCasing:StatusBadge.kt$uppercase()</ID>
-    <ID>ForbiddenSuppress:AMOAddonsProvider.kt$AMOAddonsProvider$@Suppress("CognitiveComplexMethod")</ID>
-    <ID>ForbiddenSuppress:AMOAddonsProvider.kt$AMOAddonsProvider$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:AbstractFetchDownloadService.kt$AbstractFetchDownloadService.&lt;no name provided&gt;$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:AcornColorGrid.kt$@Suppress("LongMethod", "MagicNumber")</ID>
     <ID>ForbiddenSuppress:AcornColorGrid.kt$@Suppress("LongParameterList", "LongMethod", "MagicNumber")</ID>
@@ -64,7 +39,6 @@
     <ID>ForbiddenSuppress:ByteArray.kt$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:ByteArray.kt$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:CFRPopupContent.kt$@Suppress("LongMethod", "CognitiveComplexMethod")</ID>
-    <ID>ForbiddenSuppress:CFRPopupShape.kt$CFRPopupShape$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:ClipboardHandler.kt$ClipboardHandler$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:ColorUtils.kt$ColorUtils$@SuppressWarnings("MagicNumber")</ID>
     <ID>ForbiddenSuppress:Constants.kt$@Suppress("MagicNumber", "TopLevelPropertyNaming")</ID>
@@ -100,9 +74,9 @@
     <ID>ForbiddenSuppress:ImageDecoder.kt$ImageDecoder.Companion.ImageMagicNumbers$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:InlineAutocompleteEditText.kt$InlineAutocompleteEditText$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:InlineAutocompleteEditText.kt$InlineAutocompleteEditText$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
-    <ID>ForbiddenSuppress:InlineAutocompleteTextField.kt$@Suppress("CognitiveComplexMethod", "ReturnCount")</ID>
     <ID>ForbiddenSuppress:InlineAutocompleteTextField.kt$@Suppress("LongMethod", "CyclomaticComplexMethod", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:InlineAutocompleteTextField.kt$@Suppress("LongParameterList", "CognitiveComplexMethod")</ID>
+    <ID>ForbiddenSuppress:InlineAutocompleteTextField.kt$AutocompleteInputConnection$@Suppress("CognitiveComplexMethod", "ReturnCount")</ID>
     <ID>ForbiddenSuppress:InputResultDetail.kt$InputResultDetail$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:LanguageModel.kt$LanguageModel.Companion$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:Lexer.kt$Lexer$@Suppress("CyclomaticComplexMethod")</ID>
@@ -153,7 +127,6 @@
     <ID>ForbiddenSuppress:WebExtensionReducer.kt$WebExtensionReducer$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:WebExtensionSupport.kt$WebExtensionSupport$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:WebPush.kt$WebPushSubscription$@Suppress("MagicNumber")</ID>
-    <ID>ForbiddenSuppress:WebURLFinder.kt$WebURLFinder.Companion$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:WorkManagerSyncManager.kt$WorkManagerSyncWorker$@Suppress("LongMethod", "CyclomaticComplexMethod")</ID>
     <ID>HardcodedPaddingUsage:AcornColorGrid.kt$(all = 12.dp)</ID>
     <ID>HardcodedPaddingUsage:AcornColorGrid.kt$(all = 8.dp)</ID>
@@ -174,9 +147,7 @@
     <ID>HardcodedPaddingUsage:ButtonsScreen.kt$(horizontal = 16.dp)</ID>
     <ID>HardcodedPaddingUsage:ButtonsScreen.kt$(vertical = 16.dp)</ID>
     <ID>HardcodedPaddingUsage:CFRPopupContent.kt$( end = if (showDismissButton) 24.dp else 16.dp // 8.dp extra padding to the "X" icon )</ID>
-    <ID>HardcodedPaddingUsage:CFRPopupContent.kt$( start = 16.dp, top = 16.dp + if (indicatorDirection == CFRPopup.IndicatorDirection.UP) { CFRPopup.DEFAULT_INDICATOR_HEIGHT.dp } else { 0.dp }, end = 16.dp, bottom = 16.dp + if (indicatorDirection == CFRPopup.IndicatorDirection.DOWN) { CFRPopup.DEFAULT_INDICATOR_HEIGHT.dp } else { 0.dp }, )</ID>
     <ID>HardcodedPaddingUsage:CFRPopupContent.kt$(end = 6.dp)</ID>
-    <ID>HardcodedPaddingUsage:CFRPopupContent.kt$(top = if (indicatorDirection == CFRPopup.IndicatorDirection.UP) 9.dp else 0.dp)</ID>
     <ID>HardcodedPaddingUsage:CheckmarkBadge.kt$(8.dp)</ID>
     <ID>HardcodedPaddingUsage:ColorsScreen.kt$(16.dp)</ID>
     <ID>HardcodedPaddingUsage:ColorsScreen.kt$(horizontal = 16.dp)</ID>
@@ -192,6 +163,10 @@
     <ID>HardcodedPaddingUsage:FlightSuggestion.kt$(end = 16.dp)</ID>
     <ID>HardcodedPaddingUsage:FlightSuggestion.kt$(horizontal = 8.dp)</ID>
     <ID>HardcodedPaddingUsage:FloatingActionButton.kt$(16.dp)</ID>
+    <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(16.dp)</ID>
+    <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(6.dp)</ID>
+    <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(start = 8.dp)</ID>
+    <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(vertical = 6.dp)</ID>
     <ID>HardcodedPaddingUsage:FullDisplayToolbar.kt$( start = when (browserActionsStart.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, top = TOOLBAR_PADDING_DP.dp, end = when (browserActionsEnd.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, bottom = when (gravity) { Top -&gt; TOOLBAR_PADDING_DP Bottom -&gt; if (browserActionsEnd.isEmpty()) NO_TOOLBAR_PADDING_DP else TOOLBAR_PADDING_DP }.dp, )</ID>
     <ID>HardcodedPaddingUsage:FullDisplayToolbar.kt$( start = when (pageActionsStart.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, top = NO_TOOLBAR_PADDING_DP.dp, end = when (pageActionsEnd.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, bottom = NO_TOOLBAR_PADDING_DP.dp, )</ID>
     <ID>HardcodedPaddingUsage:IconButton.kt$(all = 16.dp)</ID>
@@ -255,12 +230,12 @@
     <ID>MaterialTypographyUsage:AnimatedPillButton.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:AnimationLayer.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:BadgedIcon.kt$MaterialTheme.typography</ID>
+    <ID>MaterialTypographyUsage:FontSizeSlider.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:IPProtectionStateDebug.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:ImporterDialog.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:LoginPickerView.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:PasswordGeneratorPrompt.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:Tab.kt$MaterialTheme.typography</ID>
-    <ID>MaxLineLength:AMOAddonsProvider.kt$AMOAddonsProvider$"$serverURL/$API_VERSION/accounts/account/$collectionUser/collections/$collectionName/addons/"</ID>
     <ID>MaxLineLength:AddonUpdater.kt$AddonUpdaterWorker$"Error while trying to update extension $extensionId - status=${status.message}"</ID>
     <ID>MaxLineLength:BrowserStore.kt$BrowserStore$"Use a real instance instead. To verify behavior, use CaptureActionsMiddleware to assert dispatched actions, "</ID>
     <ID>MaxLineLength:ContextCompatDetector.kt$ContextCompatDetector.Companion$"Using this method can lead to crashes in older Android versions as newer features might not be available"</ID>
@@ -389,7 +364,6 @@
     <ID>UndocumentedPublicClass:TabsUseCases.kt$TabsUseCases$RemoveAllTabsUseCase</ID>
     <ID>UndocumentedPublicClass:ThreadUtils.kt$ThreadUtils</ID>
     <ID>UndocumentedPublicClass:Token.kt$Token$Type</ID>
-    <ID>UndocumentedPublicClass:URLStringUtils.kt$URLStringUtils</ID>
     <ID>UndocumentedPublicClass:WebAppManifest.kt$WebAppManifest.Icon$Purpose</ID>
     <ID>UndocumentedPublicFunction:AppLinksUseCases.kt$AppLinksUseCases.GetAppLinkRedirect$@Suppress("CyclomaticComplexMethod") operator fun invoke(url: String): AppLinkRedirect</ID>
     <ID>UndocumentedPublicFunction:Base64.kt$Base64$fun encodeToUriString(data: String)</ID>
@@ -461,7 +435,6 @@
     <ID>UndocumentedPublicFunction:GeckoEngineSessionState.kt$GeckoEngineSessionState.Companion$fun fromJSON(json: JSONObject): GeckoEngineSessionState</ID>
     <ID>UndocumentedPublicFunction:GeckoPermissionRequest.kt$GeckoPermissionRequest.Media.Companion$fun mapPermission(mediaSource: MediaSource): Permission</ID>
     <ID>UndocumentedPublicFunction:Headers.kt$fun List&lt;Header&gt;.toMutableHeaders()</ID>
-    <ID>UndocumentedPublicFunction:HttpURLConnectionClient.kt$HttpURLConnectionClient.Companion$fun getOrCreateCookieManager(): CookieManager</ID>
     <ID>UndocumentedPublicFunction:IconGenerator.kt$IconGenerator$fun generate(context: Context, request: IconRequest): Icon</ID>
     <ID>UndocumentedPublicFunction:IconPreprarer.kt$IconPreprarer$fun prepare(context: Context, request: IconRequest): IconRequest</ID>
     <ID>UndocumentedPublicFunction:IconProcessor.kt$IconProcessor$fun process( context: Context, request: IconRequest, resource: IconRequest.Resource?, icon: Icon, desiredSize: DesiredSize, ): Icon?</ID>

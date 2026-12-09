@@ -10,8 +10,6 @@ ChromeUtils.defineESModuleGetters(
   lazy,
   {
     ONNXPipeline: "chrome://global/content/ml/backends/ONNXPipeline.mjs",
-    LlamaCppPipeline:
-      "chrome://global/content/ml/backends/LlamaCppPipeline.mjs",
     PipelineOptions: "chrome://global/content/ml/EngineProcess.sys.mjs",
     OpenAIPipeline: "chrome://global/content/ml/backends/OpenAIPipeline.mjs",
     StaticEmbeddingsPipeline:
@@ -27,7 +25,7 @@ ChromeUtils.defineESModuleGetters(
  * @param {ArrayBuffer} wasm - The WebAssembly module required for execution.
  * @param {object} options - Configuration options for the pipeline.
  *
- * @returns {Promise<object>} A promise that resolves to the initialized pipeline.
+ * @returns {Promise<Backend>} A promise that resolves to the initialized pipeline.
  */
 export async function getBackend(consumer, wasm, options) {
   const pipelineOptions = new lazy.PipelineOptions(options);
@@ -42,9 +40,6 @@ export async function getBackend(consumer, wasm, options) {
       break;
     case "onnx-native":
       factory = lazy.ONNXPipeline.initialize;
-      break;
-    case "llama.cpp":
-      factory = lazy.LlamaCppPipeline.initialize;
       break;
     case "openai":
       factory = lazy.OpenAIPipeline.initialize;

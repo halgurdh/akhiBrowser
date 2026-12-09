@@ -33,6 +33,8 @@ import mozilla.components.browser.state.action.ContentAction.UpdateProgressActio
 import mozilla.components.browser.state.action.ContentAction.UpdateSecurityInfoAction
 import mozilla.components.browser.state.action.ContentAction.UpdateUrlAction
 import mozilla.components.browser.state.action.EngineAction
+import mozilla.components.browser.state.action.MediaSessionAction
+import mozilla.components.browser.state.action.PictureInPictureAction
 import mozilla.components.browser.state.action.ShareResourceAction
 import mozilla.components.browser.state.action.TabListAction.AddTabAction
 import mozilla.components.browser.state.action.TabListAction.RemoveTabAction
@@ -44,6 +46,7 @@ import mozilla.components.browser.state.search.RegionState
 import mozilla.components.browser.state.search.SearchEngine
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.ContentState
+import mozilla.components.browser.state.state.MediaSessionState
 import mozilla.components.browser.state.state.PictureInPictureSession
 import mozilla.components.browser.state.state.PictureInPictureWindowState
 import mozilla.components.browser.state.state.SearchState
@@ -86,6 +89,7 @@ import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.EngineSession.LoadUrlFlags
 import mozilla.components.concept.engine.ipprotection.ProxyState
 import mozilla.components.concept.engine.ipprotection.ServiceState
+import mozilla.components.concept.engine.media.PictureInPictureVideoDetails
 import mozilla.components.concept.engine.permission.SitePermissionsStorage
 import mozilla.components.concept.engine.prompt.ShareData
 import mozilla.components.concept.engine.utils.ABOUT_HOME_URL
@@ -104,7 +108,7 @@ import mozilla.components.feature.summarize.R as summariesR
 import mozilla.components.feature.tabs.TabsUseCases
 import mozilla.components.lib.publicsuffixlist.PublicSuffixList
 import mozilla.components.lib.state.Middleware
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import mozilla.components.support.test.middleware.CaptureActionsMiddleware
 import mozilla.components.support.test.robolectric.testContext
 import mozilla.components.support.utils.ClipboardHandler
@@ -122,6 +126,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mozilla.experiments.nimbus.NimbusEventStore
 import org.mozilla.fenix.GleanMetrics.Events
+import org.mozilla.fenix.GleanMetrics.Pip
 import org.mozilla.fenix.GleanMetrics.ReaderMode
 import org.mozilla.fenix.GleanMetrics.Translations
 import org.mozilla.fenix.NavGraphDirections
@@ -147,7 +152,7 @@ import org.mozilla.fenix.components.appstate.AppAction
 import org.mozilla.fenix.components.appstate.AppAction.CurrentTabClosed
 import org.mozilla.fenix.components.appstate.AppAction.SearchAction.SearchStarted
 import org.mozilla.fenix.components.appstate.AppAction.SnackbarAction.SnackbarDismissed
-import org.mozilla.fenix.components.appstate.AppAction.URLCopiedToClipboard
+import org.mozilla.fenix.components.appstate.AppAction.UrlCopiedToClipboard
 import org.mozilla.fenix.components.appstate.AppState
 import org.mozilla.fenix.components.appstate.OrientationMode.Landscape
 import org.mozilla.fenix.components.appstate.OrientationMode.Portrait
@@ -157,6 +162,7 @@ import org.mozilla.fenix.components.menu.CustomizedMenuInfo
 import org.mozilla.fenix.components.menu.CustomizedSectionInfo
 import org.mozilla.fenix.components.menu.MenuAccessPoint
 import org.mozilla.fenix.components.menu.MenuCustomizationRepository
+import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration
 import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration.LIBRARY_GROUP_ID
 import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration.TOOLS_GROUP_ID
 import org.mozilla.fenix.components.menu.configuration.FenixMenuItem
@@ -266,6 +272,7 @@ class BrowserToolbarMiddlewareTest {
         settings.isTabStripEnabled = false
         settings.enableHomepageAsNewTab = false
         settings.enableHomepageTrendingRecentSearch = false
+        settings.isMenuCustomizationScreenEnabled = false
     }
 
     @Test
@@ -389,7 +396,7 @@ class BrowserToolbarMiddlewareTest {
                 PageOrigin(
                     hint = R.string.search_hint,
                     title = null,
-                    url = URLStringUtils.toDisplayUrl(tab.getUrl()!!).toString(),
+                    url = UrlStringUtils.toDisplayUrl(tab.getUrl()!!).toString(),
                     contextualMenuOptions = ContextualMenuOption.entries,
                     onClick = OriginClicked,
                 )
@@ -777,7 +784,7 @@ class BrowserToolbarMiddlewareTest {
         toolbarStore.dispatch(CopyToClipboardClicked)
 
         assertEquals(currentTab.getUrl(), clipboard.text)
-        verify { appStore.dispatch(URLCopiedToClipboard) }
+        verify { appStore.dispatch(UrlCopiedToClipboard) }
         assertNotNull(Events.copyUrlTapped.testGetValue())
     }
 
@@ -803,7 +810,7 @@ class BrowserToolbarMiddlewareTest {
         toolbarStore.dispatch(CopyToClipboardClicked)
 
         assertEquals(currentTab.getUrl(), clipboard.text)
-        verify { appStore.dispatch(URLCopiedToClipboard) }
+        verify { appStore.dispatch(UrlCopiedToClipboard) }
         assertNotNull(Events.copyUrlTapped.testGetValue())
     }
 
@@ -829,7 +836,7 @@ class BrowserToolbarMiddlewareTest {
         toolbarStore.dispatch(CopyToClipboardClicked)
 
         assertEquals(currentTab.getUrl(), clipboard.text)
-        verify(exactly = 0) { appStore.dispatch(URLCopiedToClipboard) }
+        verify(exactly = 0) { appStore.dispatch(UrlCopiedToClipboard) }
         assertNotNull(Events.copyUrlTapped.testGetValue())
     }
 
@@ -3233,7 +3240,12 @@ class BrowserToolbarMiddlewareTest {
                         selectedTabId = currentTab.id,
                         pictureInPictureWindow =
                             PictureInPictureWindowState(
-                                session = PictureInPictureSession(currentTab.id, mockk<EngineSession>(relaxed = true))
+                                session =
+                                    PictureInPictureSession(
+                                        currentTab.id,
+                                        mockk<EngineSession>(relaxed = true),
+                                        PictureInPictureVideoDetails(videoWidth = 1920, videoHeight = 1080),
+                                    )
                             ),
                     )
                 )
@@ -3243,6 +3255,153 @@ class BrowserToolbarMiddlewareTest {
             testDispatcher.scheduler.advanceUntilIdle()
 
             assertNull(browserStore.state.pictureInPictureWindow.session)
+        }
+
+    @Test
+    fun `WHEN clicking the picture-in-picture button THEN the tap is recorded and the window is requested`() =
+        runTest(testDispatcher) {
+            val currentTab = createTab("test.com")
+            val browserStore = BrowserStore(BrowserState(tabs = listOf(currentTab), selectedTabId = currentTab.id))
+            val toolbarStore = buildStore(buildMiddleware(browserStore = browserStore))
+
+            toolbarStore.dispatch(PictureInPictureClicked(isActive = false))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(1, Pip.iconTapped.testGetValue()?.size)
+            assertEquals(currentTab.id, browserStore.state.pictureInPictureWindow.requestedTabId)
+        }
+
+    @Test
+    fun `GIVEN the video of the selected tab is in picture-in-picture WHEN clicking the picture-in-picture button THEN no tap is recorded`() =
+        runTest(testDispatcher) {
+            val currentTab = createTab("test.com")
+            val browserStore = BrowserStore(BrowserState(tabs = listOf(currentTab), selectedTabId = currentTab.id))
+            val toolbarStore = buildStore(buildMiddleware(browserStore = browserStore))
+
+            toolbarStore.dispatch(PictureInPictureClicked(isActive = true))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertNull(Pip.iconTapped.testGetValue())
+        }
+
+    @Test
+    fun `WHEN the picture-in-picture button is shown THEN its display is recorded once`() =
+        runTest(testDispatcher) {
+            val tab = createTab("test.com")
+            val currentTab = tab.copy(content = tab.content.copy(pictureInPictureAvailable = true))
+            val browserStore = BrowserStore(BrowserState(tabs = listOf(currentTab), selectedTabId = currentTab.id))
+            buildStore(buildMiddleware(browserStore = browserStore, settings = pictureInPictureSettings()))
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertNull(Pip.iconDisplayed.testGetValue())
+
+            browserStore.dispatch(MediaSessionAction.ActivatedMediaSessionAction(currentTab.id, mockk(relaxed = true)))
+            testDispatcher.scheduler.advanceUntilIdle()
+            browserStore.dispatch(ContentAction.UpdateTitleAction(currentTab.id, "title"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(1, Pip.iconDisplayed.testGetValue()?.size)
+        }
+
+    @Test
+    fun `GIVEN the picture-in-picture button was hidden WHEN it is shown again THEN its display is recorded again`() =
+        runTest(testDispatcher) {
+            val tab = createTab("test.com", mediaSessionState = MediaSessionState(mockk(relaxed = true)))
+            val currentTab = tab.copy(content = tab.content.copy(pictureInPictureAvailable = true))
+            val browserStore = BrowserStore(BrowserState(tabs = listOf(currentTab), selectedTabId = currentTab.id))
+            buildStore(buildMiddleware(browserStore = browserStore, settings = pictureInPictureSettings()))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            browserStore.dispatch(MediaSessionAction.DeactivatedMediaSessionAction(currentTab.id))
+            testDispatcher.scheduler.advanceUntilIdle()
+            browserStore.dispatch(MediaSessionAction.ActivatedMediaSessionAction(currentTab.id, mockk(relaxed = true)))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(2, Pip.iconDisplayed.testGetValue()?.size)
+        }
+
+    @Test
+    fun `GIVEN audio is playing without a video WHEN building the end page actions THEN there is no picture-in-picture button`() =
+        runTest(testDispatcher) {
+            val currentTab = createTab("test.com", mediaSessionState = MediaSessionState(mockk(relaxed = true)))
+            val browserStore = BrowserStore(BrowserState(tabs = listOf(currentTab), selectedTabId = currentTab.id))
+            val toolbarStore =
+                buildStore(buildMiddleware(browserStore = browserStore, settings = pictureInPictureSettings()))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertFalse(toolbarStore.hasPictureInPictureButton())
+        }
+
+    @Test
+    fun `GIVEN audio is playing WHEN a video starts playing THEN the picture-in-picture button is shown`() =
+        runTest(testDispatcher) {
+            val currentTab = createTab("test.com", mediaSessionState = MediaSessionState(mockk(relaxed = true)))
+            val browserStore = BrowserStore(BrowserState(tabs = listOf(currentTab), selectedTabId = currentTab.id))
+            val toolbarStore =
+                buildStore(buildMiddleware(browserStore = browserStore, settings = pictureInPictureSettings()))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            browserStore.dispatch(PictureInPictureAction.UpdateAvailabilityAction(currentTab.id, true))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertTrue(toolbarStore.hasPictureInPictureButton())
+        }
+
+    @Test
+    fun `GIVEN a video has played WHEN its media session ends THEN the picture-in-picture button is hidden`() =
+        runTest(testDispatcher) {
+            val tab = createTab("test.com", mediaSessionState = MediaSessionState(mockk(relaxed = true)))
+            val currentTab = tab.copy(content = tab.content.copy(pictureInPictureAvailable = true))
+            val browserStore = BrowserStore(BrowserState(tabs = listOf(currentTab), selectedTabId = currentTab.id))
+            val toolbarStore =
+                buildStore(buildMiddleware(browserStore = browserStore, settings = pictureInPictureSettings()))
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertTrue(toolbarStore.hasPictureInPictureButton())
+
+            browserStore.dispatch(MediaSessionAction.DeactivatedMediaSessionAction(currentTab.id))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertFalse(toolbarStore.hasPictureInPictureButton())
+        }
+
+    @Test
+    fun `GIVEN the video of the selected tab is in picture-in-picture WHEN its media session ends THEN the picture-in-picture button is kept`() =
+        runTest(testDispatcher) {
+            val tab = createTab("test.com", mediaSessionState = MediaSessionState(mockk(relaxed = true)))
+            val currentTab = tab.copy(content = tab.content.copy(pictureInPictureAvailable = true))
+            val browserStore =
+                BrowserStore(
+                    BrowserState(
+                        tabs = listOf(currentTab),
+                        selectedTabId = currentTab.id,
+                        pictureInPictureWindow =
+                            PictureInPictureWindowState(
+                                session =
+                                    PictureInPictureSession(
+                                        currentTab.id,
+                                        mockk<EngineSession>(relaxed = true),
+                                        PictureInPictureVideoDetails(videoWidth = 1920, videoHeight = 1080),
+                                    )
+                            ),
+                    )
+                )
+            val toolbarStore =
+                buildStore(buildMiddleware(browserStore = browserStore, settings = pictureInPictureSettings()))
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertTrue(toolbarStore.hasPictureInPictureButton())
+
+            browserStore.dispatch(MediaSessionAction.DeactivatedMediaSessionAction(currentTab.id))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertTrue(toolbarStore.hasPictureInPictureButton())
+        }
+
+    private fun pictureInPictureSettings() =
+        spyk(Settings(testContext)) { every { isPictureInPictureWindowAvailable } returns true }
+
+    private fun BrowserToolbarStore.hasPictureInPictureButton() =
+        state.displayState.pageActionsEnd.any {
+            (it as? ActionButtonRes)?.contentDescription == R.string.browser_toolbar_picture_in_picture ||
+                (it as? ActionButtonRes)?.contentDescription == R.string.browser_toolbar_picture_in_picture_close
         }
 
     @Test
@@ -3512,6 +3671,20 @@ class BrowserToolbarMiddlewareTest {
         }
 
     @Test
+    fun `GIVEN a tab groups notification WHEN the menu button is configured THEN it is highlighted`() =
+        runTest(testDispatcher) {
+            val appStore =
+                AppStore(
+                    initialState = AppState(supportedMenuNotifications = setOf(SupportedMenuNotifications.TabGroups))
+                )
+            val middleware = buildMiddleware(appStore = appStore)
+            val toolbarStore = buildStore(middleware)
+
+            val menuButton = toolbarStore.state.displayState.browserActionsEnd[2] as ActionButtonRes
+            assertEquals(expectedMenuButton(true), menuButton)
+        }
+
+    @Test
     fun `GIVEN the default browser notification is set for the menu WHEN the menu button is being configured THEN it is not highlighted`() =
         runTest(testDispatcher) {
             val appStore =
@@ -3578,7 +3751,7 @@ class BrowserToolbarMiddlewareTest {
     @Test
     fun `GIVEN the user hid the extensions item WHEN an extension update notification is added THEN the menu button is not highlighted`() =
         runTest(testDispatcher) {
-            settings.isToolsMenuCustomizationEnabled = true
+            settings.isMenuCustomizationScreenEnabled = true
             val sectionsInfoFlow =
                 MutableStateFlow<Map<String, CustomizedSectionInfo>?>(
                     mapOf(
@@ -3608,7 +3781,7 @@ class BrowserToolbarMiddlewareTest {
     @Test
     fun `GIVEN the extensions item is hidden and has an update pending WHEN the user shows it again THEN the menu button is highlighted`() =
         runTest(testDispatcher) {
-            settings.isToolsMenuCustomizationEnabled = true
+            settings.isMenuCustomizationScreenEnabled = true
             val sectionsInfoFlow =
                 MutableStateFlow<Map<String, CustomizedSectionInfo>?>(
                     mapOf(
@@ -3652,9 +3825,8 @@ class BrowserToolbarMiddlewareTest {
         }
 
     @Test
-    fun `GIVEN the tools menu customization is off WHEN an item with a notification was hidden THEN the menu button is highlighted`() =
+    fun `GIVEN menu customization is off WHEN an item with a notification was hidden THEN the menu button is highlighted`() =
         runTest(testDispatcher) {
-            settings.isToolsMenuCustomizationEnabled = false
             val sectionsInfo =
                 mapOf(
                     TOOLS_GROUP_ID to
@@ -3678,11 +3850,124 @@ class BrowserToolbarMiddlewareTest {
             assertTrue((middleware.buildAction(toolbarAction = ToolbarAction.Menu) as ActionButtonRes).highlighted)
         }
 
+    @Test
+    fun `GIVEN a downloads notification WHEN the menu customization is not read yet THEN the menu button is not highlighted until it is read`() =
+        runTest(testDispatcher) {
+            settings.isMenuCustomizationScreenEnabled = true
+            val appStore =
+                AppStore(
+                    initialState = AppState(supportedMenuNotifications = setOf(SupportedMenuNotifications.Downloads))
+                )
+            val customizedMenuInfoFlow = MutableStateFlow<CustomizedMenuInfo?>(null)
+            val middleware =
+                buildMiddleware(
+                    appStore = appStore,
+                    menuCustomizationRepository =
+                        menuCustomizationRepository(customizedMenuInfo = customizedMenuInfoFlow),
+                )
+            val toolbarStore = buildStore(middleware)
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                expectedMenuButton(false),
+                toolbarStore.state.displayState.browserActionsEnd[2] as ActionButtonRes,
+            )
+
+            customizedMenuInfoFlow.value =
+                CustomizedMenuInfo(
+                    visibleSectionIds = listOf(LIBRARY_GROUP_ID, TOOLS_GROUP_ID),
+                    hiddenSectionIds = emptyList(),
+                )
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(
+                expectedMenuButton(true),
+                toolbarStore.state.displayState.browserActionsEnd[2] as ActionButtonRes,
+            )
+        }
+
+    @Test
+    fun `GIVEN the menu customization screen is off and a downloads notification WHEN the menu customization is not read yet THEN the menu button is highlighted`() =
+        runTest(testDispatcher) {
+            val appStore =
+                AppStore(
+                    initialState = AppState(supportedMenuNotifications = setOf(SupportedMenuNotifications.Downloads))
+                )
+            val customizedMenuInfoFlow = MutableStateFlow<CustomizedMenuInfo?>(null)
+            val middleware =
+                buildMiddleware(
+                    appStore = appStore,
+                    menuCustomizationRepository =
+                        menuCustomizationRepository(customizedMenuInfo = customizedMenuInfoFlow),
+                )
+            val toolbarStore = buildStore(middleware)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(
+                expectedMenuButton(true),
+                toolbarStore.state.displayState.browserActionsEnd[2] as ActionButtonRes,
+            )
+        }
+
+    @Test
+    fun `GIVEN menu customization is on and an extension update notification WHEN the menu sections are read before the tools items THEN the menu button is highlighted only after both are read`() =
+        runTest(testDispatcher) {
+            settings.isMenuCustomizationScreenEnabled = true
+            val appStore =
+                AppStore(
+                    initialState =
+                        AppState(supportedMenuNotifications = setOf(SupportedMenuNotifications.ExtensionUpdate))
+                )
+            val customizedMenuInfoFlow = MutableStateFlow<CustomizedMenuInfo?>(null)
+            val sectionsInfoFlow = MutableStateFlow<Map<String, CustomizedSectionInfo>?>(null)
+            val middleware =
+                buildMiddleware(
+                    appStore = appStore,
+                    menuCustomizationRepository =
+                        menuCustomizationRepository(
+                            sectionsInfo = sectionsInfoFlow,
+                            customizedMenuInfo = customizedMenuInfoFlow,
+                        ),
+                )
+            val toolbarStore = buildStore(middleware)
+
+            customizedMenuInfoFlow.value =
+                BrowserMenuConfiguration.defaultMenuInfo(isToolbarAtBottom = false, isExpandedToolbarEnabled = false)
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                expectedMenuButton(false),
+                toolbarStore.state.displayState.browserActionsEnd[2] as ActionButtonRes,
+            )
+
+            sectionsInfoFlow.value =
+                mapOf(
+                    TOOLS_GROUP_ID to
+                        CustomizedSectionInfo(
+                            sectionId = TOOLS_GROUP_ID,
+                            items =
+                                listOf(
+                                    CustomizedItemInfo(FenixMenuItem.Bookmark.id),
+                                    CustomizedItemInfo(FenixMenuItem.Extensions.id),
+                                ),
+                            hiddenItems = emptyList(),
+                        )
+                )
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(
+                expectedMenuButton(true),
+                toolbarStore.state.displayState.browserActionsEnd[2] as ActionButtonRes,
+            )
+        }
+
     private fun menuCustomizationRepository(
-        sectionsInfo: MutableStateFlow<Map<String, CustomizedSectionInfo>?>
+        sectionsInfo: MutableStateFlow<Map<String, CustomizedSectionInfo>?> = MutableStateFlow(emptyMap()),
+        customizedMenuInfo: MutableStateFlow<CustomizedMenuInfo?> =
+            MutableStateFlow(
+                BrowserMenuConfiguration.defaultMenuInfo(isToolbarAtBottom = false, isExpandedToolbarEnabled = false)
+            ),
     ): MenuCustomizationRepository {
         val repository: MenuCustomizationRepository = mockk()
-        every { repository.customizedMenuInfo } returns MutableStateFlow(null)
+        every { repository.customizedMenuInfo } returns customizedMenuInfo
         every { repository.customizedSectionsInfo } returns sectionsInfo
         return repository
     }

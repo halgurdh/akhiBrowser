@@ -540,10 +540,8 @@ AnchorPosDefaultAnchorCache::AnchorPosDefaultAnchorCache(
     : mAnchor{aAnchor}, mScrollContainer{aScrollContainer} {
   MOZ_ASSERT_IF(
       aAnchor,
-      nsLayoutUtils::GetNearestScrollContainerFrame(
-          const_cast<nsContainerFrame*>(aAnchor->GetParent()),
-          nsLayoutUtils::SCROLLABLE_SAME_DOC |
-              nsLayoutUtils::SCROLLABLE_INCLUDE_HIDDEN) == mScrollContainer);
+      AnchorPositioningUtils::GetNearestScrollFrame(aAnchor).mScrollContainer ==
+          aScrollContainer);
 }
 
 nsIFrame* AnchorPositioningUtils::FindFirstAcceptableAnchor(
@@ -599,8 +597,20 @@ static const nsIFrame* GetAnchorOf(const nsIFrame* aPositioned,
                                    uint32_t aFrameTreeDepth) {
   const auto* presShell = aPositioned->PresShell();
   MOZ_ASSERT(presShell, "No PresShell for frame?");
-  return presShell->GetAnchorPosAnchor(aAnchorName, aPositioned,
-                                       aFrameTreeDepth);
+  auto* anchor =
+      presShell->GetAnchorPosAnchor(aAnchorName, aPositioned, aFrameTreeDepth);
+  if (anchor) {
+    const auto* positionedCb = aPositioned->GetParent();
+    // Mark up to the positioned frame's containing block, to avoid marking
+    // up the chain as much as possible.
+    // Frame traversal is ok because we already know this is a valid anchor.
+    // Note(dshin, bug 1985654): See bug for why `GetContainingBlock` is not
+    // suitable for this.
+    for (auto* f = anchor; f && f != positionedCb; f = f->GetParent()) {
+      f->SetMaybeAnchorPosAnchorOrAncestorOf();
+    }
+  }
+  return anchor;
 }
 
 Maybe<nsRect> AnchorPositioningUtils::GetAnchorPosRect(
@@ -872,6 +882,26 @@ nsRect AnchorPositioningUtils::AdjustAbsoluteContainingBlockRectForPositionArea(
   return res;
 }
 
+static const nsIFrame* GetScrollCompensatedAnchor(const nsIFrame* aAnchor) {
+  const auto* chainedData =
+      AnchorPositioningUtils::GetAnchorReferenceData(aAnchor);
+  if (!chainedData) {
+    return nullptr;
+  }
+
+  if (!chainedData->mDefaultAnchorName) {
+    return nullptr;
+  }
+
+  if (chainedData->CompensatingForScrollAxes().isEmpty()) {
+    return nullptr;
+  }
+
+  return aAnchor->PresShell()->GetAnchorPosAnchor(
+      {chainedData->mDefaultAnchorName, chainedData->mAnchorTreeScope}, aAnchor,
+      chainedData->mFrameTreeDepth);
+}
+
 AnchorPositioningUtils::NearestScrollFrameInfo
 AnchorPositioningUtils::GetNearestScrollFrame(const nsIFrame* aFrame) {
   if (!aFrame) {
@@ -884,9 +914,25 @@ AnchorPositioningUtils::GetNearestScrollFrame(const nsIFrame* aFrame) {
     if (f->IsScrollContainerOrSubclass()) {
       return {f, DistanceToNearestScrollContainer{distance}};
     }
+    if (const auto* anchor = GetScrollCompensatedAnchor(f)) {
+      // We scroll with whatever scroller this anchor scrolls with.
+      return GetNearestScrollFrame(anchor);
+    }
     distance++;
   }
   return {nullptr, {}};
+}
+
+// Returns true if aFrame's rect in aContainingBlock's coordinate space must be
+// mapped through transforms, i.e. aFrame or one of its ancestors below
+// aContainingBlock is transformed. aContainingBlock's own transform is not
+// considered, because it applies to the positioned frame too.
+static bool FollowsTransforms(const nsIFrame* aFrame,
+                              const nsIFrame* aContainingBlock) {
+  return StaticPrefs::
+             layout_css_anchor_positioning_follows_transforms_enabled() &&
+         nsLayoutUtils::IsProperAncestorFrame(aContainingBlock, aFrame) &&
+         nsLayoutUtils::IsTransformed(aFrame, aContainingBlock);
 }
 
 nsPoint AnchorPositioningUtils::GetScrollOffsetFor(
@@ -902,7 +948,27 @@ nsPoint AnchorPositioningUtils::GetScrollOffsetFor(
   // scroll offset is how far the anchor has since scrolled relative to the
   // absolute containing block.
   const auto* absCB = aPositioned->GetParent();
-  const nsPoint offset = anchor->GetScrollOffsetTo(absCB);
+  const nsPoint offset = [&]() {
+    if (!FollowsTransforms(anchor, absCB)) {
+      return anchor->GetScrollOffsetTo(absCB);
+    }
+
+    // Scrolling only translates the anchor rect in the absolute containing
+    // block's space without changing its size, so the difference between the
+    // top-left corners of the scroll-ignoring rect and the actual rect is the
+    // scroll offset with transforms considered.
+    //
+    // TODO(bug 2099519): With a 3D transform and perspective, scrolling can
+    // change the size of the anchor rect, so the result is only an
+    // approximation.
+    const nsRect rect = anchor->GetRectRelativeToSelf();
+    const nsRect ignoringScroll = nsLayoutUtils::TransformFrameRectToAncestor(
+        anchor, rect, absCB, nullptr, nullptr,
+        TransformMatrixFlag::IgnoreScrolling);
+    const nsRect actual =
+        nsLayoutUtils::TransformFrameRectToAncestor(anchor, rect, absCB);
+    return ignoringScroll.TopLeft() - actual.TopLeft();
+  }();
   return nsPoint(aAxes.contains(PhysicalAxis::Horizontal) ? offset.x : 0,
                  aAxes.contains(PhysicalAxis::Vertical) ? offset.y : 0);
 }
@@ -1108,18 +1174,11 @@ nsIFrame* AnchorPositioningUtils::GetAnchorThatFrameScrollsWith(
 }
 
 using AffectedAnchor = AnchorPosDefaultAnchorCache;
-using AppliedShifts = nsTHashMap<nsIFrame*, nsPoint>;
-struct ScrollShifts {
-  nsPoint mScrollCompensatedDelta;
-  nsPoint mChainedDelta;
-
-  nsPoint Sum() const { return mChainedDelta + mScrollCompensatedDelta; }
-};
-
-static ScrollShifts FindScrollCompensatedAnchorShift(
+using AnchorScrollers = nsTHashMap<const nsIFrame*, const nsIFrame*>;
+static AffectedAnchor GetScrollAffectingAnchorInfo(
     const PresShell* aPresShell, const nsIFrame* aPositioned,
     const AnchorPosReferenceData& aReferenceData,
-    const AppliedShifts& aAppliedShifts,
+    const AnchorScrollers& aAnchorScrollers,
     AnchorPosAnchorTopLayerIndexCache& aTopLayerIndexCache) {
   MOZ_ASSERT(aPositioned->IsAbsolutelyPositioned(),
              "Anchor positioned frame is not absolutely positioned?");
@@ -1128,72 +1187,67 @@ static ScrollShifts FindScrollCompensatedAnchorShift(
     return {};
   }
   const StyleCascadeLevel& anchorTreeScope = aReferenceData.mAnchorTreeScope;
-  auto* defaultAnchor = aPresShell->GetAnchorPosAnchor(
+  const auto* defaultAnchor = aPresShell->GetAnchorPosAnchor(
       {defaultAnchorName, anchorTreeScope}, aPositioned,
       aReferenceData.mFrameTreeDepth, &aTopLayerIndexCache);
   if (!defaultAnchor) {
     return {};
   }
-  // HACK(dshin, Bug 1999954): This is a workaround. While we try to lay out
-  // against the scroll-ignored position of an anchor, chain anchored frames
-  // end up containing scroll offset in their position. For now, walk the chain
-  // to account for those deltas too.
-  const nsPoint chainedDelta = [&]() -> nsPoint {
-    if (!defaultAnchor->StylePosition()->CanHaveDefaultAnchor()) {
-      return {};
-    }
-    const auto* referenceData =
-        defaultAnchor->GetProperty(nsIFrame::AnchorPosReferences());
-    if (!referenceData) {
-      return {};
-    }
-    if (auto delta = aAppliedShifts.Lookup(defaultAnchor)) {
-      // If we've gone through this anchor already, grab the delta we've
-      // applied already (if any), since otherwise
-      // FindScrollCompensatedAnchorShift will end up being zero anyways.
-      return *delta;
-    }
-    return FindScrollCompensatedAnchorShift(aPresShell, defaultAnchor,
-                                            *referenceData, aAppliedShifts,
-                                            aTopLayerIndexCache)
-        .Sum();
-  }();
 
-  const nsPoint scrollCompensatedDelta = [&]() -> nsPoint {
-    const auto compensatingForScroll =
-        aReferenceData.CompensatingForScrollAxes();
-    if (compensatingForScroll.isEmpty()) {
-      return {};
-    }
-    const auto* scrollContainer =
-        AnchorPositioningUtils::GetNearestScrollFrame(defaultAnchor)
-            .mScrollContainer;
-    if (!scrollContainer) {
-      return nsPoint();
-    }
-    const auto offset = AnchorPositioningUtils::GetScrollOffsetFor(
-        compensatingForScroll, aPositioned,
-        AffectedAnchor{defaultAnchor, scrollContainer});
-    return offset - aReferenceData.AppliedScrollShift();
-  }();
-  return {scrollCompensatedDelta, chainedDelta};
+  const auto compensatingForScroll = aReferenceData.CompensatingForScrollAxes();
+  if (compensatingForScroll.isEmpty()) {
+    return {};
+  }
+
+  if (auto scrollContainer = aAnchorScrollers.Lookup(defaultAnchor)) {
+    return {defaultAnchor, *scrollContainer};
+  }
+
+  if (const auto* chainedData =
+          AnchorPositioningUtils::GetAnchorReferenceData(defaultAnchor)) {
+    // TODO(dshin, bug 2101697): Should look into how scrolling should get
+    // handled if the chain is "broken" (i.e. An anchor lookup fails)
+    return GetScrollAffectingAnchorInfo(aPresShell, defaultAnchor, *chainedData,
+                                        aAnchorScrollers, aTopLayerIndexCache);
+  }
+
+  const auto* scrollContainer =
+      AnchorPositioningUtils::GetNearestScrollFrame(defaultAnchor)
+          .mScrollContainer;
+  return {defaultAnchor, scrollContainer};
+}
+
+static nsPoint FindScrollCompensatedAnchorShift(
+    const PresShell* aPresShell, const nsIFrame* aPositioned,
+    const AnchorPosReferenceData& aReferenceData,
+    AnchorScrollers& aAnchorScrollers,
+    AnchorPosAnchorTopLayerIndexCache& aTopLayerIndexCache) {
+  const auto info =
+      GetScrollAffectingAnchorInfo(aPresShell, aPositioned, aReferenceData,
+                                   aAnchorScrollers, aTopLayerIndexCache);
+
+  if (!info.mAnchor || !info.mScrollContainer) {
+    return {};
+  }
+  aAnchorScrollers.InsertOrUpdate(info.mAnchor, info.mScrollContainer);
+  const auto offset = AnchorPositioningUtils::GetScrollOffsetFor(
+      aReferenceData.CompensatingForScrollAxes(), aPositioned, info);
+  return offset - aReferenceData.AppliedScrollShift();
 }
 
 // https://drafts.csswg.org/css-anchor-position-1/#default-scroll-shift
 static void UpdateScrollShift(
     PresShell* aPresShell, nsIFrame* aPositioned,
     AnchorPosReferenceData& aReferenceData, OverflowChangedTracker& aOct,
-    AppliedShifts& aAppliedShifts,
+    AnchorScrollers& aAnchorScrollers,
     AnchorPosAnchorTopLayerIndexCache& aTopLayerIndexCache) {
-  const auto scrollShifts =
+  const auto delta =
       FindScrollCompensatedAnchorShift(aPresShell, aPositioned, aReferenceData,
-                                       aAppliedShifts, aTopLayerIndexCache);
-  auto delta = scrollShifts.Sum();
+                                       aAnchorScrollers, aTopLayerIndexCache);
   if (delta == nsPoint()) {
     aReferenceData.MaybeRememberScrollOffset();
     return;
   }
-  aAppliedShifts.InsertOrUpdate(aPositioned, delta);
   // APZ-handled scrolling may skip scheduling of paint for the relevant
   // scroll container - We need to ensure that we schedule a paint for this
   // positioned frame. Could theoretically do this when deciding to skip
@@ -1202,7 +1256,7 @@ static void UpdateScrollShift(
   // possible as to what gets scheduled to paint.
   aPositioned->SchedulePaint();
   if (!aReferenceData.CompensatingForScrollAxes().isEmpty()) {
-    aReferenceData.mDefaultScrollShift += scrollShifts.mScrollCompensatedDelta;
+    aReferenceData.mDefaultScrollShift += delta;
   }
   aReferenceData.MaybeRememberScrollOffset();
 #ifdef ACCESSIBILITY
@@ -1378,7 +1432,7 @@ bool AnchorPositioningUtils::TriggerLayoutOnOverflow(PresShell* aPresShell,
   bool didLayoutPositionedItems = false;
 
   OverflowChangedTracker oct;
-  AppliedShifts appliedShifts;
+  AnchorScrollers anchorScrollers;
   AnchorPosAnchorTopLayerIndexCache topLayerCache;
   for (auto* positioned : aPresShell->GetAnchorPosPositioned()) {
     AnchorPosReferenceData* referencedAnchors =
@@ -1389,7 +1443,7 @@ bool AnchorPositioningUtils::TriggerLayoutOnOverflow(PresShell* aPresShell,
 
     if (aFirstIteration) {
       UpdateScrollShift(aPresShell, positioned, *referencedAnchors, oct,
-                        appliedShifts, topLayerCache);
+                        anchorScrollers, topLayerCache);
     }
 
     if (TriggerFallbackReflow(aPresShell, positioned, *referencedAnchors, oct,
@@ -1462,11 +1516,8 @@ auto AnchorPositioningUtils::GetCombinedFragmentRects(
 
   bool isPaginated = aFrame->PresContext()->IsPaginated();
 
-  const bool applyTransform =
-      StaticPrefs::layout_css_anchor_positioning_follows_transforms_enabled() &&
-      aApplyTransform == ApplyTransform::Yes &&
-      nsLayoutUtils::IsProperAncestorFrame(aContainingBlock, aFrame) &&
-      nsLayoutUtils::IsTransformed(aFrame, aContainingBlock);
+  const bool applyTransform = aApplyTransform == ApplyTransform::Yes &&
+                              FollowsTransforms(aFrame, aContainingBlock);
 
   // Lazy getter for aFrame's page-frame ancestor, if any.
   Maybe<const nsIFrame*> maybePageFrame;
@@ -1505,7 +1556,7 @@ auto AnchorPositioningUtils::GetCombinedFragmentRects(
           TransformMatrixFlag::IgnoreScrolling);
     }
     return aContinuation->GetRectRelativeToSelf() +
-           aContinuation->GetOffsetToIgnoringScrollingAndSticky(
+           aContinuation->GetOffsetToIgnoringScrollingAndScrollAffecting(
                aContainingBlock);
   };
 
@@ -1550,7 +1601,8 @@ nsRect AnchorPositioningUtils::ReassembleAnchorRect(
     // fragRect.mRect is in matching containing block's coordinate space.
     // Translate the rect back to aContainingBlock's coordinate space.
     return fragRect.mRect +
-           matchingCB->GetOffsetToIgnoringScrollingAndSticky(aContainingBlock);
+           matchingCB->GetOffsetToIgnoringScrollingAndScrollAffecting(
+               aContainingBlock);
   }
   // Ok, we need to reassemble the unfragmented size and position of the anchor,
   // by stacking up the containing block in block direction.
@@ -1648,6 +1700,15 @@ nsRect AnchorPositioningUtils::ReassembleAnchorRect(
 const dom::ShadowRoot* AnchorPositioningUtils::GetShadowRootForTreeScope(
     const dom::Element& aElement, const StyleCascadeLevel& aTreeScope) {
   return Servo_GetShadowRootForScoped(&aElement, aTreeScope);
+}
+
+const AnchorPosReferenceData* AnchorPositioningUtils::GetAnchorReferenceData(
+    const nsIFrame* aFrame) {
+  if (!aFrame->IsAbsolutelyPositioned() ||
+      !aFrame->StylePosition()->CanHaveDefaultAnchor()) {
+    return nullptr;
+  }
+  return aFrame->GetProperty(nsIFrame::AnchorPosReferences());
 }
 
 }  // namespace mozilla

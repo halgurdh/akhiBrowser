@@ -5,18 +5,24 @@
 package org.mozilla.fenix.home.sports.ui
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import mozilla.components.compose.base.button.OutlinedButton
 import mozilla.components.compose.base.theme.layout.AcornWindowSize
 import org.mozilla.fenix.R
 import org.mozilla.fenix.components.appstate.sports.SportsWidgetState
+import org.mozilla.fenix.home.sports.LiveMatchRefreshSource
 import org.mozilla.fenix.home.sports.MatchCard as MatchCardState
 import org.mozilla.fenix.home.sports.MatchStatus
 import org.mozilla.fenix.home.sports.SportCardErrorState
@@ -40,44 +46,51 @@ private const val FULL_WIDTH_FRACTION = 1f
  * @param onMatchClicked Invoked when the match is clicked.
  * @param onMatchesAndResults Invoked when "Matches and Results" menu item is selected.
  * @param onWallpapers Invoked when "Wallpapers" menu item is selected.
- * @param onShare Invoked when "Share" menu item is selected.
+ * @param onShare Invoked with the label of the visible match card when "Share" menu item is selected.
  * @param onRemove Invoked when "Remove widget" menu item is selected.
+ * @param onFullCalendarClicked Invoked when "Full calendar" is clicked.
+ * @param onShown Invoked once when the widget is shown on the homepage.
  */
 @Suppress("LongParameterList")
 @Composable
 fun SportsWidget(
     state: SportsWidgetState,
     modifier: Modifier = Modifier,
-    onRefresh: () -> Unit = {},
+    onRefresh: (LiveMatchRefreshSource) -> Unit = {},
     onMatchClicked: () -> Unit = {},
     onMatchesAndResults: () -> Unit = {},
     onWallpapers: () -> Unit = {},
-    onShare: () -> Unit = {},
+    onShare: (label: String?) -> Unit = {},
     onRemove: () -> Unit = {},
+    onFullCalendarClicked: () -> Unit = {},
+    onShown: () -> Unit = {},
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val widthFraction =
         if (AcornWindowSize.isLargeWindow() || isLandscape) WIDE_LAYOUT_WIDTH_FRACTION else FULL_WIDTH_FRACTION
 
     val pages =
-        remember(state.matchCards, state.errorState, onRefresh, onMatchClicked) {
+        remember(state.matchCards, state.errorState, onRefresh, onMatchClicked, onFullCalendarClicked) {
             sportsWidgetPages(
                 matchCards = state.matchCards,
                 errorState = state.errorState,
                 onRefresh = onRefresh,
                 onMatchClicked = onMatchClicked,
+                onFullCalendarClicked = onFullCalendarClicked,
             )
         }
 
+    SideEffect(Unit) { onShown() }
+
     SportsCardPager(
         pages = pages.pages,
-        header = {
+        header = { currentPage ->
             SportsWidgetHeader(
-                teamName = stringResource(R.string.wrex_widget_team_name),
+                teamName = stringResource(R.string.wrexham_afc_team_name),
                 drawableResId = R.drawable.team_badge_wrexham,
                 onMatchesAndResults = onMatchesAndResults,
                 onWallpapers = onWallpapers,
-                onShare = onShare,
+                onShare = { onShare(currentPage?.label) },
                 onRemove = onRemove,
             )
         },
@@ -104,8 +117,9 @@ internal data class SportsWidgetPages(
 internal fun sportsWidgetPages(
     matchCards: List<MatchCardState>,
     errorState: SportCardErrorState?,
-    onRefresh: () -> Unit,
+    onRefresh: (LiveMatchRefreshSource) -> Unit,
     onMatchClicked: () -> Unit,
+    onFullCalendarClicked: () -> Unit,
 ): SportsWidgetPages {
     val hasLiveMatch = matchCards.any { card -> card.matches.any { it.matchStatus.isLive() } }
 
@@ -125,15 +139,29 @@ internal fun sportsWidgetPages(
     return SportsWidgetPages(
         pages =
             matchCards.map { card ->
-                SportsPage(type = SportsCardType.MATCH, key = card.pagerKey()) { pageNumber, pageCount ->
-                    MatchCard(
-                        state = card,
-                        errorState = errorState,
-                        onRefresh = { onRefresh() },
-                        onMatchClicked = onMatchClicked,
-                        pageNumber = pageNumber,
-                        pageCount = pageCount,
-                    )
+                SportsPage(type = SportsCardType.MATCH, key = card.pagerKey(), label = card.label) {
+                    pageNumber,
+                    pageCount ->
+                    Column {
+                        MatchCard(
+                            state = card,
+                            errorState = errorState,
+                            onRefresh = onRefresh,
+                            onMatchClicked = onMatchClicked,
+                            pageNumber = pageNumber,
+                            pageCount = pageCount,
+                        )
+
+                        if (pageNumber == pageCount) {
+                            OutlinedButton(
+                                text = stringResource(R.string.wrex_widget_full_calendar),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = onFullCalendarClicked,
+                            )
+
+                            Spacer(Modifier.height(FirefoxTheme.layout.space.static150))
+                        }
+                    }
                 }
             },
         initialPage = initialMatchPage(matchCards),

@@ -1,15 +1,12 @@
+# Smart Window get_page_content tool failure and page metadata tests.
 [DEFAULT]
-prefs = [
-  # head.js sets this only during each test; model requests from the Smart
-  # Window new tab page outside one, as in verify reruns, must stay local too.
-  "browser.smartwindow.endpoint=http://localhost:0/v1",
-]
 support-files = [
   "head.js",
-  "../head.js",
-]
-skip-if = [
-  "os == 'linux' && os_version == '24.04' && arch == 'x86_64' && tsan", # Bug 2057552
+  "../head-common.js",
 ]
 
 ["browser_get_page_content_errors.js"]
+
+["browser_get_page_content_metadata.js"]
+
+["browser_smartwindow_get_page_content_timeout.js"]

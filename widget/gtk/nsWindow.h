@@ -218,6 +218,7 @@ class nsWindow : public nsIWidget {
   LayoutDeviceIntSize GetClientSize() override;
   LayoutDeviceIntPoint GetClientOffset() override;
   LayoutDeviceIntPoint GetScreenEdgeSlop() override;
+  DesktopIntMargin GetClientMarginUnscaled() const;
   nsresult GetRestoredBounds(LayoutDeviceIntRect&) override;
   bool PersistClientBounds() const override { return true; }
   LayoutDeviceIntMargin NormalSizeModeClientToWindowMargin() override;
@@ -251,16 +252,11 @@ class nsWindow : public nsIWidget {
     // CSD decorations and system titlebar size on X11.
     DesktopIntMargin mClientMargin;
 
-    static Bounds Compute(const nsWindow*);
-#ifdef MOZ_X11
-    static Bounds ComputeX11(const nsWindow*);
-#endif
-#ifdef MOZ_WAYLAND
-    static Bounds ComputeWayland(const nsWindow*);
-#endif
     static DesktopIntMargin ComputeCSDMargin(GtkWidget* aShell,
                                              GtkWidget* aChild);
   };
+  virtual Bounds ComputeBounds() = 0;
+
   void SchedulePendingBounds();
   void MaybeRecomputeBounds();
 
@@ -297,6 +293,9 @@ class nsWindow : public nsIWidget {
   gint ConvertBorderStyles(BorderStyle aStyle);
 
   mozilla::widget::IMContextWrapper* GetIMContext() const { return mIMContext; }
+  already_AddRefed<nsIGtkIMETester> AttachGtkIMEEmulator(
+      nsIGtkIMContextEmulator* aEmulator) final;
+  void DetachGtkIMEEmulator(nsIGtkIMContextEmulator* aEmulator) final;
 
   bool DispatchCommandEvent(nsAtom* aCommand);
 
@@ -393,6 +392,8 @@ class nsWindow : public nsIWidget {
   bool IsPopup() const;
   bool IsWaylandPopup() const;
   bool IsDragPopup() { return mIsDragPopup; };
+  bool ToplevelUsesCSD() const;
+  bool HasReceivedSizeAllocate() const { return mHasReceivedSizeAllocate; }
 
   nsAutoCString GetDebugTag() const;
 
@@ -400,7 +401,8 @@ class nsWindow : public nsIWidget {
                          const LayoutDeviceIntPoint& aRefPoint, guint aTime);
   static void UpdateDragStatus(GdkDragContext* aDragContext,
                                nsIDragService* aDragService);
-  void SetDragSource(GdkDragContext* aSourceDragContext);
+  // Keep a popup open while a GTK drag we started from it runs (Wayland).
+  void SetIsDragSource(bool aIsDragSource);
 
   WidgetEventTime GetWidgetEventTime(guint32 aEventTime);
   mozilla::TimeStamp GetEventTimeStamp(guint32 aEventTime);
@@ -631,7 +633,6 @@ class nsWindow : public nsIWidget {
   GtkTextDirection GetTextDirection();
 
   bool DrawsToCSDTitlebar() const;
-  bool ToplevelUsesCSD() const;
 
   void CreateAndPutGdkScrollEvent(mozilla::LayoutDeviceIntPoint aPoint,
                                   double aDeltaX, double aDeltaY);
@@ -959,8 +960,6 @@ class nsWindow : public nsIWidget {
   // XDG_ACTIVATION_TOKEN/DESKTOP_STARTUP_ID) env vars.
   nsCString mWindowActivationTokenFromEnv;
   mozilla::widget::WindowSurfaceProvider mSurfaceProvider;
-  GdkDragContext* mSourceDragContext = nullptr;
-  bool mSourceDragContextActive = false;
   mozilla::Sides mResizableEdges{mozilla::SideBits::eAll};
   // Running in kiosk mode and requested to stay on specified monitor.
   // If monitor is removed minimize the window.

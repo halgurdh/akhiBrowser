@@ -422,12 +422,6 @@
             android:id="@+id/action_browserFragment_to_settingsFragment"
             app:destination="@id/settingsFragment" />
         <action
-            android:id="@+id/action_browserFragment_to_createShortcutFragment"
-            app:destination="@id/createShortcutFragment" />
-        <action
-            android:id="@+id/action_browserFragment_to_createXiaomiShortcutFragment"
-            app:destination="@id/createXiaomiShortcutFragment" />
-        <action
             android:id="@+id/action_browserFragment_to_trustPanelFragment"
             app:destination="@id/trust_panel_graph" />
         <action
@@ -588,8 +582,7 @@
     <fragment
         android:id="@+id/loginExceptionsFragment"
         android:name="org.mozilla.fenix.exceptions.login.LoginExceptionsFragment"
-        android:label="@string/preferences_passwords_exceptions"
-        tools:layout="@layout/fragment_exceptions" />
+        android:label="@string/preferences_passwords_exceptions" />
 
     <action
             android:id="@+id/action_loginDetailFragment_to_savedLogins"
@@ -1226,20 +1219,14 @@
     <fragment
         android:id="@+id/trackingProtectionExceptionsFragment"
         android:name="org.mozilla.fenix.exceptions.trackingprotection.TrackingProtectionExceptionsFragment"
-        android:label="@string/preference_exceptions"
-        tools:layout="@layout/fragment_exceptions" />
+        android:label="@string/preference_exceptions" />
     <fragment
         android:id="@+id/syncDebugFragment"
         android:name="org.mozilla.fenix.settings.SyncDebugFragment"
         android:label="@string/preferences_sync_debug" />
     <dialog
         android:id="@+id/createShortcutFragment"
-        android:name="org.mozilla.fenix.shortcut.CreateShortcutFragment"
-        tools:layout="@layout/fragment_create_shortcut" />
-    <dialog
-        android:id="@+id/createXiaomiShortcutFragment"
-        android:name="org.mozilla.fenix.shortcut.CreateXiaomiShortcutFragment"
-        tools:layout="@layout/fragment_create_xiaomi_shortcut" />
+        android:name="org.mozilla.fenix.shortcut.CreateShortcutFragment" />
 
     <dialog
         android:id="@+id/shareFragment"
@@ -1327,8 +1314,7 @@
     </fragment>
     <dialog
         android:id="@+id/tabHistoryDialogFragment"
-        android:name="org.mozilla.fenix.tabhistory.TabHistoryDialogFragment"
-        tools:layout="@layout/fragment_tab_history_dialog">
+        android:name="org.mozilla.fenix.tabhistory.TabHistoryDialogFragment">
         <argument
             android:name="activeSessionId"
             app:argType="string"
@@ -1534,16 +1520,14 @@
         <fragment
             android:id="@+id/nimbusExperimentsFragment"
             android:name="org.mozilla.fenix.nimbus.NimbusExperimentsFragment"
-            android:label="@string/preferences_nimbus_experiments"
-            tools:layout="@layout/mozac_service_nimbus_experiments">
+            android:label="@string/preferences_nimbus_experiments">
             <action
                 android:id="@+id/action_nimbusExperimentsFragment_to_nimbusBranchesFragment"
                 app:destination="@+id/nimbusBranchesFragment" />
         </fragment>
         <fragment
             android:id="@+id/nimbusBranchesFragment"
-            android:name="org.mozilla.fenix.nimbus.NimbusBranchesFragment"
-            tools:layout="@layout/mozac_service_nimbus_experiment_details">
+            android:name="org.mozilla.fenix.nimbus.NimbusBranchesFragment">
             <argument
                 android:name="experimentId"
                 app:argType="string" />

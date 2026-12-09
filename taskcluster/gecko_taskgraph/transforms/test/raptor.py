@@ -139,10 +139,9 @@ def split_apps(config, tests):
             continue
 
         for app in apps:
-            # Ignore variants for non-Firefox or non-mobile applications.
+            # Only firefox, geckoview, fenix, chrome-m and cstm-car-m get variant tasks.
             if app not in [
                 "firefox",
-                "geckoview",
                 "fenix",
                 "chrome-m",
                 "cstm-car-m",
@@ -306,7 +305,7 @@ def split_page_load_by_url(config, tests):
             # Remove youtube-playback in the test name to avoid duplication
             test["test-name"] = test["test-name"].replace("youtube-playback-", "")
         else:
-            # Use full test name if running on webextension
+            # Legacy raptor-tp6 test name; all current raptor tests are browsertime-*
             test["raptor"]["test"] = "raptor-tp6-" + subtest + "-{}".format(test["app"])
 
         # Only run the subtest/single URL
@@ -528,8 +527,10 @@ def setup_task_env(config, tasks):
     for task in tasks:
         env = task.setdefault("worker", {}).setdefault("env", {})
 
-        # Tell the harness which task it is running as for critical alerting
+        # Tell the harness which task it is running as, and on which project,
+        # for critical alerting
         env["RAPTOR_TASK_LABEL"] = task["label"]
+        env["RAPTOR_TASK_PROJECT"] = config.params["project"]
 
         # Prevent power meter reset on lambdatest tasks
         if task["worker"]["os"] == "linux-lambda":
@@ -563,7 +564,6 @@ def setup_internal_artifacts(config, tasks):
 def add_simpleperf(config, tests):
     app_packages = {
         "fenix": "org.mozilla.fenix",
-        "geckoview": "org.mozilla.geckoview_example",
     }
 
     def _setup_simpleperf_profiling(test):

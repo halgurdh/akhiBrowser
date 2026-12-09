@@ -19,6 +19,24 @@ function initDirectoryService() {
 
 add_setup(initDirectoryService);
 
+add_setup(() => {
+  const source = L10nFileSource.createMock(
+    "mock-brand",
+    "app",
+    ["en-US"],
+    "/localization/{locale}/",
+    [
+      {
+        path: "/localization/en-US/branding/brand.ftl",
+        source: "-brand-short-name = Mock",
+      },
+    ]
+  );
+  const registry = L10nRegistry.getInstance();
+  registry.registerSources([source]);
+  registerCleanupFunction(() => registry.removeSources(["mock-brand"]));
+});
+
 function makeAlert(options) {
   var alert = Cc["@mozilla.org/alert-notification;1"].createInstance(
     Ci.nsIAlertNotification
@@ -180,15 +198,17 @@ function testAlert(when, { serverEnabled, profD, isBackgroundTaskMode } = {}) {
   let parsedArgumentString = action =>
     parseOneEncoded(unescape(argumentString(action)));
 
+  let settingsLabel = "Mock notification settings";
+
   let settingsAction = isBackgroundTaskMode
     ? ""
-    : `<action content="Notification settings"/>`;
+    : `<action content="${settingsLabel}"/>`;
 
   let parsedSettingsAction = origin => {
     if (isBackgroundTaskMode) {
       return [];
     }
-    let content = "Notification settings";
+    let content = settingsLabel;
     return [
       content,
       {
@@ -196,7 +216,7 @@ function testAlert(when, { serverEnabled, profD, isBackgroundTaskMode } = {}) {
         arguments: parsedArgumentString(
           Object.assign(
             {
-              action: "settings",
+              menuAction: "settings",
             },
             origin && {
               origin,
@@ -217,7 +237,7 @@ function testAlert(when, { serverEnabled, profD, isBackgroundTaskMode } = {}) {
         arguments: parsedArgumentString(
           Object.assign(
             {
-              action: "snooze",
+              menuAction: "snooze",
             },
             origin && {
               origin,
@@ -358,11 +378,11 @@ function testAlert(when, { serverEnabled, profD, isBackgroundTaskMode } = {}) {
   let parsedSettingsActionWithPrivilegedName = isBackgroundTaskMode
     ? []
     : [
-        "Notification settings",
+        settingsLabel,
         {
-          content: "Notification settings",
+          content: settingsLabel,
           arguments: parsedArgumentString({
-            action: "settings",
+            menuAction: "settings",
             privilegedName: name,
           }),
           placement: "contextmenu",
@@ -713,4 +733,72 @@ add_task(async function test_not_gif_xml() {
     !src,
     "Ensure that imagePathUnchecked is not set since there is no image."
   );
+});
+
+function whenClosedActions({ webAlert = true } = {}) {
+  let alertsService = Cc["@mozilla.org/system-alerts-service;1"]
+    .getService(Ci.nsIAlertsService)
+    .QueryInterface(Ci.nsIWindowsAlertsService);
+  let alert = makeAlert({
+    name: "name",
+    title: "title",
+    text: "text",
+    principal: webAlert
+      ? Services.scriptSecurityManager.createContentPrincipalFromOrigin(
+          "https://example.com"
+        )
+      : Services.scriptSecurityManager.getSystemPrincipal(),
+  });
+  let document = new DOMParser().parseFromString(
+    alertsService.getXmlStringForWindowsAlert(alert),
+    "text/xml"
+  );
+  return [...document.querySelectorAll("action")].map(action => ({
+    content: action.getAttribute("content"),
+    arguments: action.getAttribute("arguments"),
+  }));
+}
+
+add_task(async function test_disable_when_closed_action() {
+  const AVAILABLE_PREF = "app.backgroundNotifications.helper.available";
+  const ENABLED_PREF = "app.backgroundNotifications.helper.enabled";
+  let alertsService = Cc["@mozilla.org/system-alerts-service;1"]
+    .getService(Ci.nsIAlertsService)
+    .QueryInterface(Ci.nsIWindowsAlertsService);
+  registerCleanupFunction(() => {
+    alertsService.deliveringWhileClosed = false;
+    Services.prefs.clearUserPref(AVAILABLE_PREF);
+    Services.prefs.clearUserPref(ENABLED_PREF);
+  });
+
+  let label = "Don’t notify me when Mock is closed";
+  let find = actions => actions.find(action => action.content == label);
+
+  alertsService.deliveringWhileClosed = true;
+  Services.prefs.setBoolPref(AVAILABLE_PREF, true);
+  Services.prefs.setBoolPref(ENABLED_PREF, true);
+
+  let action = find(whenClosedActions());
+  Assert.ok(action, "The item is shown");
+  Assert.equal(
+    JSON.parse(action.arguments.split("\n").at(-1)).menuAction,
+    "disableWhenClosed",
+    "The item carries its action"
+  );
+
+  Assert.ok(
+    !find(whenClosedActions({ webAlert: false })),
+    "A system alert doesn't get the item"
+  );
+
+  alertsService.deliveringWhileClosed = false;
+  Assert.ok(!find(whenClosedActions()), "Not shown once a window opened");
+
+  alertsService.deliveringWhileClosed = true;
+  Services.prefs.setBoolPref(AVAILABLE_PREF, false);
+  Assert.ok(!find(whenClosedActions()), "Not shown when unavailable");
+
+  Services.prefs.setBoolPref(AVAILABLE_PREF, true);
+  Services.prefs.setBoolPref(ENABLED_PREF, false);
+  Assert.ok(!find(whenClosedActions()), "Not shown when turned off");
 });

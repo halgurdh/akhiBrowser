@@ -1125,7 +1125,7 @@
   cost_estimate: 2
   args:
     expando: ValId
-    shape: ShapeField
+    shape: WeakShapeField
 
 - name: StoreFixedSlot
   shared: false
@@ -3433,6 +3433,32 @@
   args:
     numFixedSlots: UInt32Imm
     numDynamicSlots: UInt32Imm
+    allocKind: AllocKindImm
+    shape: ShapeField
+    site: AllocSiteField
+
+# Clone |obj| into a new object with |shape|, copying |obj|'s slots in jitcode.
+- name: CloneObjectCopySlotsResult
+  shared: false
+  transpile: true
+  cost_estimate: 4
+  args:
+    obj: ObjId
+    numFixedSlots: UInt32Imm
+    numDynamicSlots: UInt32Imm
+    allocKind: AllocKindImm
+    shape: ShapeField
+    numSlots: UInt32Imm
+    site: AllocSiteField
+
+# Clone |obj| into a new empty object with |shape|, copying |obj|'s properties in
+# the VM.
+- name: CloneObjectCopyPropertiesResult
+  shared: false
+  transpile: true
+  cost_estimate: 4
+  args:
+    obj: ObjId
     allocKind: AllocKindImm
     shape: ShapeField
     site: AllocSiteField

@@ -5,6 +5,7 @@
 package mozilla.components.support.ktx.android.content
 
 import android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
@@ -129,7 +130,7 @@ class ContextTest {
         @Suppress("DEPRECATION") val shareIntent: Intent = chooserIntent.extras!!.get(EXTRA_INTENT) as Intent
 
         assertTrue(chooserIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
-        assertTrue(chooserIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertTrue(chooserIntent.flags and FLAG_ACTIVITY_NEW_TASK != 0)
         assertEquals(context.getString(R.string.mozac_support_ktx_menu_share_with), chooserTitle)
         assertEquals(ACTION_SEND, shareIntent.action)
 
@@ -382,6 +383,8 @@ class ContextTest {
     }
 
     @Test
+    // Checks pixelSizeFor against the call it replaces.
+    @SuppressLint("Resources.GetDimensionPixelSizeInsteadOfPixelSizeFor")
     fun `pixelSizeFor returns the same as getDimensionPixelSize`() {
         assertEquals(
             testContext.resources.getDimensionPixelSize(android.R.dimen.app_icon_size),

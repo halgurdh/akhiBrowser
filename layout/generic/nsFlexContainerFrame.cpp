@@ -664,12 +664,11 @@ class nsFlexContainerFrame::FlexItem final {
         mMainMaxSize == NS_UNCONSTRAINEDSIZE || mMainMaxSize >= aNewMinSize,
         "Should only use this function for resolving min-size:auto, "
         "and main max-size should be an upper-bound for resolved val");
-    MOZ_ASSERT(
-        mNeedsMinSizeAutoResolution &&
-            (mMainMinSize == 0 || mFrame->IsThemed(mFrame->StyleDisplay())),
-        "Should only use this function for resolving min-size:auto, "
-        "so we shouldn't already have a nonzero min-size established "
-        "(unless it's a themed-widget-imposed minimum size)");
+    MOZ_ASSERT(mNeedsMinSizeAutoResolution &&
+                   (mMainMinSize == 0 || mFrame->IsThemed()),
+               "Should only use this function for resolving min-size:auto, "
+               "so we shouldn't already have a nonzero min-size established "
+               "(unless it's a themed-widget-imposed minimum size)");
 
     if (aNewMinSize > mMainMinSize) {
       mMainMinSize = aNewMinSize;
@@ -5873,7 +5872,7 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
               lineHasBreakBefore = true;
             } else if (isSingleLine) {
               if (&item == startmostItem) {
-                if (!GetPrevInFlow() && !aReflowInput.mFlags.mIsTopOfPage) {
+                if (CanBreakBefore(aReflowInput)) {
                   // If we are first-in-flow and not at top-of-page, early
                   // return here to propagate forced break-before from the
                   // startmost item to the flex container.
@@ -6044,7 +6043,7 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
       // Propagate forced break values from the flex items to its flex line.
       if (lineHasBreakBefore) {
         if (&line == &startmostLine) {
-          if (!GetPrevInFlow() && !aReflowInput.mFlags.mIsTopOfPage) {
+          if (CanBreakBefore(aReflowInput)) {
             // If we are first-in-flow and not at top-of-page, early return here
             // to propagate forced break-before from the startmost line to the
             // flex container.

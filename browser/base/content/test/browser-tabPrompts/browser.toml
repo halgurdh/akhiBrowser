@@ -27,7 +27,12 @@ support-files = ["file_beforeunload_stop.html"]
 
 ["browser_closeTabSpecificPanels.js"]
 
+["browser_commonDialog_width.js"]
+support-files = ["auth-route.sjs"]
+
 ["browser_confirmFolderUpload.js"]
+
+["browser_confirmRepost.js"]
 
 ["browser_contentOrigins.js"]
 support-files = ["file_beforeunload_stop.html", "auth-route.sjs"]

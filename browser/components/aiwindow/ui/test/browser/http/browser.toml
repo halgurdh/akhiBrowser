@@ -1,0 +1,17 @@
+# Tests of the real engine and HTTP layer, which talk to MockOpenAIServer.
+[DEFAULT]
+support-files = [
+  "head.js",
+  "../head-common.js",
+  "!/browser/components/aiwindow/ui/test/browser/telemetry/turn/head_request_response_telemetry.js",
+]
+
+["browser_chat_http.js"]
+
+["browser_conversation_idle_shutdown.js"]
+
+["browser_smartwindow_first_character_telemetry.js"]
+
+["browser_smartwindow_incomplete_response.js"]
+
+["browser_smartwindow_request_response_flow_telemetry.js"]

@@ -367,6 +367,7 @@ pub extern "C" fn wgpu_server_new(owner: WebGPUParentPtr) -> *mut Global {
                     ..Default::default()
                 },
                 noop: wgt::NoopBackendOptions::default(),
+                vulkan: wgt::VulkanBackendOptions::default(),
             },
             memory_budget_thresholds: wgt::MemoryBudgetThresholds {
                 for_resource_creation: Some(95),
@@ -2173,6 +2174,7 @@ impl Global {
                 usage: wgt::TextureUses::COPY_DST | wgt::TextureUses::COLOR_TARGET,
                 memory_flags: wgh::MemoryFlags::empty(),
                 view_formats: vec![],
+                texture_binding_view_dimension: None,
             };
 
             let hal_texture = <wgh::api::Vulkan as wgh::Api>::Device::texture_from_raw(
@@ -3059,6 +3061,7 @@ unsafe fn process_message(
                         format,
                         usage,
                         view_formats: Vec::from(view_formats),
+                        texture_binding_view_dimension: None,
                     },
                     size,
                 )

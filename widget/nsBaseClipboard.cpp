@@ -470,21 +470,41 @@ void nsBaseClipboard::WriteCopyBlockedPlaceholder(
 
 void nsBaseClipboard::OnCopyContentAnalysisResult(ClipboardType aWhichClipboard,
                                                   PendingCopy* aPendingCopy,
+                                                  int32_t aSequenceNumber,
                                                   bool aAllowed) {
   MOZ_ASSERT(NS_IsMainThread());
-  // We only analyze copies to the global clipboard
-  MOZ_ASSERT(aWhichClipboard == kGlobalClipboard);
+  MOZ_ASSERT(aWhichClipboard == kGlobalClipboard,
+             "Only copies to the global clipboard should be analyzed");
 
   if (mPendingCopy != aPendingCopy) {
     // A write issued after this one already superseded it.  The newer write
     // wins regardless of which verdict came back first.
     MOZ_CLIPBOARD_LOG("%s: ignoring stale copy verdict, clipboard=%d",
                       __FUNCTION__, aWhichClipboard);
+    // XXX: CancelPendingCopy() already completed it when it was
+    // superseded, and Complete() only fires once, so this is a no-op.
     aPendingCopy->Complete(NS_ERROR_ABORT);
     return;
   }
 
   RefPtr<PendingCopy> pendingCopy = std::move(mPendingCopy);
+  auto sequenceNumberOrError =
+      GetNativeClipboardSequenceNumber(aWhichClipboard);
+  if (sequenceNumberOrError.isErr()) {
+    MOZ_CLIPBOARD_LOG("%s: unable to get sequence number for clipboard %d.",
+                      __FUNCTION__, aWhichClipboard);
+    pendingCopy->Complete(NS_ERROR_ABORT);
+    return;
+  }
+
+  if (sequenceNumberOrError.unwrap() != aSequenceNumber) {
+    MOZ_CLIPBOARD_LOG(
+        "%s: ignoring stale copy verdict, clipboard %d changed during content "
+        "analysis.",
+        __FUNCTION__, aWhichClipboard);
+    pendingCopy->Complete(NS_ERROR_ABORT);
+    return;
+  }
 
   if (!aAllowed) {
     MOZ_CLIPBOARD_LOG("%s: copy blocked by content analysis, clipboard=%d",
@@ -566,19 +586,28 @@ nsresult nsBaseClipboard::SetDataImpl(
   if (aCheckContentAnalysis &&
       NeedsCopyContentAnalysis(aTransferable, aWhichClipboard,
                                aWindowContext)) {
-    CancelPendingCopy(aWhichClipboard, NS_ERROR_ABORT);
-    auto pendingCopy = mozilla::MakeRefPtr<PendingCopy>(
+    MOZ_ASSERT(aWhichClipboard == kGlobalClipboard,
+               "Only copies to the global clipboard should be analyzed");
+    MOZ_ASSERT(!mPendingCopy, "Any pending copy should have been cancelled");
+
+    auto sequenceNumberOrError =
+        GetNativeClipboardSequenceNumber(aWhichClipboard);
+    if (sequenceNumberOrError.isErr()) {
+      MOZ_CLIPBOARD_LOG("%s: unable to get sequence number for clipboard %d.",
+                        __FUNCTION__, aWhichClipboard);
+      return finish(NS_ERROR_ABORT);
+    }
+
+    mPendingCopy = mozilla::MakeRefPtr<PendingCopy>(
         aTransferable, aOwner, aWindowContext, std::move(aCompletion));
-    // We only analyze copies to the global clipboard
-    MOZ_ASSERT(aWhichClipboard == kGlobalClipboard);
-    mPendingCopy = pendingCopy;
 
     auto callback =
         mozilla::MakeRefPtr<mozilla::contentanalysis::ContentAnalysisCallback>(
-            [self = RefPtr{this}, aWhichClipboard,
-             pendingCopy](nsIContentAnalysisResult* aResult) {
+            [self = RefPtr{this}, aWhichClipboard, pendingCopy = mPendingCopy,
+             sequenceNumber = sequenceNumberOrError.unwrap()](
+                nsIContentAnalysisResult* aResult) {
               self->OnCopyContentAnalysisResult(
-                  aWhichClipboard, pendingCopy,
+                  aWhichClipboard, pendingCopy, sequenceNumber,
                   aResult->GetShouldAllowContent());
             });
     mozilla::contentanalysis::ContentAnalysis::
@@ -876,11 +905,14 @@ NS_IMETHODIMP nsBaseClipboard::GetDataSnapshot(
   }
 
   // We want to disable security check for automated tests that have the pref
-  // set to true, or extension that have clipboard read permission.
+  // set to true, extension that have clipboard read permission, or sites that
+  // have been granted the clipboard-read permission.
   if (mozilla::StaticPrefs::
           dom_events_testing_asyncClipboard_DoNotUseDirectly() ||
       nsContentUtils::PrincipalHasPermission(*aRequestingPrincipal,
-                                             nsGkAtoms::clipboardRead)) {
+                                             nsGkAtoms::clipboardRead) ||
+      nsContentUtils::IsExactSitePermAllow(aRequestingPrincipal,
+                                           "clipboard-read"_ns)) {
     GetDataSnapshotInternal(aFlavorList, aWhichClipboard,
                             aRequestingWindowContext, aRequestingPrincipal,
                             aCallback);
@@ -905,6 +937,14 @@ NS_IMETHODIMP nsBaseClipboard::GetDataSnapshot(
     GetDataSnapshotInternal(aFlavorList, aWhichClipboard,
                             aRequestingWindowContext, aRequestingPrincipal,
                             aCallback);
+    return NS_OK;
+  }
+
+  if (nsContentUtils::IsExactSitePermDeny(aRequestingPrincipal,
+                                          "clipboard-read"_ns)) {
+    MOZ_CLIPBOARD_LOG("%s: reject due to clipboard-read permission",
+                      __FUNCTION__);
+    aCallback->OnError(NS_ERROR_DOM_NOT_ALLOWED_ERR);
     return NS_OK;
   }
 
@@ -1267,22 +1307,6 @@ nsTArray<nsCString> nsBaseClipboard::GetWebCustomFormatsFromClipboard(
   MOZ_CLIPBOARD_LOG("%s: clipboard=%d", __FUNCTION__, aWhichClipboard);
 
   nsTArray<nsCString> results;
-
-  // The clipboard.readCustomFormatsFromClipboard.enabled pref hides web
-  // custom flavors originating from other applications. We still want a page
-  // to read back its own writes regardless of the pref. To distinguish the
-  // two cases, consult the clipboard cache: SetData() populates the cache
-  // (and snapshots the native clipboard's sequence number) on every write,
-  // independent of widget.clipboard.use-cached-data.enabled, so a valid
-  // cache entry means this Firefox process owns the current clipboard data.
-  // When the cache is valid, allow the read; otherwise honour the pref.
-  // This makes the gate work consistently on Windows and Linux, where the
-  // read path doesn't otherwise consult the cache.
-  if (!GetClipboardCacheIfValid(aWhichClipboard) &&
-      !mozilla::StaticPrefs::
-          clipboard_readCustomFormatsFromClipboard_enabled()) {
-    return results;
-  }
 
   auto customFormatsOrErr = GetNativeClipboardData(
       nsLiteralCString(kWebCustomFormatMapType), aWhichClipboard);
@@ -1859,22 +1883,17 @@ nsBaseClipboard::ClipboardCache* nsBaseClipboard::GetClipboardCacheIfValid(
 
 bool nsBaseClipboard::CanReadWebCustomFormats(
     ClipboardType aClipboardType, nsIPrincipal* aRequestingPrincipal) {
-  const bool allowCrossOrigin =
-      mozilla::StaticPrefs::clipboard_readCrossOriginCustomFormats_enabled() ||
+  if (mozilla::StaticPrefs::clipboard_readCrossOriginCustomFormats_enabled() ||
       (aRequestingPrincipal &&
        nsContentUtils::PrincipalHasPermission(*aRequestingPrincipal,
-                                              nsGkAtoms::clipboardRead));
+                                              nsGkAtoms::clipboardRead))) {
+    return true;
+  }
 
   // Data not written by us has no data principal, so it is cross-origin.
   const auto* clipboardCache = GetClipboardCacheIfValid(aClipboardType);
   if (!clipboardCache) {
-    return allowCrossOrigin &&
-           mozilla::StaticPrefs::
-               clipboard_readCustomFormatsFromClipboard_enabled();
-  }
-
-  if (allowCrossOrigin) {
-    return true;
+    return false;
   }
 
   if (!aRequestingPrincipal) {

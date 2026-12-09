@@ -3,34 +3,30 @@
 
 "use strict";
 
-const { ToolTabActions } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/ui/modules/ToolTabActions.sys.mjs"
-);
-
 let win;
 
+useFilePrefs(RESUME_ACTIVITY_PREFS);
+
 add_setup(async function () {
-  await SpecialPowers.pushPrefEnv({ set: RESUME_ACTIVITY_PREFS });
   win = await openSharedAIWindow();
 });
 
 describe("Resume card telemetry", () => {
-  let sandbox;
   let stubs;
   let aiWindow;
   let section;
   let since;
 
-  beforeEach(() => {
-    sandbox = sinon.createSandbox();
-    Services.fog.testResetFOG();
-    since = Date.now();
-  });
+  useTelemetry();
+  const sandbox = useSandbox();
 
   afterEach(async () => {
     await stubs?.cleanup();
     stubs = null;
-    sandbox.restore();
+  });
+
+  beforeEach(() => {
+    since = Date.now();
   });
 
   describe("actions", () => {
@@ -81,8 +77,11 @@ describe("Resume card telemetry", () => {
       );
     });
 
-    it("records dismiss from the close button", async () => {
-      dismissWithCloseButton(cardAt(section, 0));
+    it("records dismiss from the menu", async () => {
+      await clickResumeCardMenuItem(
+        cardAt(section, 0),
+        "aiwindow-resume-card-dismiss-menu"
+      );
 
       await waitForCardCount(
         section,
@@ -93,13 +92,13 @@ describe("Resume card telemetry", () => {
         "resumeCardAction",
         aiWindow,
         { action: "dismiss", position: "0", ...poolCardFeatures(0) },
-        "The close button records dismiss",
+        "The menu item records dismiss",
         poolCardAges(0, 3, since)
       );
     });
   });
 
-  describe("Resume button", () => {
+  describe("Card title", () => {
     let fetchWithHistory;
 
     beforeEach(async () => {
@@ -108,8 +107,9 @@ describe("Resume card telemetry", () => {
       stubs = await stubResumeActivityGenerationPool(sandbox, 3);
       aiWindow = await openOnlyAIWindowTab(win);
       ({ section } = await waitForResumeCard(aiWindow));
-      Services.fog.testResetFOG();
     });
+
+    useTelemetry();
 
     afterEach(async () => {
       await TestUtils.waitForCondition(
@@ -120,22 +120,20 @@ describe("Resume card telemetry", () => {
 
     it("records a single resume", () => {
       synthesizeClick(
-        cardAt(section, 1).shadowRoot.querySelector(
-          ".resume-card-resume-button"
-        )
+        cardAt(section, 1).shadowRoot.querySelector(".resume-card-title")
       );
 
       assertResumeAction(
         "resumeCardAction",
         aiWindow,
-        { action: "resume", position: "1", ...poolCardFeatures(1) },
-        "The Resume button records resume",
+        { action: "card_click", position: "1", ...poolCardFeatures(1) },
+        "The card title records card_click",
         poolCardAges(1, 3, since)
       );
       Assert.equal(
         pageEvents("resumeCardAction", aiWindow).length,
         1,
-        "The Resume button records a single action"
+        "The card title records a single action"
       );
     });
   });
@@ -172,7 +170,10 @@ describe("Resume card telemetry", () => {
     it("are recorded for a card that moves into view after a dismiss", async () => {
       await waitForImpressions(aiWindow, 2);
 
-      dismissWithCloseButton(cardAt(section, 0));
+      await clickResumeCardMenuItem(
+        cardAt(section, 0),
+        "aiwindow-resume-card-dismiss-menu"
+      );
 
       const events = await waitForImpressions(aiWindow, 3);
       Assert.deepEqual(
@@ -231,7 +232,10 @@ describe("Resume card telemetry", () => {
 
     it("keep a card's rank after another card is removed", async () => {
       await waitForImpressions(aiWindow, 2);
-      dismissWithCloseButton(cardAt(section, 0));
+      await clickResumeCardMenuItem(
+        cardAt(section, 0),
+        "aiwindow-resume-card-dismiss-menu"
+      );
       await waitForImpressions(aiWindow, 3);
 
       await clickResumeCardMenuItem(
@@ -255,7 +259,8 @@ function cardAt(section, index) {
 }
 
 function waitForCardCount(section, count, message) {
-  return TestUtils.waitForCondition(
+  return waitForChange(
+    section.shadowRoot,
     () =>
       section.shadowRoot.querySelectorAll("smartwindow-resume-card").length ===
       count,
@@ -263,39 +268,11 @@ function waitForCardCount(section, count, message) {
   );
 }
 
-/**
- * Hovers a card so its close button appears, then clicks it.
- *
- * @param {Element} card
- */
-function dismissWithCloseButton(card) {
-  EventUtils.synthesizeMouseAtCenter(
-    card,
-    { type: "mousemove" },
-    card.documentGlobal
-  );
-  synthesizeClick(card.shadowRoot.querySelector(".resume-card-dismiss"));
-}
-
 function waitForImpressions(aiWindow, count) {
   return TestUtils.waitForCondition(() => {
     const events = pageEvents("resumeCardImpression", aiWindow);
     return events.length === count && events;
   }, `Wait for ${count} card impressions`);
-}
-
-/**
- * Opens a resume card's "More" menu and clicks one of its items.
- *
- * @param {Element} card - The smartwindow-resume-card element
- * @param {string} l10nId - The menu item's data-l10n-id
- */
-async function clickResumeCardMenuItem(card, l10nId) {
-  const menu = card.shadowRoot.querySelector("panel-list");
-  const shown = BrowserTestUtils.waitForEvent(menu, "shown");
-  synthesizeClick(card.shadowRoot.querySelector(".resume-card-more-button"));
-  await shown;
-  synthesizeClick(menu.querySelector(`panel-item[data-l10n-id="${l10nId}"]`));
 }
 
 /**

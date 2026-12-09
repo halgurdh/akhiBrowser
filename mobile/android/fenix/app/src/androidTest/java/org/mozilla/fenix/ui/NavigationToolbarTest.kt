@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("DEPRECATION")
-
 package org.mozilla.fenix.ui
 
 import androidx.compose.ui.test.junit4.v2.AndroidComposeTestRule as AndroidComposeTestRuleV2
@@ -96,44 +94,5 @@ class NavigationToolbarTest {
             verifyTheTabCounter("0", isPrivateBrowsingEnabled = true)
             verifyTheMainMenuButton()
         }
-    }
-
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3135067
-    @Converted(
-        replacedBy = ["org.mozilla.fenix.ui.efficiency.tests.NavigationToolbarTest#verifyTheNewTabButtonTest"],
-        bug = 2061612,
-        since = "2026-08",
-    )
-    @SmokeTest
-    @Test
-    fun verifyTheNewTabButtonTest() {
-        val firstPage = mockWebServer.getGenericAsset(1)
-        val secondPage = mockWebServer.getGenericAsset(2)
-
-        navigationToolbar(composeTestRule) {}
-            .enterURLAndEnterToBrowser(firstPage.url) {
-                verifyTabCounter("1")
-            }
-        navigationToolbar(composeTestRule) {
-                verifyTheNewTabButton()
-            }
-            .clickTheNewTabButton {}
-            .submitQuery(secondPage.url.toString()) {
-                verifyTabCounter("2")
-            }
-            .goToHomescreen {}
-            .togglePrivateBrowsingMode()
-
-        navigationToolbar(composeTestRule) {}
-            .enterURLAndEnterToBrowser(firstPage.url) {
-                verifyTabCounter("1", isPrivateBrowsingEnabled = true)
-            }
-        navigationToolbar(composeTestRule) {
-                verifyTheNewTabButton(isPrivateModeEnabled = true)
-            }
-            .clickTheNewTabButton(isPrivateModeEnabled = true) {}
-            .submitQuery(secondPage.url.toString()) {
-                verifyTabCounter("2", isPrivateBrowsingEnabled = true)
-            }
     }
 }

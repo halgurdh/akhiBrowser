@@ -6,22 +6,46 @@ import { EventEmitter } from "resource://gre/modules/EventEmitter.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   ExtensionCommon: "resource://gre/modules/ExtensionCommon.sys.mjs",
 });
 
 const PREF_ROOT = "extensions.widgets.";
 
 /**
- * @param {string} id - the id of a widget's extension
+ * @param {string} extensionId - the id of a widget's extension
  * @returns {string} the key naming the widget's prefs
  */
-function prefKeyFor(id) {
-  return lazy.ExtensionCommon.makeWidgetId(id.replace(/@mozilla\.org$/, ""));
+function prefKeyFor(extensionId) {
+  return lazy.ExtensionCommon.makeWidgetId(
+    extensionId.replace(/@mozilla\.org$/, "")
+  );
+}
+
+/**
+ * @param {string} extensionId - the id of a widget's extension
+ * @returns {string} the pref recording the widget's pref branch
+ */
+function prefBranchPrefFor(extensionId) {
+  return `${PREF_ROOT}${prefKeyFor(extensionId)}.prefBranch`;
+}
+
+/**
+ * @param {string} extensionId - the id of a widget's extension
+ * @returns {string} the pref branch storing the widget's prefs
+ */
+function prefBranchFor(extensionId) {
+  return Services.prefs.getStringPref(
+    prefBranchPrefFor(extensionId),
+    `${PREF_ROOT}${prefKeyFor(extensionId)}`
+  );
 }
 
 /**
  * @typedef {object} WidgetOptions
- * @property {string} id - the widget id (from the extension that provides it)
+ * @property {string} id - the widget id, equal to the id of the extension
+ *   that provides it: built-in and generated widget extensions each provide
+ *   one widget
  * @property {string} src - moz-extension: URL of the widget page
  * @property {string} name - display name for the widget
  * @property {Array<string>} sizes - sizes the widget supports
@@ -29,6 +53,7 @@ function prefKeyFor(id) {
  * @property {string} [prefBranch] - pref branch storing whether the widget is
  *   enabled and its size, in `<prefBranch>.enabled` and `<prefBranch>.size`
  * @property {string} [l10nId] - Fluent id of the display name
+ * @property {string} [description] - description of the widget's extension
  * @property {boolean} [generated] - whether the widget was generated from a
  *   prompt
  */
@@ -42,6 +67,9 @@ class Widget {
   /** @type {object} the widget's properties */
   #properties;
 
+  /** @type {Promise<?object>|null} the widget's add-on, looked up on first use */
+  #promiseAddon = null;
+
   /**
    * @param {WidgetOptions} properties - the options it was registered with
    */
@@ -52,6 +80,15 @@ class Widget {
 
   /** @returns {string} the widget's id */
   get id() {
+    return this.#properties.id;
+  }
+
+  /**
+   * @returns {string} the id of the add-on that provides the widget. Each
+   *   built-in and generated widget extension provides one widget, so this
+   *   equals the widget's id.
+   */
+  get addonId() {
     return this.#properties.id;
   }
 
@@ -78,6 +115,43 @@ class Widget {
   /** @returns {boolean} whether the widget was generated from a prompt */
   get generated() {
     return this.#properties.generated ?? false;
+  }
+
+  /** @returns {string|null} the description of the widget's extension */
+  get description() {
+    return this.#properties.description ?? null;
+  }
+
+  /**
+   * @returns {Promise<?object>} the widget's add-on, or null when
+   *   AddonManager can't provide it
+   */
+  async #getAddon() {
+    try {
+      this.#promiseAddon ??= lazy.AddonManager.getAddonByID(this.addonId);
+      return await this.#promiseAddon;
+    } catch {
+      this.#promiseAddon = null;
+      return null;
+    }
+  }
+
+  /**
+   * @returns {Promise<number|null>} when the widget's extension was
+   *   installed, in milliseconds since the epoch
+   */
+  async getInstallDate() {
+    let addon = await this.#getAddon();
+    return addon?.installDate?.getTime() ?? null;
+  }
+
+  /**
+   * @returns {Promise<number|null>} when the widget's extension was last
+   *   updated, in milliseconds since the epoch
+   */
+  async getUpdateDate() {
+    let addon = await this.#getAddon();
+    return addon?.updateDate?.getTime() ?? null;
   }
 
   /**
@@ -117,11 +191,16 @@ const REQUIRED_OPTIONS = ["id", "src", "name", "sizes"];
  * Manages the widgets registered by extensions.
  *
  * Each widget's enabled state and size are stored in prefs under its pref
- * branch, by default `extensions.widgets.<key>`.
+ * branch, by default `extensions.widgets.<key>`. Registering records the
+ * branch in `extensions.widgets.<key>.prefBranch` so the prefs can be cleared
+ * after the widget unregisters.
  *
  * Emits "change" with a widget's id when the widget registers, unregisters,
  * or one of its prefs changes after init, and at init for each widget
  * registered before it.
+ *
+ * Emits "cleanupPrefsDone" with an extension's id when the extension is
+ * uninstalled, after its widget prefs are cleared.
  */
 export class _WidgetManager {
   /** @type {Map<string, Widget>} registered widgets keyed by widget id */
@@ -227,6 +306,7 @@ export class _WidgetManager {
     }
     const widget = new Widget(properties);
     this.#widgets.set(id, widget);
+    Services.prefs.setStringPref(prefBranchPrefFor(id), prefBranch);
     for (const pref of prefs) {
       this.#prefHolders.set(pref, id);
       Services.prefs.addObserver(pref, this.#onPrefChanged);
@@ -251,6 +331,27 @@ export class _WidgetManager {
       }
     }
     this.#emitChange(id);
+  }
+
+  /**
+   * @param {string} extensionId - an extension id
+   * @returns {boolean} whether the extension has registered a widget
+   */
+  hasWidgetPreferences(extensionId) {
+    return Services.prefs.prefHasUserValue(prefBranchPrefFor(extensionId));
+  }
+
+  /**
+   * Clear the prefs of a widget whose extension was uninstalled.
+   *
+   * @param {string} extensionId - the id of a widget's extension
+   */
+  cleanupPrefs(extensionId) {
+    const branch = prefBranchFor(extensionId);
+    Services.prefs.clearUserPref(`${branch}.enabled`);
+    Services.prefs.clearUserPref(`${branch}.size`);
+    Services.prefs.clearUserPref(prefBranchPrefFor(extensionId));
+    this.emit("cleanupPrefsDone", extensionId);
   }
 
   /**

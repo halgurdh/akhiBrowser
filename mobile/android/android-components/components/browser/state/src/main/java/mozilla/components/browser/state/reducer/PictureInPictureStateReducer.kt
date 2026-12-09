@@ -20,7 +20,18 @@ internal object PictureInPictureStateReducer {
                 }
             is PictureInPictureAction.EnterAction ->
                 state.copyWithPictureInPictureWindow { window ->
-                    window.copy(session = PictureInPictureSession(action.tabId, action.engineSession))
+                    window.copy(
+                        session = PictureInPictureSession(action.tabId, action.engineSession, action.videoDetails)
+                    )
+                }
+            is PictureInPictureAction.UpdateDetailsAction ->
+                state.copyWithPictureInPictureWindow { window ->
+                    val session = window.session
+                    if (session?.tabId != action.tabId) {
+                        window
+                    } else {
+                        window.copy(session = session.copy(videoDetails = action.videoDetails))
+                    }
                 }
             is PictureInPictureAction.ExitAction ->
                 state.copyWithPictureInPictureWindow { window ->
@@ -28,6 +39,10 @@ internal object PictureInPictureStateReducer {
                 }
             is PictureInPictureAction.CloseWindowAction ->
                 state.copyWithPictureInPictureWindow { PictureInPictureWindowState() }
+            is PictureInPictureAction.UpdateAvailabilityAction ->
+                state.updateTabOrCustomTabState(action.tabId) { tab ->
+                    tab.createCopy(content = tab.content.copy(pictureInPictureAvailable = action.available))
+                }
         }
 
     private inline fun BrowserState.copyWithPictureInPictureWindow(

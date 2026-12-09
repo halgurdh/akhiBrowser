@@ -41,6 +41,7 @@ import mozilla.components.concept.engine.HitResult
 import mozilla.components.concept.engine.content.blocking.Tracker
 import mozilla.components.concept.engine.history.HistoryItem
 import mozilla.components.concept.engine.manifest.WebAppManifest
+import mozilla.components.concept.engine.media.PictureInPictureVideoDetails
 import mozilla.components.concept.engine.media.RecordingDevice
 import mozilla.components.concept.engine.mediasession.MediaSession
 import mozilla.components.concept.engine.permission.PermissionRequest
@@ -1544,12 +1545,30 @@ sealed class PictureInPictureAction : BrowserAction() {
      * renders [engineSession] in place of the session it had.
      *
      * @property engineSession The session cloning the video.
+     * @property videoDetails Details of the video.
      */
-    data class EnterAction(override val tabId: String, val engineSession: EngineSession) :
-        PictureInPictureAction(), ActionWithTab
+    data class EnterAction(
+        override val tabId: String,
+        val engineSession: EngineSession,
+        val videoDetails: PictureInPictureVideoDetails,
+    ) : PictureInPictureAction(), ActionWithTab
+
+    /**
+     * The video of the tab with the given [tabId] shown in the picture-in-picture window changed size.
+     *
+     * @property videoDetails Details of the video at its new size.
+     */
+    data class UpdateDetailsAction(
+        override val tabId: String,
+        val videoDetails: PictureInPictureVideoDetails,
+    ) : PictureInPictureAction(), ActionWithTab
 
     /** The engine takes the video of the tab with the given [tabId] out of picture-in-picture. */
     data class ExitAction(override val tabId: String) : PictureInPictureAction(), ActionWithTab
+
+    /** Updates whether the tab with the given [tabId] has a video that a [RequestAction] can show. */
+    data class UpdateAvailabilityAction(override val tabId: String, val available: Boolean) :
+        PictureInPictureAction(), ActionWithTab
 
     /** The picture-in-picture window is going down, and its session is closed. */
     data object CloseWindowAction : PictureInPictureAction()

@@ -55,6 +55,8 @@ tags = "vertical-tabs"
 
 ["browser_bug580956.js"]
 
+["browser_bug585785.js"]
+
 ["browser_bug_1387976_restore_lazy_tab_browser_muted_state.js"]
 tags = "vertical-tabs"
 
@@ -400,6 +402,8 @@ tags = "vertical-tabs"
 ["browser_relatedTabs_reset.js"]
 tags = "vertical-tabs"
 
+["browser_reload_closes_permission_popup.js"]
+
 ["browser_reload_deleted_file.js"]
 tags = "vertical-tabs"
 
@@ -611,6 +615,8 @@ support-files = ["file_withicon.html"]
 
 ["browser_tab_splitview_keyboard_focus.js"]
 
+["browser_tab_splitview_keyboard_shortcuts.js"]
+
 ["browser_tab_splitview_resize.js"]
 
 ["browser_tab_splitview_splitter_keyboard.js"]
@@ -680,6 +686,9 @@ skip-if = [
 support-files = ["startup-delayed-redirect.sjs"]
 
 ["browser_vertical_tab_animations.js"]
+tags = "vertical-tabs"
+
+["browser_vertical_tab_group_animations.js"]
 tags = "vertical-tabs"
 
 ["browser_viewSourceInTabOnViewSource.js"]

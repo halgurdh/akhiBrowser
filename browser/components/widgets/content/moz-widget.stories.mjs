@@ -155,6 +155,80 @@ const errorTemplate = title => html`
   </div>
 `;
 
+// Stand-in for the loading content a host slots in, drawn like New Tab's
+// skeleton: two lines, plus a block and a footer at the large size.
+const loadingTemplate = html`
+  <div slot="loading" class="story-loading" aria-hidden="true">
+    <style>
+      .story-loading {
+        block-size: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-large);
+      }
+      .story-loading-lines {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-small);
+      }
+      .story-loading-shape {
+        background-color: light-dark(
+          var(--color-gray-15),
+          var(--color-gray-60)
+        );
+        border-radius: var(--border-radius-medium);
+      }
+      .story-loading-line {
+        flex: 1;
+      }
+      .story-loading-line:nth-child(2) {
+        inline-size: 62%;
+      }
+      .story-loading-block,
+      .story-loading-footer {
+        display: none;
+      }
+      moz-widget[size="large"] .story-loading-lines,
+      moz-widget[size="large"] .story-loading-line {
+        flex: none;
+      }
+      moz-widget[size="large"] .story-loading-line {
+        block-size: calc(var(--size-item-small) + var(--space-xsmall));
+      }
+      moz-widget[size="large"] .story-loading-block {
+        display: block;
+        flex: 1;
+      }
+      moz-widget[size="large"] .story-loading-footer {
+        display: block;
+        block-size: var(--size-item-large);
+        inline-size: 36%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .story-loading-shape {
+          animation: story-loading-pulse 1600ms ease-in-out infinite;
+        }
+      }
+      @keyframes story-loading-pulse {
+        from,
+        to {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.55;
+        }
+      }
+    </style>
+    <div class="story-loading-lines">
+      <div class="story-loading-shape story-loading-line"></div>
+      <div class="story-loading-shape story-loading-line"></div>
+    </div>
+    <div class="story-loading-shape story-loading-block"></div>
+    <div class="story-loading-shape story-loading-footer"></div>
+  </div>
+`;
+
 const FramedTemplate = ({
   size,
   widgetId,
@@ -163,6 +237,8 @@ const FramedTemplate = ({
   padded,
   src,
   error,
+  collapsed,
+  loading,
   menu,
   menuLabel,
   ...header
@@ -176,9 +252,12 @@ const FramedTemplate = ({
     menu-label=${ifDefined(menuLabel)}
     src=${src}
     ?error=${error}
+    ?collapsed=${collapsed}
+    ?loading=${loading}
   >
     ${headerTemplate({ ...header, menuLabel })} ${menuTemplate(menu)}
     ${error ? errorTemplate(header.headerTitle ? undefined : title) : ""}
+    ${loading ? loadingTemplate : ""}
   </moz-widget>
 `;
 
@@ -203,6 +282,7 @@ Framed.args = {
   headerTitle: "Framed widget",
   src: WIDGET_DOCUMENT,
   error: false,
+  loading: false,
 };
 
 export const Padded = FramedTemplate.bind({});
@@ -225,4 +305,17 @@ WithoutHeader.args = {
   ...Framed.args,
   headerTitle: undefined,
   menu: true,
+};
+
+export const Collapsed = FramedTemplate.bind({});
+Collapsed.args = {
+  ...Padded.args,
+  menu: true,
+  collapsed: true,
+};
+
+export const Loading = FramedTemplate.bind({});
+Loading.args = {
+  ...Padded.args,
+  loading: true,
 };

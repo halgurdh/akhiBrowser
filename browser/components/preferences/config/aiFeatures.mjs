@@ -7,6 +7,10 @@ import { MozLitElement } from "chrome://global/content/lit-utils.mjs";
 import { Preferences } from "chrome://global/content/preferences/Preferences.mjs";
 import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
 import { OnDeviceModelManager } from "chrome://browser/content/preferences/OnDeviceModelManager.mjs";
+import {
+  AI_CONTROL_DEFAULT,
+  CHATBOT_PROVIDER,
+} from "chrome://browser/content/preferences/settings/aiFeatures.mjs";
 
 /**
  * @import { OnDeviceModelFeaturesEnum } from "chrome://browser/content/preferences/OnDeviceModelManager.mjs"
@@ -27,7 +31,7 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs",
   GenAI: "moz-src:///browser/components/genai/GenAI.sys.mjs",
   MemoryStore:
-    "moz-src:///browser/components/aiwindow/services/MemoryStore.sys.mjs",
+    "moz-src:///browser/components/aiwindow/models/memories/MemoryStore.sys.mjs",
   getCachedModelsData:
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   getModelDisplayOrder:
@@ -39,8 +43,10 @@ const lazy = XPCOMUtils.declareLazy({
 let previousAssistantModel = "No model";
 
 Preferences.addAll([
-  // browser.ai.control.* and browser.ml.chat.provider prefs defined in main.js
+  // ML Chat Provider
   { id: "browser.ml.chat.shortcuts.smartwindow", type: "bool" },
+
+  // Smart Window
   { id: "browser.smartwindow.apiKey", type: "string" },
   { id: "browser.smartwindow.enabled", type: "bool" },
   { id: "browser.smartwindow.endpoint", type: "string" },
@@ -96,6 +102,7 @@ Preferences.addSetting({
   deps: ["aiControlGeneratedWidgetsSelect"],
   visible: deps => deps.aiControlGeneratedWidgetsSelect.visible,
 });
+Preferences.addSetting({ id: "customWidgetsBadge" });
 Preferences.addSetting({ id: "customWidgetsItem" });
 Preferences.addSetting({
   id: "aiBlockedMessage",
@@ -476,7 +483,7 @@ function makeAiControlSetting({
   Preferences.addSetting({
     id,
     pref,
-    deps: ["aiControlDefault", "aiControlsShowUnavailable"],
+    deps: [AI_CONTROL_DEFAULT, "aiControlsShowUnavailable"],
     setup(emitChange) {
       /**
        * @param {nsISupports} _
@@ -641,7 +648,7 @@ Preferences.addSetting(
   /** @type {{ feature: OnDeviceModelFeaturesEnum } & SettingConfig } */ ({
     id: "aiControlSidebarChatbotSelect",
     pref: "browser.ai.control.sidebarChatbot",
-    deps: ["aiControlDefault", "chatbotProvider", "aiControlsShowUnavailable"],
+    deps: [AI_CONTROL_DEFAULT, CHATBOT_PROVIDER, "aiControlsShowUnavailable"],
     feature: OnDeviceModelManager.features.SidebarChatbot,
     setup(emitChange) {
       lazy.GenAI.init();
@@ -1630,6 +1637,12 @@ SettingGroupManager.registerGroups({
           iconsrc: "chrome://browser/skin/topsites.svg",
         },
         items: [
+          {
+            id: "customWidgetsBadge",
+            l10nId: "preferences-ai-controls-custom-widgets-badge",
+            control: "moz-badge",
+            slot: "badge",
+          },
           {
             id: "customWidgetsItem",
             control: "moz-box-item",

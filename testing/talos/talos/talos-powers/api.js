@@ -110,7 +110,7 @@ TalosPowersService.prototype = {
    *        A JavaScript object with the following properties:
    *
    *        entries (int):
-   *          The sampling buffer size in bytes.
+   *          The sampling buffer size, in entries.
    *
    *        interval (int):
    *          The sampling interval in milliseconds.
@@ -225,10 +225,8 @@ TalosPowersService.prototype = {
     switch (name) {
       case "Profiler:Begin": {
         this.profilerBegin(data);
-        // profilerBegin will cause the parent to send an async message to any
-        // child processes to start profiling. Because messages are serviced
-        // in order, we know that by the time that the child services the
-        // ACK message, that the profiler has started in its process.
+        // The ACK is sent without waiting for StartProfiler's Promise, so
+        // child processes may not have started profiling yet when it arrives.
         mm.sendAsyncMessage(ACK_NAME, { name });
         break;
       }
@@ -267,7 +265,7 @@ TalosPowersService.prototype = {
       // the getInfo.html step for Talos so that subsequent runs don't
       // have to do things like re-request the SafeBrowsing list.
       let { SafeBrowsing } = ChromeUtils.importESModule(
-        "resource://gre/modules/SafeBrowsing.sys.mjs"
+        "moz-src:///toolkit/components/url-classifier/SafeBrowsing.sys.mjs"
       );
 
       // Speed things up in case nobody else called this:
@@ -364,7 +362,7 @@ TalosPowersService.prototype = {
   // the reply (possibly async), and the parent window as a utility.
   // arg/reply semantice are service-specific.
   // To add a service: add a method at ParentExecServices here, then at the content:
-  // <script src="chrome://talos-powers-content/content/TalosPowersContent.js"></script>
+  // <script src="resource://talos-powers/TalosPowersContent.js"></script>
   // and then e.g. TalosPowersParent.exec("sampleParentService", myArg, myCallback)
   // Sample service:
   /*

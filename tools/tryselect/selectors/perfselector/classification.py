@@ -12,8 +12,8 @@ import re
 from mozbuild.base import MozbuildObject
 from mozperftest.script import MissingFieldError, ScriptInfo
 
-here = os.path.abspath(os.path.dirname(__file__))
-build = MozbuildObject.from_environment(cwd=here)
+here = pathlib.Path(__file__).absolute().parent
+build = MozbuildObject.from_environment(cwd=str(here))
 
 RAPTOR_TEST_MATCHER = re.compile("-(t|test)=([\\S]*)")
 TALOS_TEST_MATCHER = re.compile("--suite=([\\S]*)")
@@ -258,8 +258,9 @@ class ClassificationProvider:
                 "platform": Platforms.ANDROID.value,
             },
             Platforms.ANDROID.value: {
-                # The android, and android-a55 queries are expected to be the same,
-                # we don't want to run the tests on other mobile platforms.
+                # The default android, and android-a55 queries are expected to be the same,
+                # we don't want to run the tests on other mobile platforms (perftest
+                # queries are not restricted to a55).
                 "query": {
                     Suites.PERFTEST.value: "'android",
                     "default": "'android 'a55 'shippable 'aarch64",
@@ -373,7 +374,6 @@ class ClassificationProvider:
                     Apps.FIREFOX.value,
                     Apps.CHROME.value,
                     Apps.FENIX.value,
-                    Apps.GECKOVIEW.value,
                     Apps.SAFARI.value,
                 ],
             },
@@ -382,7 +382,7 @@ class ClassificationProvider:
                 "negation": "!profil",
                 "restriction": check_for_profile,
                 "platforms": [Platforms.DESKTOP.value, Platforms.ANDROID.value],
-                "apps": [Apps.FIREFOX.value, Apps.GECKOVIEW.value, Apps.FENIX.value],
+                "apps": [Apps.FIREFOX.value, Apps.FENIX.value],
             },
             Variants.SWR.value: {
                 "query": "'swr",
@@ -450,8 +450,8 @@ class ClassificationProvider:
         * query: Set the queries to use for each suite you need.
         * suites: The suites that are needed for this category.
         * tasks: A hard-coded list of tasks to select.
-        * platforms: The platforms that it can run on.
-        * app-restrictions: A list of apps that the category can run.
+        * platform-restrictions: The platforms that it can run on.
+        * app-restrictions: The apps that the category can run, for each suite.
         * variant-restrictions: A list of variants available for each suite.
 
     Note that setting the App/Variant-Restriction fields should be used to
@@ -478,7 +478,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                         Apps.SAFARI.value,
                         Apps.CHROMIUM_RELEASE.value,
                         Apps.CHROMIUM_RELEASE_M.value,
@@ -523,7 +522,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                     ],
                 },
                 "tasks": [],
@@ -563,7 +561,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                         Apps.SAFARI.value,
                         Apps.CHROMIUM_RELEASE.value,
                         Apps.CHROMIUM_RELEASE_M.value,
@@ -642,7 +639,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                     ],
                 },
                 "tasks": [],

@@ -143,8 +143,20 @@ void MacroAssembler::move32ZeroExtendToPtr(Register src, Register dest) {
 // ===============================================================
 // Load instructions
 
+void MacroAssembler::load8SignExtendToPtr(const Address& src, Register dest) {
+  load8SignExtend(src, dest);
+}
+
+void MacroAssembler::load16SignExtendToPtr(const Address& src, Register dest) {
+  load16SignExtend(src, dest);
+}
+
 void MacroAssembler::load32SignExtendToPtr(const Address& src, Register dest) {
   load32(src, dest);
+}
+
+void MacroAssembler::load32ZeroExtendToPtr(const Address& src, Register dest) {
+  ma_ld_wu(dest, src);
 }
 
 void MacroAssembler::loadAbiReturnAddress(Register dest) { movePtr(ra, dest); }
@@ -296,6 +308,14 @@ void MacroAssembler::xor32(const Address& src, Register dest) {
 
 void MacroAssembler::nor32(Imm32 imm, Register src, Register dest) {
   ma_nor(dest, src, imm);
+}
+
+void MacroAssembler::andNot32(Register lhs, Register rhs, Register dest) {
+  as_andn(dest, lhs, rhs);
+}
+
+void MacroAssembler::andNot64(Register64 lhs, Register64 rhs, Register64 dest) {
+  as_andn(dest.reg, lhs.reg, rhs.reg);
 }
 
 // ===============================================================

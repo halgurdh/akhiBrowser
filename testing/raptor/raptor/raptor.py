@@ -7,11 +7,12 @@
 import os
 import sys
 import traceback
+from pathlib import Path
 
 import mozinfo
 
 # need this so raptor imports work both from /raptor and via mach
-here = os.path.abspath(os.path.dirname(__file__))
+here = str(Path(__file__).absolute().parent)
 
 try:
     from mozbuild.base import MozbuildObject
@@ -53,8 +54,8 @@ def main(args=sys.argv[1:]):
 
     LOG.info(f"received command line arguments: {args}")
 
-    # if a test name specified on command line, and it exists, just run that one
-    # otherwise run all available raptor tests that are found for this browser
+    # run the test named on the command line, or all tests in the test manifest
+    # with that name
     raptor_test_list = get_raptor_test_list(args, mozinfo.os)
     raptor_test_names = [raptor_test["name"] for raptor_test in raptor_test_list]
 
@@ -147,7 +148,7 @@ def main(args=sys.argv[1:]):
 
     if not success:
         # if we have results but one test page timed out (i.e. one tp6 test page didn't load
-        # but others did) we still dumped PERFHERDER_DATA for the successfull pages but we
+        # but others did) we still dumped PERFHERDER_DATA for the successful pages but we
         # want the overall test job to marked as a failure
         pages_that_timed_out = raptor.get_page_timeout_list()
         if pages_that_timed_out:
@@ -176,7 +177,7 @@ def main(args=sys.argv[1:]):
     # if we're running browsertime in the CI, we want to zip the result dir
     if args.browsertime and not args.run_local:
         result_dir = raptor.results_handler.result_dir()
-        if os.path.exists(result_dir):
+        if Path(result_dir).exists():
             is_profiling_job = True if args.gecko_profile else False
             raptor.results_handler.archive_raptor_artifacts(is_profiling_job)
 
@@ -185,8 +186,8 @@ def main(args=sys.argv[1:]):
         LOG.critical(XtremeRegressionError(raptor.results_handler.xtreme_regressions))
         os.sys.exit(1)
 
-    # when running raptor locally with gecko profiling on, use the view-gecko-profile
-    # tool to automatically load the latest gecko profile in profiler.firefox.com
+    # when running raptor locally with profiling on, use the view-gecko-profile
+    # tool to automatically load the latest profile in profiler.firefox.com
     profiling = any([
         args.gecko_profile,
         args.simpleperf,

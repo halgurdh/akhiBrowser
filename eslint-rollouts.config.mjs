@@ -128,7 +128,6 @@ export default [
     // they have been transitioned.
     name: "rollout-use-console-createInstance",
     files: [
-      "browser/base/content/browser-data-submission-info-bar.js",
       "browser/base/content/browser-sync.js",
       "browser/base/content/browser.js",
       "browser/components/shell/StartupOSIntegration.sys.mjs",
@@ -142,6 +141,7 @@ export default [
       "browser/components/shell/ShellService.sys.mjs",
       "browser/components/syncedtabs/TabListComponent.sys.mjs",
       "browser/components/uitour/UITour.sys.mjs",
+      "browser/modules/DataNotificationInfoBar.sys.mjs",
       "browser/tools/mozscreenshots/mozscreenshots/extension/Screenshot.sys.mjs",
       "devtools/client/webconsole/test/**",
       "devtools/shared/tests/xpcshell/test_console_filtering.js",
@@ -376,6 +376,7 @@ export default [
     ignores: [
       "browser/components/sessionstore/SessionStore.sys.mjs",
       "browser/components/tabbrowser/Tabbrowser.sys.mjs",
+      "browser/modules/BrowserWindowTracker.sys.mjs",
       "browser/modules/URILoadingHelper.sys.mjs",
       "devtools/client/settings/**",
       "devtools/shared/css/parsing-utils.js",
@@ -549,6 +550,7 @@ export default [
     ignores: [
       "browser/components/sessionstore/SessionStore.sys.mjs",
       "browser/components/tabbrowser/Tabbrowser.sys.mjs",
+      "browser/modules/BrowserWindowTracker.sys.mjs",
       "browser/modules/URILoadingHelper.sys.mjs",
       "devtools/client/settings/**",
       "devtools/shared/css/parsing-utils.js",
@@ -1787,7 +1789,6 @@ export default [
       "toolkit/components/viewsource/test/browser/browser_contextmenu.js",
       "toolkit/components/viewsource/test/browser/browser_open_docgroup.js",
       "toolkit/components/viewsource/test/browser/browser_validatefilename.js",
-      "toolkit/components/windowcreator/test/browser_save_form_input_state.js",
       "toolkit/content/tests/browser/browser_crash_previous_frameloader.js",
       "toolkit/content/tests/browser/browser_isSynthetic.js",
       "toolkit/content/tests/browser/head.js",

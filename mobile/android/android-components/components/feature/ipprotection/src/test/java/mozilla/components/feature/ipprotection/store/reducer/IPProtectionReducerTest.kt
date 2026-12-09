@@ -14,6 +14,7 @@ import mozilla.components.concept.engine.ipprotection.CurrentAuthProvider
 import mozilla.components.concept.engine.ipprotection.IPProtectionHandler
 import mozilla.components.concept.engine.ipprotection.ProxyState
 import mozilla.components.concept.engine.ipprotection.ServiceState
+import mozilla.components.concept.sync.FxAEntryPoint
 import mozilla.components.feature.ipprotection.storage.buildIPProtectionState
 import mozilla.components.feature.ipprotection.store.ActivationOperation
 import mozilla.components.feature.ipprotection.store.CachedLocationStatus
@@ -32,11 +33,65 @@ import mozilla.components.feature.ipprotection.store.state.Recommended
 import mozilla.components.feature.ipprotection.store.state.Uninitialized
 import mozilla.components.feature.ipprotection.store.state.UsageQuota
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Test
 
 @OptIn(ExperimentalAndroidComponentsApi::class)
 class IPProtectionReducerTest {
+
+    private val testEntryPoint =
+        object : FxAEntryPoint {
+            override val entryName = "test-entry-point"
+        }
+
+    @Test
+    fun `WHEN RequestAuthentication is dispatched for an account needing authentication THEN the request is stored`() {
+        val state = buildIPProtectionState(accountStatus = AccountStatus.NeedsAuthentication)
+
+        val resultState =
+            iPProtectionReducer(
+                state,
+                IPProtectionAction.AccountAction.RequestAuthentication(testEntryPoint),
+            )
+
+        assertEquals(AccountStatus.RequestingAuthentication, resultState.accountState.status)
+        assertEquals(testEntryPoint, resultState.accountState.authEntrypoint)
+    }
+
+    @Test
+    fun `WHEN RequestAuthentication is dispatched for an account needing authorization THEN authorization is requested`() {
+        val state = buildIPProtectionState(accountStatus = AccountStatus.NeedsAuthorization)
+
+        val resultState =
+            iPProtectionReducer(
+                state,
+                IPProtectionAction.AccountAction.RequestAuthentication(testEntryPoint),
+            )
+
+        assertEquals(AccountStatus.RequestingAuthorization, resultState.accountState.status)
+        assertEquals(testEntryPoint, resultState.accountState.authEntrypoint)
+    }
+
+    @Test
+    fun `WHEN auth is awaited THEN the pending auth entry point is cleared`() {
+        val state =
+            buildIPProtectionState(accountStatus = AccountStatus.RequestingAuthentication)
+                .copy(
+                    accountState =
+                        AccountState(
+                            status = AccountStatus.RequestingAuthentication,
+                            authEntrypoint = testEntryPoint,
+                        )
+                )
+
+        val resultState =
+            iPProtectionReducer(
+                state,
+                IPProtectionAction.AccountAction.AwaitingAuth(AccountStatus.AwaitingAuthentication),
+            )
+
+        assertEquals(AccountStatus.AwaitingAuthentication, resultState.accountState.status)
+        assertNull(resultState.accountState.authEntrypoint)
+    }
 
     @Test
     fun `WHEN EligibilityChanged is dispatched THEN eligibilityStatus is updated`() {
@@ -167,6 +222,51 @@ class IPProtectionReducerTest {
 
             assertEquals(authProvider, resultState.currentAuthProvider)
         }
+    }
+
+    @Test
+    fun `GIVEN a prior auth provider WHEN the current auth provider changes to a different provider THEN the usage quota is reset`() {
+        val priorState =
+            iPProtectionReducer(
+                state = buildIPProtectionState(currentAuthProvider = CurrentAuthProvider.Gpi),
+                IPProtectionAction.UsageAction.UsageChanged(1000L, 5000L, "2026-06-01T00:00:00Z"),
+            )
+
+        val resultState =
+            iPProtectionReducer(
+                state = priorState,
+                action = IPProtectionAction.ServiceAction.CurrentAuthProviderChanged(CurrentAuthProvider.Fxa),
+            )
+
+        assertNull(resultState.usageQuota)
+    }
+
+    @Test
+    fun `GIVEN a prior auth provider WHEN another auth provider changed event is received for the same auth provider THEN the usage quota is unchanged`() {
+        val priorState =
+            iPProtectionReducer(
+                state = buildIPProtectionState(currentAuthProvider = CurrentAuthProvider.Gpi),
+                IPProtectionAction.UsageAction.UsageChanged(
+                    remaining = 1000L,
+                    max = 5000L,
+                    resetTime = "2026-06-01T00:00:00Z",
+                ),
+            )
+
+        val resultState =
+            iPProtectionReducer(
+                state = priorState,
+                action = IPProtectionAction.ServiceAction.CurrentAuthProviderChanged(CurrentAuthProvider.Gpi),
+            )
+
+        assertEquals(
+            UsageQuota.Metered(
+                remaining = DataVolume(1000),
+                max = DataVolume(5000),
+                resetTime = Instant.parse("2026-06-01T00:00:00Z"),
+            ),
+            resultState.usageQuota,
+        )
     }
 
     @Test
@@ -507,17 +607,18 @@ class IPProtectionReducerTest {
     }
 
     @Test
-    fun `WHEN Toggle is dispatched while unauthenticated but the account is already authenticated THEN the invalid state is rejected`() {
-        // An authenticated account with an unauthenticated service is a contradiction the state machine cannot resolve.
+    fun `WHEN Toggle is dispatched with an authenticated account and an unauthenticated service THEN the state is left untouched`() {
+        // The engine has not reported the service ready yet (AwaitingService), so the toggle is ignored.
         val state =
             buildIPProtectionState(
                 accountStatus = AccountStatus.Authenticated,
                 serviceStatus = ServiceState.Unauthenticated,
             )
 
-        assertThrows(IllegalStateException::class.java) {
-            iPProtectionReducer(state, IPProtectionAction.ActivationAction.Toggle)
-        }
+        assertEquals(
+            state,
+            iPProtectionReducer(state, IPProtectionAction.ActivationAction.Toggle),
+        )
     }
 
     @Test

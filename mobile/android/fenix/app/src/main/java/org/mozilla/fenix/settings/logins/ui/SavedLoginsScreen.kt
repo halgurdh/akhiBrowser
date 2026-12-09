@@ -55,6 +55,8 @@ import mozilla.components.compose.base.LinkText
 import mozilla.components.compose.base.LinkTextState
 import mozilla.components.compose.base.annotation.FlexibleWindowPreview
 import mozilla.components.compose.base.button.IconButton
+import mozilla.components.compose.base.list.IconListItem
+import mozilla.components.compose.base.list.SelectableFaviconListItem
 import mozilla.components.compose.base.menu.DropdownMenu
 import mozilla.components.compose.base.menu.MenuItem
 import mozilla.components.compose.base.text.Text
@@ -64,8 +66,6 @@ import mozilla.components.compose.base.theme.Theme
 import mozilla.components.support.ktx.kotlin.trimmed
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.R
-import org.mozilla.fenix.compose.list.IconListItem
-import org.mozilla.fenix.compose.list.SelectableFaviconListItem
 import org.mozilla.fenix.settings.biometric.ui.SecureScreen
 import org.mozilla.fenix.settings.logins.ui.LoginsSortOrder.Alphabetical.isGuidToDelete
 import org.mozilla.fenix.theme.FirefoxTheme
@@ -412,18 +412,12 @@ private fun LoginListSortMenu(
         menuItems =
             listOf(
                 MenuItem.CheckableItem(
-                    text =
-                        mozilla.components.compose.base.text.Text.Resource(
-                            R.string.saved_logins_sort_strategy_alphabetically
-                        ),
+                    text = Text.Resource(R.string.saved_logins_sort_strategy_alphabetically),
                     onClick = { store.dispatch(LoginsListSortMenuAction.OrderByNameClicked) },
                     isChecked = sortOrder == LoginsSortOrder.Alphabetical,
                 ),
                 MenuItem.CheckableItem(
-                    text =
-                        mozilla.components.compose.base.text.Text.Resource(
-                            R.string.saved_logins_sort_strategy_last_used
-                        ),
+                    text = Text.Resource(R.string.saved_logins_sort_strategy_last_used),
                     onClick = { store.dispatch(LoginsListSortMenuAction.OrderByLastUsedClicked) },
                     isChecked = sortOrder == LoginsSortOrder.LastUsed,
                 ),

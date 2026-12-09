@@ -1993,7 +1993,6 @@ describe("DiscoveryStreamFeed", () => {
         getClient: jest.fn().mockReturnValue(ADS_CLIENT),
         requestOptions: jest.fn().mockReturnValue(REQUEST_OPTIONS),
       };
-
       globalThis.AdsClient = AdsClient;
 
       await feed.onAction({
@@ -2001,15 +2000,6 @@ describe("DiscoveryStreamFeed", () => {
       });
       expect(AdsClient.isEnabled).toHaveBeenCalledTimes(1);
       expect(AdsClient.getClient).toHaveBeenCalledTimes(1);
-
-      /**
-       * @backward-compat { version 161 }
-       * `Services.vc.compare` in the loadSpocs function is used to alternate between `requestSpocOrImageAds`
-       * or `requestSpocAds`. This tests the former, the subsequent test tests the latter.
-       * This line isn't strictly necessary (the default mock for Services.vc.compare is 0), but helpful to contrast
-       * to the subsequent test.
-       */
-      jest.spyOn(Services.vc, "compare").mockReturnValue(0);
 
       await feed.loadSpocs(feed.store.dispatch);
 
@@ -2024,14 +2014,7 @@ describe("DiscoveryStreamFeed", () => {
       );
     });
 
-    /**
-     * @backward-compat { version 161 }
-     * `Services.vc.compare` in the loadSpocs function is used to alternate between `requestSpocOrImageAds`
-     * or `requestSpocAds`. This tests that the latter is used when 'Services.vc.compare' < 0 (and this version
-     * is too early). The test is mostly identical to the preceding one.
-     */
-
-    it("should use requestSpocAds if version is before 161", async () => {
+    it("Bad categories or MozAdsIabContextTaxonomy should not result in an error", async () => {
       expectConsoleError();
 
       jest.spyOn(feed.cache, "get").mockReturnValue(Promise.resolve());
@@ -2048,37 +2031,9 @@ describe("DiscoveryStreamFeed", () => {
         },
       });
 
+      // Actual spocs are not parsed or used in this test, so mocks can use an empty map.
       const ADS_CLIENT = {
-        requestSpocAds: jest.fn().mockResolvedValue(
-          new Map([
-            [
-              "newtab_stories_1",
-              [
-                {
-                  format: "spoc",
-                  url: "https://spoc.example/",
-                  imageUrl: "https://spoc.example/img.png",
-                  callbacks: { click: "https://spoc.example/click" },
-                  title: "Spoc 1",
-                  domain: "spoc.example",
-                  excerpt: "Excerpt",
-                  sponsor: "Sponsor",
-                  sponsoredByOverride: null,
-                  blockKey: "spocblock1",
-                  caps: { capKey: "cap1", day: 5 },
-                  ranking: {
-                    itemScore: 0.5,
-                    personalizationModels: new Map([
-                      ["arts_and_entertainment", 1],
-                      ["travel", 1],
-                    ]),
-                    priority: 2,
-                  },
-                },
-              ],
-            ],
-          ])
-        ),
+        requestSpocOrImageAds: jest.fn().mockResolvedValue(new Map([])),
       };
 
       const REQUEST_OPTIONS = {
@@ -2091,20 +2046,39 @@ describe("DiscoveryStreamFeed", () => {
         getClient: jest.fn().mockReturnValue(ADS_CLIENT),
         requestOptions: jest.fn().mockReturnValue(REQUEST_OPTIONS),
       };
-
       globalThis.AdsClient = AdsClient;
-
-      // Services.vc.compare provides a different result here.
-      jest.spyOn(Services.vc, "compare").mockReturnValue(-1);
 
       await feed.onAction({
         type: at.INIT,
       });
-      await feed.loadSpocs(feed.store.dispatch);
 
-      expect(ADS_CLIENT.requestSpocAds).toHaveBeenCalledTimes(1);
-      expect(ADS_CLIENT.requestSpocAds).toHaveBeenCalledWith(
-        [expect.anything()],
+      // Submit with various malformed `content` fields in spoc placement requests.
+      // These should simply default to being empty where possible.
+      await feed._fetchSpocsWithAdsClient([
+        {
+          content: "test_bad_content",
+          placement: "dummy_placement",
+          count: 4,
+        },
+        {
+          content: {},
+          placement: "dummy_placement",
+          count: 4,
+        },
+
+        {
+          content: {
+            categories: ["test_category"],
+            taxonomy: "something_wrong",
+          },
+          placement: "dummy_placement",
+          count: 4,
+        },
+      ]);
+
+      expect(ADS_CLIENT.requestSpocOrImageAds).toHaveBeenCalledTimes(1);
+      expect(ADS_CLIENT.requestSpocOrImageAds).toHaveBeenCalledWith(
+        [expect.anything(), expect.anything(), expect.anything()],
         REQUEST_OPTIONS
       );
     });
@@ -2508,25 +2482,6 @@ describe("DiscoveryStreamFeed", () => {
       ]);
       expect(result.length).toBe(1);
       expect(result[0].url).toBe("https://not_blocked.com");
-    });
-    it("filterRecommendations based on blockedlist by passing feed data", () => {
-      fakeNewTabUtils.blockedLinks.links = [{ url: "https://foo.com" }];
-      fakeNewTabUtils.blockedLinks.isBlocked = site =>
-        fakeNewTabUtils.blockedLinks.links[0].url === site.url;
-
-      const result = feed.filterRecommendations({
-        lastUpdated: 4,
-        data: {
-          recommendations: [{ url: "https://foo.com" }, { url: "test.com" }],
-        },
-      });
-
-      expect(result.lastUpdated).toBe(4);
-      expect(result.data.recommendations).toHaveLength(1);
-      expect(result.data.recommendations[0].url).toBe("test.com");
-      expect(result.data.recommendations).not.toContain(
-        fakeNewTabUtils.blockedLinks.links[0]
-      );
     });
   });
 

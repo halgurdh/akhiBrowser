@@ -24,7 +24,6 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   createEngine: "chrome://global/content/ml/EngineProcess.sys.mjs",
   DownloadUtils: "resource://gre/modules/DownloadUtils.sys.mjs",
-  MLTelemetry: "chrome://global/content/ml/MLTelemetry.sys.mjs",
   ModelHub: "chrome://global/content/ml/ModelHub.sys.mjs",
   ProgressStatusText: "chrome://global/content/ml/Utils.sys.mjs",
   ProgressType: "chrome://global/content/ml/Utils.sys.mjs",
@@ -55,10 +54,9 @@ const tokenRate = (tokens, ms) => {
 
 const mebibytesPerSecond = (size, ms) => (size * 1000) / ms / 2 ** 20;
 
-const durationFormat = new Intl.DurationFormat(
-  Services.locale.appLocalesAsBCP47,
-  { style: "narrow" }
-);
+const durationFormat = new Intl.DurationFormat(Services.locale.appLocales, {
+  style: "narrow",
+});
 
 /** On-device memories experiment. */
 export class MemoriesView extends MozLitElement {
@@ -194,10 +192,6 @@ export class MemoriesView extends MozLitElement {
     this.error = null;
     const run = { model: { loaded: 0, size: 0 }, calls: [] };
     this.run = run;
-    const telemetry = new lazy.MLTelemetry({
-      featureId: MEMORIES_MODEL.featureId,
-    });
-    telemetry.sessionStart({ interaction: "button_click" });
     let timeout;
     try {
       await this.#cacheReady;
@@ -205,7 +199,7 @@ export class MemoriesView extends MozLitElement {
       signal.throwIfAborted();
       const start = ChromeUtils.now();
       this.#engine = await lazy.createEngine(
-        { ...MEMORIES_MODEL, flowId: telemetry.flowId },
+        MEMORIES_MODEL,
         data => this.#onProgress(run.model, data),
         signal
       );
@@ -223,11 +217,10 @@ export class MemoriesView extends MozLitElement {
         const call = { id, featureId, status: "running" };
         run.calls.push(call);
         this.requestUpdate();
-        call.result = await this.#engine.run({
-          args: prompt,
-          featureId,
-          inferenceParams: { temperature: 0 },
-        });
+        call.result = await this.#engine.run(
+          { args: prompt, inferenceParams: { temperature: 0 } },
+          { purpose: featureId }
+        );
         signal.throwIfAborted();
         call.status = "done";
       }
@@ -253,7 +246,6 @@ export class MemoriesView extends MozLitElement {
       });
       this.#engine = null;
       this.#controller = null;
-      telemetry.endSession(this.status);
       await this.#readCache();
       this.running = false;
     }

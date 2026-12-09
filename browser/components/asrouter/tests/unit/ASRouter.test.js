@@ -47,7 +47,6 @@ describe("ASRouter", () => {
   let FakeToolbarBadgeHub;
   let FakeMomentsPageHub;
   let FakeSpecialMessageActions;
-  let FakeMessagingSystemAllowlists;
   let ASRouterTargeting;
   let gBrowser;
   let screenImpressions;
@@ -298,10 +297,6 @@ describe("ASRouter", () => {
       },
       SpecialMessageActions: (FakeSpecialMessageActions = {
         handleAction: sandbox.stub(),
-      }),
-      MessagingSystemAllowlists: (FakeMessagingSystemAllowlists = {
-        ensureInit: sandbox.stub().resolves(),
-        getActionOnlyActions: sandbox.stub().returns([]),
       }),
       TargetingContext: class {
         static combineContexts(...args) {
@@ -929,12 +924,7 @@ describe("ASRouter", () => {
         assert.notCalled(FakeSpecialMessageActions.handleAction);
         assert.notCalled(addImpressionStub);
       });
-      it("rejects a nested MULTI_ACTION even if MULTI_ACTION is allowlisted", () => {
-        // MULTI_ACTION is not blocklisted, so Remote Settings can grant it. It
-        // is still only valid as the top level action.
-        FakeMessagingSystemAllowlists.getActionOnlyActions.returns([
-          "MULTI_ACTION",
-        ]);
+      it("rejects a nested MULTI_ACTION", () => {
         const nestedMulti = {
           id: "NESTED_MULTI",
           template: "action_only",
@@ -982,43 +972,6 @@ describe("ASRouter", () => {
         assert.notCalled(addImpressionStub);
         assert.notCalled(blockMessageByIdStub);
       });
-      it("allows an action supplied only by the Remote Settings allowlist", async () => {
-        FakeMessagingSystemAllowlists.getActionOnlyActions.returns([
-          "FOO_ACTION",
-        ]);
-        const rsMessage = {
-          id: "RS_ACTION",
-          template: "action_only",
-          content: { action: { type: "FOO_ACTION" } },
-        };
-        Router.routeCFRMessage(rsMessage, browser, {});
-        await Promise.resolve(); // let dispatchCFRAction's async wrapper resolve
-
-        assert.calledOnceWithExactly(
-          FakeSpecialMessageActions.handleAction,
-          rsMessage.content.action,
-          browser
-        );
-        assert.notCalled(addImpressionStub);
-        assert.calledWithMatch(initParams.dispatchCFRAction, {
-          type: "IMPRESSION",
-          data: rsMessage,
-        });
-      });
-      it("rejects an action absent from both baseline and Remote Settings", () => {
-        FakeMessagingSystemAllowlists.getActionOnlyActions.returns([
-          "FOO_ACTION",
-        ]);
-        const badMessage = {
-          id: "BAR",
-          template: "action_only",
-          content: { action: { type: "BAR_ACTION" } },
-        };
-        Router.routeCFRMessage(badMessage, browser, {});
-
-        assert.notCalled(FakeSpecialMessageActions.handleAction);
-        assert.notCalled(addImpressionStub);
-      });
       describe("promptOnly pin actions", () => {
         it("sets promptOnly on a top level PIN_FIREFOX_TO_TASKBAR action", () => {
           const message = {
@@ -1062,24 +1015,13 @@ describe("ASRouter", () => {
           });
         });
         it("sets promptOnly on a PIN_AND_DEFAULT action", () => {
-          FakeMessagingSystemAllowlists.getActionOnlyActions.returns([
-            "PIN_AND_DEFAULT",
-          ]);
-          const message = {
-            id: "PIN_AND_DEFAULT",
-            template: "action_only",
-            content: { action: { type: "PIN_AND_DEFAULT" } },
-          };
-          Router.routeCFRMessage(message, browser, {});
+          const action = { type: "PIN_AND_DEFAULT" };
 
-          assert.calledOnceWithExactly(
-            FakeSpecialMessageActions.handleAction,
-            { type: "PIN_AND_DEFAULT", data: { promptOnly: true } },
-            browser
-          );
-          assert.deepEqual(message.content.action, {
+          assert.deepEqual(Router._withPromptOnlyPinActions(action), {
             type: "PIN_AND_DEFAULT",
+            data: { promptOnly: true },
           });
+          assert.deepEqual(action, { type: "PIN_AND_DEFAULT" });
         });
         it("sets promptOnly on pin actions nested in a MULTI_ACTION", () => {
           const message = {
@@ -1131,39 +1073,6 @@ describe("ASRouter", () => {
             { type: "CONFIRM_LAUNCH_ON_LOGIN" },
             browser
           );
-        });
-      });
-      it("allows MULTI_ACTION mixing baseline and Remote Settings actions", async () => {
-        FakeMessagingSystemAllowlists.getActionOnlyActions.returns([
-          "FOO_ACTION",
-        ]);
-        const multiMessage = {
-          id: "MIXED_MULTI",
-          template: "action_only",
-          content: {
-            action: {
-              type: "MULTI_ACTION",
-              data: {
-                actions: [
-                  { type: "CONFIRM_LAUNCH_ON_LOGIN" },
-                  { type: "FOO_ACTION" },
-                ],
-              },
-            },
-          },
-        };
-        Router.routeCFRMessage(multiMessage, browser, {});
-        await Promise.resolve(); // let dispatchCFRAction's async wrapper resolve
-
-        assert.calledOnceWithExactly(
-          FakeSpecialMessageActions.handleAction,
-          multiMessage.content.action,
-          browser
-        );
-        assert.notCalled(addImpressionStub);
-        assert.calledWithMatch(initParams.dispatchCFRAction, {
-          type: "IMPRESSION",
-          data: multiMessage,
         });
       });
     });
@@ -1467,9 +1376,7 @@ describe("ASRouter", () => {
       });
     });
     it("should download the attachment if RemoteSettings returns some messages", async () => {
-      sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
-        .get(() => "en-US");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "en-US");
       sandbox
         .stub(MessageLoaderUtils, "_getRemoteSettingsMessages")
         .resolves([{ id: "message_1" }]);
@@ -1490,9 +1397,7 @@ describe("ASRouter", () => {
       assert.calledOnce(spy);
     });
     it("should dispatch undesired event if the ms-language-packs returns no messages", async () => {
-      sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
-        .get(() => "en-US");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "en-US");
       sandbox
         .stub(MessageLoaderUtils, "_getRemoteSettingsMessages")
         .resolves([{ id: "message_1" }]);
@@ -2953,7 +2858,7 @@ describe("ASRouter", () => {
       const getter = sandbox.stub();
       getter.onFirstCall().returns("en-US");
       getter.onSecondCall().returns("fr");
-      sandbox.stub(global.Services.locale, "appLocaleAsBCP47").get(getter);
+      sandbox.stub(global.Services.locale, "appLocale").get(getter);
       const provider = {
         id: "cfr",
         enabled: true,
@@ -2985,7 +2890,7 @@ describe("ASRouter", () => {
       const getter = sandbox.stub();
       getter.onFirstCall().returns("en-US");
       getter.onSecondCall().returns("fr");
-      sandbox.stub(global.Services.locale, "appLocaleAsBCP47").get(getter);
+      sandbox.stub(global.Services.locale, "appLocale").get(getter);
       const provider = {
         id: "localProvider",
         enabled: true,
@@ -3313,9 +3218,7 @@ describe("ASRouter", () => {
     });
     it("should be called with the expected dir path", async () => {
       const writeSpy = sandbox.spy(global.IOUtils, "write");
-      sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
-        .get(() => "en-US");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "en-US");
 
       await MessageLoaderUtils._remoteSettingsLoader(provider, {});
 
@@ -3330,9 +3233,7 @@ describe("ASRouter", () => {
     it("should download if local file has different size", async () => {
       global.IOUtils.exists.resolves(true);
       sandbox.stub(global.IOUtils, "stat").resolves({ size: 1337 });
-      sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
-        .get(() => "en-US");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "en-US");
 
       await MessageLoaderUtils._remoteSettingsLoader(provider, {});
 
@@ -3341,25 +3242,21 @@ describe("ASRouter", () => {
     it("should not download if local file has same size", async () => {
       global.IOUtils.exists.resolves(true);
       sandbox.stub(global.IOUtils, "stat").resolves({ size: 42 });
-      sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
-        .get(() => "en-US");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "en-US");
 
       await MessageLoaderUtils._remoteSettingsLoader(provider, {});
 
       assert.notCalled(downloadSpy);
     });
     it("should allow fetch for known locales", async () => {
-      sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
-        .get(() => "en-US");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "en-US");
 
       await MessageLoaderUtils._remoteSettingsLoader(provider, {});
 
       assert.calledOnce(downloadSpy);
     });
     it("should fallback to 'en-US' for locale 'und' ", async () => {
-      sandbox.stub(global.Services.locale, "appLocaleAsBCP47").get(() => "und");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "und");
 
       await MessageLoaderUtils._remoteSettingsLoader(provider, {});
 
@@ -3371,7 +3268,7 @@ describe("ASRouter", () => {
     });
     it("should fallback to 'ja-JP-mac' for locale 'ja-JP-macos'", async () => {
       sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
+        .stub(global.Services.locale, "appLocale")
         .get(() => "ja-JP-macos");
 
       await MessageLoaderUtils._remoteSettingsLoader(provider, {});
@@ -3383,9 +3280,7 @@ describe("ASRouter", () => {
       assert.calledOnce(downloadSpy);
     });
     it("should not allow fetch for unsupported locales", async () => {
-      sandbox
-        .stub(global.Services.locale, "appLocaleAsBCP47")
-        .get(() => "unkown");
+      sandbox.stub(global.Services.locale, "appLocale").get(() => "unkown");
 
       await MessageLoaderUtils._remoteSettingsLoader(provider, {});
 

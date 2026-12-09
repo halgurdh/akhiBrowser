@@ -6,7 +6,9 @@
   --border-color-tokens-table: var(--color-gray-50);
   --table-border-outer: 2px solid var(--border-color-tokens-table);
   --table-border-inner: var(--border-width) solid var(--border-color-tokens-table);
-  --table-background-color: color-mix(in srgb, var(--color-gray-50) 20%, transparent);
+  @media not (forced-colors) {
+    --table-background-color: color-mix(in srgb, var(--color-gray-50) 20%, transparent);
+  }
   --outline-preview: 2px solid var(--color-gray-60);
   --background-color-icon-demo: var(--color-gray-60);
   --background-color-padding-demo: var(--color-blue-60);
@@ -57,7 +59,9 @@
 
   moz-button {
     --button-border-radius: 0;
-    --button-border-color: var(--border-color);
+    @media not (prefers-contrast) {
+      --button-border-color: var(--border-color);
+    }
 
     min-width: fit-content;
     flex: 1;
@@ -325,6 +329,7 @@ td:first-of-type {
 
 .motion-preview {
   display: flex;
+  align-self: start;
   align-items: center;
   height: 50px;
   width: 75%;
@@ -337,7 +342,8 @@ td:first-of-type {
     width: var(--size-item-small);
     background-color: var(--background-color-padding-demo);
     border-radius: var(--border-radius-circle);
-    animation: motion-preview-slide 1.5s infinite alternate;
+    /* Keep finished animations available for replay. */
+    animation: motion-preview-slide 1.5s 2 alternate forwards paused;
   }
 }
 
@@ -354,19 +360,12 @@ td:first-of-type {
   width: 100%;
   background-color: var(--background-color-padding-demo);
   border-radius: var(--border-radius-small);
-  animation: motion-preview-transform 1.5s infinite alternate;
+  animation: motion-preview-transform 1.5s 2 alternate forwards paused;
 }
 
 @keyframes motion-preview-transform {
   to {
     transform: var(--motion-preview-transform);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .motion-preview .item,
-  .motion-preview .surface {
-    animation: none;
   }
 }
 

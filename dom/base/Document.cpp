@@ -8872,13 +8872,10 @@ nsPIDOMWindowOuter* Document::GetWindowInternal() const {
 }
 
 bool Document::InternalAllowXULXBL() {
-  if (nsContentUtils::AllowXULXBLForPrincipal(NodePrincipal())) {
-    mAllowXULXBL = eTriTrue;
-    return true;
-  }
-
-  mAllowXULXBL = eTriFalse;
-  return false;
+  const bool allow = nsContentUtils::AllowXULXBLForPrincipal(NodePrincipal()) &&
+                     !IsResourceDoc();
+  mAllowXULXBL = allow ? eTriTrue : eTriFalse;
+  return allow;
 }
 
 // Note: We don't hold a reference to the document observer; we assume
@@ -9330,6 +9327,7 @@ void Document::CreateCustomContentContainerIfNeeded() {
   container->SetAttr(kNameSpaceID_None, nsGkAtoms::_class,
                      u"moz-custom-content-container"_ns, false,
                      IsKnownNewAttr::Yes);
+
   nsAutoScriptBlocker scriptBlocker;
   BindContext context(*root, BindContext::ForNativeAnonymous);
   if (NS_WARN_IF(NS_FAILED(container->BindToTree(context, *root)))) {
@@ -9349,8 +9347,9 @@ void Document::CreateCustomContentContainerIfNeeded() {
 }
 
 already_AddRefed<AnonymousContent> Document::InsertAnonymousContent(
-    ErrorResult& aRv) {
-  RefPtr<AnonymousContent> anonContent = AnonymousContent::Create(*this);
+    const AnonymousContentOptions& aOptions, ErrorResult& aRv) {
+  RefPtr<AnonymousContent> anonContent =
+      AnonymousContent::Create(*this, aOptions.mPrintable);
   if (!anonContent) {
     aRv.Throw(NS_ERROR_OUT_OF_MEMORY);
     return nullptr;
@@ -13320,6 +13319,9 @@ void Document::OnPageHide(bool aPersisted, EventTarget* aDispatchStartTarget,
     PictureInPictureService::DispatchExitPictureInPictureRunnable(nullptr,
                                                                   element);
   }
+
+  // Perform a microtask checkpoint at the end of this method
+  nsAutoMicroTask mt;
 }
 
 void Document::WillRemoveRoot() {
@@ -13767,7 +13769,7 @@ void Document::PreLoadImage(nsIURI* aUri, const nsAString& aCrossOriginAttr,
                               Element::StringToCORSMode(aCrossOriginAttr));
 
   nsContentPolicyType policyType =
-      aIsImgSet ? nsIContentPolicy::TYPE_IMAGESET
+      aIsImgSet ? nsIContentPolicy::TYPE_INTERNAL_IMAGESET_PRELOAD
                 : nsIContentPolicy::TYPE_INTERNAL_IMAGE_PRELOAD;
 
   nsCOMPtr<nsIReferrerInfo> referrerInfo =
@@ -14923,6 +14925,36 @@ already_AddRefed<Document> Document::CreateStaticClone(
       static_cast<dom::ReferrerInfo*>(mReferrerInfo.get())->Clone();
   clonedDoc->mPreloadReferrerInfo = clonedDoc->mReferrerInfo;
   CachePrintSelectionRanges(*this, *clonedDoc);
+
+  BooleanOrImportNodeOptions cloneOptions;
+  cloneOptions.SetAsBoolean() = true;
+
+  for (auto& content : mAnonymousContents) {
+    if (!content->IsPrintable()) {
+      continue;
+    }
+
+    AnonymousContentOptions acOptions;
+    acOptions.mPrintable = true;
+    RefPtr destination =
+        clonedDoc->InsertAnonymousContent(acOptions, IgnoreErrors());
+
+    if (NS_WARN_IF(!destination)) {
+      continue;
+    }
+
+    for (nsIContent* child = content->Root()->GetFirstChild(); child;
+         child = child->GetNextSibling()) {
+      RefPtr clonedChild =
+          clonedDoc->ImportNode(*child, cloneOptions, IgnoreErrors());
+
+      if (NS_WARN_IF(!clonedChild)) {
+        continue;
+      }
+
+      destination->Root()->AppendChild(*clonedChild, IgnoreErrors());
+    }
+  }
 
   // We're done with the clone, embed ourselves into the document viewer and
   // clone our children. The order here is pretty important, because our
@@ -18612,6 +18644,23 @@ void Document::ReportTrustedTypesReadiness() {
     return;
   }
 
+  // Documents that are not web pages are counted apart, so that the labels
+  // still add up to content_documents_destroyed.
+  const bool initial = IsInitialDocument();
+  const bool excluded =
+      initial || IsSyntheticDocument() ||
+      (IsHTMLOrXHTML() &&
+       (AsHTMLDocument()->IsPlainText() || AsHTMLDocument()->IsViewSource())) ||
+      (mDocumentURI->SchemeIs("about") && !NS_IsAboutSrcdoc(mDocumentURI));
+  if (excluded) {
+    glean::security::trusted_types_readiness
+        .Get(nsPrintfCString("excluded-%s_%s",
+                             IsTopLevelContentDocument() ? "top" : "sub",
+                             initial ? "initial" : "other"))
+        .Add();
+    return;
+  }
+
   const char* ttcsp = "none";
   const char* strict = "none";
   if (nsIContentSecurityPolicy* policy =
@@ -21821,6 +21870,8 @@ nsICookieJarSettings* Document::CookieJarSettings() {
       }
     }
 
+    MaybeRecomputePartitionKey();
+
     if (auto* wgc = GetWindowGlobalChild()) {
       net::CookieJarSettingsArgs csArgs;
 
@@ -22404,7 +22455,7 @@ static already_AddRefed<Document> CreateHTMLDocument(GlobalObject& aGlobal,
 /* static */
 already_AddRefed<Document> Document::ParseHTMLUnsafe(
     GlobalObject& aGlobal, const TrustedHTMLOrString& aHTML,
-    const SetHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
+    const ParseHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
     ErrorResult& aError) {
   // Step 1. Let compliantHTML be the result of invoking the Get Trusted Type
   // compliant string algorithm with TrustedHTML, this’s relevant global object,

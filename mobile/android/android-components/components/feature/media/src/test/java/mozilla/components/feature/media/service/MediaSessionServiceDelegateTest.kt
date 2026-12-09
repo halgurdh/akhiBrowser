@@ -14,6 +14,7 @@ import android.media.AudioManager
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.createBitmap
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -440,7 +441,7 @@ class MediaSessionServiceDelegateTest {
 
             delegate.handleMediaPlaying(mediaTab)
 
-            val inOrder = org.mockito.Mockito.inOrder(delegate.service, delegate.audioFocus)
+            val inOrder = inOrder(delegate.service, delegate.audioFocus)
             inOrder.verify(delegate.service).startForeground(eq(delegate.notificationId), any())
             inOrder.verify(delegate.audioFocus).request(eq(mediaTab.id), any())
         }
@@ -468,7 +469,7 @@ class MediaSessionServiceDelegateTest {
             val mediaTab = getMediaTab()
             val notificationsDelegate: NotificationsDelegate = mock()
             val delegate = createDelegate(notificationsDelegate = notificationsDelegate)
-            val artwork = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            val artwork = createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             val withoutArtwork: Notification = mock()
             val withArtwork: Notification = mock()
             delegate.notificationHelper = mock {
@@ -495,7 +496,7 @@ class MediaSessionServiceDelegateTest {
     @Test
     fun `GIVEN a tab with session artwork WHEN the service starts in the foreground THEN the notification gets the artwork once it is fetched`() =
         runTest {
-            val artwork = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            val artwork = createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             val mediaTab =
                 createTab(
                     url = "https://www.mozilla.org",

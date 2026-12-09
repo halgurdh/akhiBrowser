@@ -638,7 +638,6 @@ class CompileFlags(TargetCompileFlags):
                                 "MOZ_JPEG_CFLAGS",
                                 "MOZ_PNG_CFLAGS",
                                 "MOZ_ZLIB_CFLAGS",
-                                "MOZ_PIXMAN_CFLAGS",
                                 "MOZ_ICU_CFLAGS",
                             )
                         )
@@ -727,11 +726,6 @@ class CompileFlags(TargetCompileFlags):
                 ("CXXFLAGS", "CFLAGS"),
             ),
             (
-                "PASS_MANAGER",
-                context.config.substs.get("MOZ_PASS_MANAGER_FLAGS"),
-                ("CXXFLAGS", "CFLAGS"),
-            ),
-            (
                 "FILE_PREFIX_MAP",
                 context.config.substs.get("MOZ_FILE_PREFIX_MAP_FLAGS"),
                 ("CXXFLAGS", "CFLAGS"),
@@ -814,11 +808,6 @@ class WasmFlags(TargetCompileFlags):
             ("WASM_DEFINES", None, ("WASM_CFLAGS", "WASM_CXXFLAGS")),
             ("MOZBUILD_WASM_CFLAGS", None, ("WASM_CFLAGS",)),
             ("MOZBUILD_WASM_CXXFLAGS", None, ("WASM_CXXFLAGS",)),
-            (
-                "NEWPM",
-                context.config.substs.get("MOZ_NEW_PASS_MANAGER_FLAGS"),
-                ("WASM_CFLAGS", "WASM_CXXFLAGS"),
-            ),
             (
                 "FILE_PREFIX_MAP",
                 context.config.substs.get("MOZ_FILE_PREFIX_MAP_FLAGS"),
@@ -2738,6 +2727,7 @@ VARIABLES = {
             "non_unified_sources": StrictOrderingOnAppendList,
             "action_overrides": dict,
             "install_static_libs": list,
+            "root_targets": list,
         }),
         list,
         """Defines a list of object directories handled by gyp configurations.
@@ -2768,6 +2758,11 @@ VARIABLES = {
           to setting `BUILD_STATIC_LIB_ARCHIVE = True` and
           `DIST_INSTALL = True` on those targets, but selective rather
           than affecting every target in the gyp directory.
+        - root_targets, a list of gyp target names. When set, only these
+          targets and their dependencies are processed, instead of the
+          targets of the input file and their dependencies. The names are
+          looked up in the gyp files the input file loads, and a name
+          defined in several of them selects each one.
 
         Typical use looks like:
 

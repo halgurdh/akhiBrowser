@@ -4,29 +4,58 @@
 
 package org.mozilla.fenix.home.sports
 
+import android.net.Uri
 import androidx.navigation.NavController
+import androidx.navigation.NavDirections
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlin.test.Test
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.StandardTestDispatcher
+import mozilla.components.concept.engine.prompt.ShareData
+import mozilla.components.support.test.robolectric.testContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.mozilla.fenix.GleanMetrics.FootballWidget
 import org.mozilla.fenix.R
+import org.mozilla.fenix.components.AppStore
+import org.mozilla.fenix.components.appstate.AppAction
+import org.mozilla.fenix.components.share.ShareSource
 import org.mozilla.fenix.components.usecases.FenixBrowserUseCases
+import org.mozilla.fenix.components.usecases.ShareUseCases
+import org.mozilla.fenix.helpers.FenixGleanTestRule
 import org.mozilla.fenix.home.HomeFragmentDirections
 import org.mozilla.fenix.utils.Settings
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
 class SportsWidgetControllerTest {
 
+    @get:Rule val gleanTestRule = FenixGleanTestRule(testContext)
+
+    private lateinit var appStore: AppStore
     private lateinit var navController: NavController
     private lateinit var fenixBrowserUseCases: FenixBrowserUseCases
     private lateinit var settings: Settings
+    private lateinit var shareUseCases: ShareUseCases
+    private val thumbnailUri: Uri = mockk()
+    private var thumbnailCreations = 0
+    private val testDispatcher = StandardTestDispatcher()
     private lateinit var controller: SportsWidgetController
 
     @Before
     fun setup() {
+        appStore = mockk(relaxed = true)
         navController = mockk(relaxed = true)
         fenixBrowserUseCases = mockk(relaxed = true)
         settings = mockk(relaxed = true)
+        shareUseCases = mockk(relaxed = true)
 
         every { navController.currentDestination } returns
             mockk {
@@ -35,10 +64,105 @@ class SportsWidgetControllerTest {
 
         controller =
             SportsWidgetController(
+                appStore = appStore,
                 navController = navController,
                 fenixBrowserUseCases = fenixBrowserUseCases,
+                shareUseCases = shareUseCases,
                 settings = settings,
+                shareTitle = SHARE_TITLE,
+                createShareThumbnail = {
+                    thumbnailCreations++
+                    thumbnailUri
+                },
+                scope = CoroutineScope(testDispatcher),
             )
+    }
+
+    @Config(sdk = [34])
+    @Test
+    fun `GIVEN the system share sheet is used WHEN handleSportsWidgetShareClicked is called THEN share the matches page with the label and thumbnail`() {
+        every { settings.nativeShareSheetEnabled } returns true
+
+        controller.handleSportsWidgetShareClicked(LABEL)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify {
+            shareUseCases.shareItems(
+                items =
+                    listOf(ShareData(title = SHARE_TITLE, text = LABEL, url = WREXHAM_MATCHES_URL, private = false)),
+                source = ShareSource.HOME,
+                subject = SHARE_TITLE,
+                thumbnailUri = thumbnailUri,
+                text = LABEL,
+                navigateToShareFragment = any(),
+            )
+        }
+    }
+
+    @Config(sdk = [34])
+    @Test
+    fun `GIVEN the native share sheet is disabled WHEN handleSportsWidgetShareClicked is called THEN share without creating a thumbnail`() {
+        every { settings.nativeShareSheetEnabled } returns false
+
+        controller.handleSportsWidgetShareClicked(LABEL)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, thumbnailCreations)
+        verify {
+            shareUseCases.shareItems(
+                items = any(),
+                source = ShareSource.HOME,
+                subject = SHARE_TITLE,
+                thumbnailUri = null,
+                text = LABEL,
+                navigateToShareFragment = any(),
+            )
+        }
+    }
+
+    @Config(sdk = [33])
+    @Test
+    fun `GIVEN the system share sheet is not supported WHEN handleSportsWidgetShareClicked is called THEN share without creating a thumbnail`() {
+        every { settings.nativeShareSheetEnabled } returns true
+
+        controller.handleSportsWidgetShareClicked(LABEL)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, thumbnailCreations)
+        verify {
+            shareUseCases.shareItems(
+                items = any(),
+                source = ShareSource.HOME,
+                subject = SHARE_TITLE,
+                thumbnailUri = null,
+                text = LABEL,
+                navigateToShareFragment = any(),
+            )
+        }
+    }
+
+    @Test
+    fun `GIVEN the system share sheet is not used WHEN handleSportsWidgetShareClicked is called THEN navigate to the share fragment`() {
+        every { settings.nativeShareSheetEnabled } returns false
+        val navigateToShareFragment = slot<() -> Unit>()
+        every {
+            shareUseCases.shareItems(
+                items = any(),
+                source = any(),
+                subject = any(),
+                thumbnailUri = any(),
+                text = any(),
+                navigateToShareFragment = capture(navigateToShareFragment),
+            )
+        } answers { navigateToShareFragment.captured() }
+        val directions = slot<NavDirections>()
+
+        controller.handleSportsWidgetShareClicked(LABEL)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify { navController.navigate(capture(directions), null) }
+        assertEquals(R.id.action_global_shareFragment, directions.captured.actionId)
+        assertEquals(0, thumbnailCreations)
     }
 
     @Test
@@ -127,5 +251,132 @@ class SportsWidgetControllerTest {
                 null,
             )
         }
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetRefreshClicked is called THEN delegate to App Store`() {
+        controller.handleSportsWidgetRefreshClicked(source = LiveMatchRefreshSource.LIVE_MATCH_CARD_ERROR_BUTTON)
+
+        verify {
+            appStore.dispatch(
+                AppAction.SportsWidgetAction.RefreshRequested(LiveMatchRefreshSource.LIVE_MATCH_CARD_ERROR_BUTTON)
+            )
+        }
+    }
+
+    @Test
+    fun `GIVEN homepage as a new tab is enabled WHEN handleSportsWidgetFullCalendarClicked is called THEN open the full calendar page in the homepage tab`() {
+        every { settings.enableHomepageAsNewTab } returns true
+
+        controller.handleSportsWidgetFullCalendarClicked()
+
+        verify {
+            navController.navigate(R.id.browserFragment)
+            fenixBrowserUseCases.loadUrlOrSearch(
+                searchTermOrURL = WREXHAM_FULL_CALENDAR_URL,
+                newTab = false,
+                private = false,
+            )
+        }
+    }
+
+    @Test
+    fun `GIVEN homepage as a new tab is disabled WHEN handleSportsWidgetFullCalendarClicked is called THEN open the full calendar page in a new tab`() {
+        every { settings.enableHomepageAsNewTab } returns false
+
+        controller.handleSportsWidgetFullCalendarClicked()
+
+        verify {
+            navController.navigate(R.id.browserFragment)
+            fenixBrowserUseCases.loadUrlOrSearch(
+                searchTermOrURL = WREXHAM_FULL_CALENDAR_URL,
+                newTab = true,
+                private = false,
+            )
+        }
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetFullCalendarClicked is called THEN record a full calendar clicked event`() {
+        assertNull(FootballWidget.fullCalendarClicked.testGetValue())
+
+        controller.handleSportsWidgetFullCalendarClicked()
+
+        val events = FootballWidget.fullCalendarClicked.testGetValue()!!
+        assertEquals(1, events.size)
+        assertEquals(FootballClub.WREXHAM.value, events.single().extra?.get("club"))
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetMatchesAndResultsClicked is called THEN record a menu item clicked event`() {
+        assertNull(FootballWidget.menuItemClicked.testGetValue())
+
+        controller.handleSportsWidgetMatchesAndResultsClicked()
+
+        assertMenuItemClickedRecorded(SportsWidgetMenuItem.RESULTS)
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetWallpapersClicked is called THEN record a menu item clicked event`() {
+        assertNull(FootballWidget.menuItemClicked.testGetValue())
+
+        controller.handleSportsWidgetWallpapersClicked()
+
+        assertMenuItemClickedRecorded(SportsWidgetMenuItem.WALLPAPERS)
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetShareClicked is called THEN record a menu item clicked event`() {
+        assertNull(FootballWidget.menuItemClicked.testGetValue())
+
+        controller.handleSportsWidgetShareClicked(LABEL)
+
+        assertMenuItemClickedRecorded(SportsWidgetMenuItem.SHARE)
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetRemoved is called THEN record a menu item clicked event`() {
+        assertNull(FootballWidget.menuItemClicked.testGetValue())
+
+        controller.handleSportsWidgetRemoved()
+
+        assertMenuItemClickedRecorded(SportsWidgetMenuItem.REMOVE)
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetMatchClicked is called THEN record a match clicked event`() {
+        assertNull(FootballWidget.matchClicked.testGetValue())
+
+        controller.handleSportsWidgetMatchClicked()
+
+        val events = FootballWidget.matchClicked.testGetValue()!!
+        assertEquals(1, events.size)
+        assertEquals(FootballClub.WREXHAM.value, events.single().extra?.get("club"))
+        assertNull(FootballWidget.menuItemClicked.testGetValue())
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetShown is called THEN record a shown event`() {
+        assertNull(FootballWidget.shown.testGetValue())
+
+        controller.handleSportsWidgetShown()
+
+        val events = FootballWidget.shown.testGetValue()!!
+        assertEquals(1, events.size)
+        assertEquals(FootballClub.WREXHAM.value, events.single().extra?.get("club"))
+    }
+
+    private fun assertMenuItemClickedRecorded(item: SportsWidgetMenuItem) {
+        val events = FootballWidget.menuItemClicked.testGetValue()!!
+        assertEquals(1, events.size)
+        val extra = events.single().extra
+        assertEquals(FootballClub.WREXHAM.value, extra?.get("club"))
+        assertEquals(SportsWidgetView.MATCHES.value, extra?.get("view"))
+        assertEquals(item.value, extra?.get("item"))
+    }
+
+    private companion object {
+        const val SHARE_TITLE = "Firefox - Wrexham AFC"
+        const val LABEL = "Moz Cup"
     }
 }

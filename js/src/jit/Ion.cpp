@@ -29,7 +29,6 @@
 #include "jit/FoldLinearArithConstants.h"
 #include "jit/FoldTests.h"
 #include "jit/InlineScriptTree.h"
-#include "jit/InstructionReordering.h"
 #include "jit/Invalidation.h"
 #include "jit/InvalidationScriptSet.h"
 #include "jit/IonAnalysis.h"
@@ -1511,20 +1510,6 @@ bool OptimizeMIR(MIRGenerator* mir) {
     }
   }
 
-  if (mir->optimizationInfo().instructionReorderingEnabled() &&
-      !mir->outerInfo().hadReorderingBailout()) {
-    if (!ReorderInstructions(mir, graph)) {
-      return false;
-    }
-    mir->spewPass("Reordering");
-
-    AssertExtendedGraphCoherency(graph);
-
-    if (mir->shouldCancel("Reordering")) {
-      return false;
-    }
-  }
-
   // Make loops contiguous. We do this after GVN/UCE and range analysis,
   // which can remove CFG edges, exposing more blocks that can be moved.
   {
@@ -2058,13 +2043,6 @@ bool CanIonCompileScript(JSContext* cx, JSScript* script) {
     // Additionally, JSOp::GlobalOrEvalDeclInstantiation in WarpBuilder
     // currently doesn't support eval scripts. See bug 1996190.
     JitSpew(JitSpew_IonAbort, "eval script");
-    script->disableIon();
-    return false;
-  }
-
-  if (script->isAsync() && script->isModule()) {
-    // Async modules are not supported (bug 1996189).
-    JitSpew(JitSpew_IonAbort, "async module");
     script->disableIon();
     return false;
   }

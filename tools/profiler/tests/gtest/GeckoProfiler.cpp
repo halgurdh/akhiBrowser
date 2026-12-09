@@ -33,6 +33,16 @@
 #include <thread>
 #include <vector>
 
+#if defined(GP_OS_linux) || defined(GP_OS_android)
+#  include <atomic>
+#  include <chrono>
+#  include <linux/futex.h>
+#  include <sys/syscall.h>
+#  include <unistd.h>
+#  include <cstdio>
+#  include <string>
+#endif
+
 #if defined(__x86_64__) || defined(__i386__)
 #  include <x86intrin.h>  // __rdtscp / _mm_lfence for the histogram bench timing
 #endif
@@ -453,7 +463,7 @@ static void TestLockedRWFromAnyThread(
                                    std::declval<PSAutoLock>())),
                                void>);
 
-  aData.ResetMainThread(nullptr);
+  aData.SetThread(nullptr);
 
   TimeDuration delay = TimeDuration::FromSeconds(1);
   TimeDuration running = TimeDuration::FromSeconds(1);
@@ -1858,6 +1868,36 @@ TEST(GeckoProfiler, MultiRegistration)
     });
     thread.join();
   }
+}
+
+TEST(GeckoProfiler, RegisteredNsThreadHasEventTarget)
+{
+  nsCOMPtr<nsIThread> thread;
+  nsresult rv = NS_NewNamedThread("GeckoProfTestET", getter_AddRefs(thread));
+  ASSERT_NS_SUCCEEDED(rv);
+
+  NS_DispatchAndSpinEventLoopUntilComplete(
+      "GeckoProfiler_RegisteredNsThreadHasEventTarget_Test::TestBody"_ns,
+      thread,
+      NS_NewRunnableFunction(
+          "GeckoProfiler_RegisteredNsThreadHasEventTarget_Test::TestBody",
+          []() {
+            nsCOMPtr<nsIEventTarget> eventTarget;
+            EXPECT_TRUE(profiler::ThreadRegistration::WithOnThreadRefOr(
+                [&](profiler::ThreadRegistration::OnThreadRef aOnThreadRef) {
+                  aOnThreadRef.WithLockedRWOnThread(
+                      [&](profiler::ThreadRegistration::LockedRWOnThread&
+                              aThreadData) {
+                        eventTarget = aThreadData.GetEventTarget();
+                      });
+                  return true;
+                },
+                false));
+            EXPECT_EQ(eventTarget.get(),
+                      static_cast<nsIEventTarget*>(NS_GetCurrentThread()));
+          }));
+
+  thread->Shutdown();
 }
 
 TEST(GeckoProfiler, DifferentThreads)
@@ -3557,7 +3597,7 @@ TEST(GeckoProfiler, Markers)
                   EXPECT_TRUE(payload["redirectId"].isNull());
                   EXPECT_TRUE(payload["contentType"].isNull());
                   EXPECT_FALSE(payload["priorityHeader"].isNull());
-                  EXPECT_EQ_JSON(payload["priorityHeader"], String, "u=4, i");
+                  EXPECT_EQ_JSON(payload["priorityHeader"], String, "u=3, i");
 
                 } else if (nameString == "Load 9: http://mozilla.org/") {
                   EXPECT_EQ(state, S_NetworkMarkerPayload_prefetch);
@@ -4484,6 +4524,149 @@ TEST(GeckoProfiler, SuspendAndSample)
 
   ASSERT_TRUE(!profiler_is_active());
 }
+
+#if defined(GP_OS_linux) || defined(GP_OS_android)
+// Samples a thread blocked in a raw futex syscall made through libc's
+// syscall(), as GLib's g_cond_wait and Rust's std do. Under TSan, SIGPROF is
+// deferred until the thread runs intercepted code again, so unless the futex
+// wait is reported to TSan as a blocking call, the sampler waits forever for
+// the signal handler. The watchdog turns that hang into a test failure.
+TEST(GeckoProfiler, SampleThreadInRawFutexWait)
+{
+  static constexpr const char* kThreadName = "GeckoProfGTest RawFutex";
+
+  std::atomic<uint32_t> futexWord{0};
+  std::atomic<pid_t> waiterTid{0};
+
+  std::thread waiter([&]() {
+    AUTO_PROFILER_REGISTER_THREAD(kThreadName);
+    waiterTid = static_cast<pid_t>(syscall(SYS_gettid));
+    while (futexWord.load() == 0) {
+      // Same call as Rust std's futex_wait, untimed so that only the watchdog
+      // can end the wait, and a hang fails the test instead of ending itself.
+      // https://github.com/rust-lang/rust/blob/5e8e46cbd2f60693bd9b1f01a279faf62341a887/library/std/src/sys/pal/unix/futex.rs#L64-L75
+      syscall(SYS_futex, reinterpret_cast<uint32_t*>(&futexWord),
+              FUTEX_WAIT_BITSET_PRIVATE, 0, nullptr, nullptr,
+              FUTEX_BITSET_MATCH_ANY);
+    }
+  });
+
+  const auto wakeWaiter = [&]() {
+    futexWord = 1;
+    // Same call as Rust std's futex_wake, with fewer than 6 arguments:
+    // https://github.com/rust-lang/rust/blob/5e8e46cbd2f60693bd9b1f01a279faf62341a887/library/std/src/sys/pal/unix/futex.rs#L96-L110
+    syscall(SYS_futex, reinterpret_cast<uint32_t*>(&futexWord),
+            FUTEX_WAKE_PRIVATE, 1);
+  };
+
+  while (waiterTid.load() == 0) {
+    PR_Sleep(PR_MillisecondsToInterval(1));
+  }
+
+  // The first two fields of /proc/<tid>/syscall are the number of the syscall
+  // the thread is blocked in and its first argument; "running" otherwise.
+  const std::string syscallPath =
+      "/proc/self/task/" + std::to_string(waiterTid.load()) + "/syscall";
+  const auto isInFutexWait = [&]() {
+    FILE* file = fopen(syscallPath.c_str(), "r");
+    if (!file) {
+      return false;
+    }
+    long number = -1;
+    unsigned long firstArg = 0;
+    const bool matched = fscanf(file, "%ld %lx", &number, &firstArg) == 2 &&
+                         number == SYS_futex &&
+                         firstArg == reinterpret_cast<uintptr_t>(&futexWord);
+    fclose(file);
+    return matched;
+  };
+  const auto waitDeadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (!isInFutexWait()) {
+    if (std::chrono::steady_clock::now() >= waitDeadline) {
+      wakeWaiter();
+      waiter.join();
+      FAIL() << syscallPath
+             << " never showed the waiter thread in the futex syscall";
+    }
+    PR_Sleep(PR_MillisecondsToInterval(1));
+  }
+
+  const char* filters[] = {"GeckoMain", kThreadName};
+  profiler_start(PROFILER_DEFAULT_ENTRIES, PROFILER_DEFAULT_INTERVAL, 0,
+                 filters, std::size(filters), 0);
+  EXPECT_TRUE(profiler_is_active());
+
+  // The sampler suspends the samplee by sending it SIGPROF and waits for the
+  // samplee's reply while holding the profiler lock. TSan intercepts the
+  // reception of SIGPROF and waits for the samplee to be at a point it
+  // controls, which a raw futex syscall is not. The watchdog never touches the
+  // profiler, and on timeout wakes the waiter so that the signal gets
+  // delivered, the sampler releases the lock and this thread can carry on.
+  std::atomic<bool> stuck{false};
+  std::mutex watchdogMutex;
+  std::condition_variable watchdogCondition;
+  bool done = false;
+  std::thread watchdog([&]() {
+    std::unique_lock lock(watchdogMutex);
+    if (!watchdogCondition.wait_for(lock, std::chrono::seconds(30),
+                                    [&] { return done; })) {
+      stuck = true;
+      wakeWaiter();
+    }
+  });
+
+  static constexpr int kSamplings = 3;
+  for (int i = 0; i < kSamplings && !stuck.load(); ++i) {
+    const SamplingState state = WaitForSamplingState();
+    if (state == static_cast<SamplingState>(-1)) {
+      ADD_FAILURE() << "Could not install the post-sampling callback";
+      break;
+    }
+    if (!stuck.load()) {
+      EXPECT_EQ(state, SamplingState::SamplingCompleted);
+    }
+  }
+
+  {
+    std::lock_guard lock(watchdogMutex);
+    done = true;
+  }
+  watchdogCondition.notify_one();
+  watchdog.join();
+
+  if (!stuck.load()) {
+    UniquePtr<char[]> profile = profiler_get_profile();
+    JSONOutputCheck(
+        profile.get(), [&](const Json::Value& aRoot) {
+          GET_JSON(threads, aRoot["threads"], Array);
+          bool found = false;
+          for (const Json::Value& thread : threads) {
+            ASSERT_TRUE(thread.isObject());
+            GET_JSON(name, thread["name"], String);
+            if (name.asString() != kThreadName) {
+              continue;
+            }
+            found = true;
+            GET_JSON(samples, thread["samples"], Object);
+            GET_JSON(data, samples["data"], Array);
+            EXPECT_GT(data.size(), 0u)
+                << "The futex-waiting thread has no samples in the profile";
+          }
+          EXPECT_TRUE(found)
+              << "The futex-waiting thread is missing from the profile";
+        });
+  }
+
+  wakeWaiter();
+  waiter.join();
+  profiler_stop();
+
+  EXPECT_FALSE(stuck.load())
+      << "Sampling did not complete within 30s while the sampled thread was "
+         "blocked in a raw futex syscall";
+}
+#endif  // GP_OS_linux || GP_OS_android
 
 TEST(GeckoProfiler, PostSamplingCallback)
 {

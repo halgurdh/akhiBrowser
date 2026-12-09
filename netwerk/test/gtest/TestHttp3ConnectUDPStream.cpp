@@ -21,10 +21,15 @@ class UDPListener final : public nsIUDPSocketSyncListener {
   UDPListener() = default;
 
   NS_IMETHOD OnPacketReceived(nsIUDPSocket* aSocket) override {
-    nsTArray<uint8_t> data;
-    NetAddr addr{};
-    (void)aSocket->RecvWithAddr(&addr, data);
-    mReceivedData.AppendElements(data);
+    while (true) {
+      nsTArray<uint8_t> data;
+      NetAddr addr{};
+      (void)aSocket->RecvWithAddr(&addr, data);
+      if (data.IsEmpty()) {
+        break;
+      }
+      mReceivedData.AppendElements(data);
+    }
     return NS_OK;
   }
 
@@ -117,7 +122,52 @@ TEST(ConnectUDP, SendDataBeforeActivate)
   uint32_t written = 0;
   nsresult rv =
       udp->SendWithAddress(&addr, data.Elements(), data.Length(), &written);
-  ASSERT_EQ(rv, NS_ERROR_NOT_AVAILABLE);
+  ASSERT_EQ(rv, NS_BASE_STREAM_WOULD_BLOCK);
+}
+
+TEST(ConnectUDP, SendDataPausedUntilResponseArrives)
+{
+  InitHttpHandler();
+
+  RefPtr<Http3SessionStub> session = new Http3SessionStub();
+  RefPtr<DummyHttpTransaction> trans = new DummyHttpTransaction();
+  RefPtr<Http3ConnectUDPStream> stream =
+      new Http3ConnectUDPStream(trans, session, NS_GetCurrentThread());
+  NetAddr peerAddr;
+  peerAddr.InitFromString("127.0.0.1"_ns);
+  stream->SetPeerAddr(peerAddr);
+  session->StreamHasDataToWrite(stream);
+  session->ProcessOutput();
+
+  nsCOMPtr<nsIUDPSocket> udp = static_cast<nsIUDPSocket*>(stream.get());
+  ASSERT_TRUE(udp);
+
+  nsTArray<uint8_t> data;
+  ConnectUdp::testing::CreateTestData(100, data);
+  uint32_t written = 0;
+
+  // The request has been sent, but the proxy has not answered: neqo would
+  // reject the datagram, which the inner connection treats as fatal.
+  nsresult rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_BASE_STREAM_WOULD_BLOCK);
+  ASSERT_TRUE(session->TakeOutputData().IsEmpty());
+
+  // HTTP/3 200
+  static constexpr uint8_t kResponse[] = {0x48, 0x54, 0x54, 0x50, 0x2F, 0x33,
+                                          0x20, 0x32, 0x30, 0x30, 0x0A, 0x0A};
+  nsTArray<uint8_t> response;
+  response.AppendElements(kResponse, sizeof(kResponse) - 1);
+  stream->SetResponseHeaders(response, false, false);
+  (void)stream->WriteSegments();
+
+  rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_OK);
+  nsTArray<uint8_t> output = session->TakeOutputData();
+  ConnectUdp::testing::ValidateData(data, output);
+
+  udp->Close();
 }
 
 TEST(ConnectUDP, SendData)
@@ -167,6 +217,95 @@ TEST(ConnectUDP, SendData)
   udp->Close();
 }
 
+TEST(ConnectUDP, SendDataPausedAndResumed)
+{
+  InitHttpHandler();
+
+  RefPtr<Http3SessionStub> session = new Http3SessionStub();
+  RefPtr<Http3ConnectUDPStream> stream = CreateUDPStream(session);
+  nsCOMPtr<nsIUDPSocket> udp = static_cast<nsIUDPSocket*>(stream.get());
+  ASSERT_TRUE(udp);
+
+  NetAddr peerAddr;
+  peerAddr.InitFromString("127.0.0.1"_ns);
+  nsTArray<uint8_t> data;
+  ConnectUdp::testing::CreateTestData(100, data);
+  uint32_t written = 0;
+
+  // The datagram is queued, but the session asks us to stop sending.
+  session->SetSendHTTPDatagramResult(NS_SUCCESS_SENDING_PAUSED);
+  nsresult rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_OK);
+  nsTArray<uint8_t> output = session->TakeOutputData();
+  ConnectUdp::testing::ValidateData(data, output);
+
+  // While paused, datagrams must be refused rather than queued or dropped.
+  session->SetSendHTTPDatagramResult(NS_OK);
+  rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_BASE_STREAM_WOULD_BLOCK);
+  ASSERT_TRUE(session->TakeOutputData().IsEmpty());
+  ASSERT_EQ(stream->ByteCountSent(), 100u);
+
+  stream->OnOutgoingDatagramSpaceAvailable();
+
+  data.Clear();
+  ConnectUdp::testing::CreateTestData(200, data);
+  rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_OK);
+  output = session->TakeOutputData();
+  ConnectUdp::testing::ValidateData(data, output);
+  ASSERT_EQ(stream->ByteCountSent(), 300u);
+
+  udp->Close();
+}
+
+TEST(ConnectUDP, SendDataRejectedAndResumed)
+{
+  InitHttpHandler();
+
+  RefPtr<Http3SessionStub> session = new Http3SessionStub();
+  RefPtr<Http3ConnectUDPStream> stream = CreateUDPStream(session);
+  nsCOMPtr<nsIUDPSocket> udp = static_cast<nsIUDPSocket*>(stream.get());
+  ASSERT_TRUE(udp);
+
+  NetAddr peerAddr;
+  peerAddr.InitFromString("127.0.0.1"_ns);
+  nsTArray<uint8_t> data;
+  ConnectUdp::testing::CreateTestData(100, data);
+  uint32_t written = 0;
+
+  // The session rejects the datagram, e.g. because a capsule hit the request
+  // stream's flow-control limit.
+  session->SetSendHTTPDatagramResult(NS_BASE_STREAM_WOULD_BLOCK);
+  nsresult rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_BASE_STREAM_WOULD_BLOCK);
+  ASSERT_TRUE(session->TakeOutputData().IsEmpty());
+  ASSERT_EQ(stream->ByteCountSent(), 0u);
+
+  // Sending stays paused until space is available, even if the session could
+  // take the datagram now.
+  session->SetSendHTTPDatagramResult(NS_OK);
+  rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_BASE_STREAM_WOULD_BLOCK);
+  ASSERT_TRUE(session->TakeOutputData().IsEmpty());
+
+  stream->OnOutgoingDatagramSpaceAvailable();
+
+  rv =
+      udp->SendWithAddress(&peerAddr, data.Elements(), data.Length(), &written);
+  ASSERT_EQ(rv, NS_OK);
+  nsTArray<uint8_t> output = session->TakeOutputData();
+  ConnectUdp::testing::ValidateData(data, output);
+  ASSERT_EQ(stream->ByteCountSent(), 100u);
+
+  udp->Close();
+}
+
 TEST(ConnectUDP, RecvData)
 {
   InitHttpHandler();
@@ -188,16 +327,27 @@ TEST(ConnectUDP, RecvData)
   ConnectUdp::testing::CreateTestData(100, data);
   stream->OnDatagramReceived(std::move(data));
 
+  // No flush
   nsTArray<uint8_t> input = listener->TakeInputData();
+  ASSERT_EQ(input.Length(), 0u);
+
+  // Flush after a single datagram
+  stream->FlushIncomingDatagrams();
+  input = listener->TakeInputData();
   ASSERT_EQ(input.Length(), 100u);
 
   ConnectUdp::testing::CreateTestData(200, data);
   stream->OnDatagramReceived(std::move(data));
 
-  input = listener->TakeInputData();
-  ASSERT_EQ(input.Length(), 200u);
+  ConnectUdp::testing::CreateTestData(200, data);
+  stream->OnDatagramReceived(std::move(data));
 
-  ASSERT_EQ(stream->ByteCountReceived(), 300u);
+  // Flush after two datagrams
+  stream->FlushIncomingDatagrams();
+  input = listener->TakeInputData();
+  ASSERT_EQ(input.Length(), 400u);
+
+  ASSERT_EQ(stream->ByteCountReceived(), 500u);
 
   udp->Close();
 

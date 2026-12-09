@@ -45,7 +45,7 @@ enum {
 // The menu group owner observes DOM mutations, notifies registered
 // nsChangeObservers, and manages command registration. There is one owner per
 // menubar, and one per standalone native menu.
-class nsMenuGroupOwnerX : public nsMultiMutationObserver,
+class nsMenuGroupOwnerX : public nsStubMultiMutationObserver,
                           public nsIObserver,
                           public nsIDOMEventListener {
  public:
@@ -55,6 +55,9 @@ class nsMenuGroupOwnerX : public nsMultiMutationObserver,
 
   void RegisterForContentChanges(nsIContent* aContent,
                                  nsChangeObserver* aMenuObject);
+  // Moves this owner, a menubar's, to aElement, the menubar of another
+  // document. Nothing may be registered for content changes at this point.
+  void SetContent(mozilla::dom::Element* aElement);
   void UnregisterForContentChanges(nsIContent* aContent);
   uint32_t RegisterForCommand(nsMenuItemX* aMenuItem);
   void UnregisterCommand(uint32_t aCommandID);
@@ -112,7 +115,10 @@ class nsMenuGroupOwnerX : public nsMultiMutationObserver,
 
   NS_DECL_ISUPPORTS
   NS_DECL_NSIOBSERVER
-  NS_DECL_NSIMUTATIONOBSERVER
+  NS_DECL_NSIMUTATIONOBSERVER_ATTRIBUTECHANGED
+  NS_DECL_NSIMUTATIONOBSERVER_CONTENTAPPENDED
+  NS_DECL_NSIMUTATIONOBSERVER_CONTENTINSERTED
+  NS_DECL_NSIMUTATIONOBSERVER_CONTENTREMOVED
   NS_DECL_NSIDOMEVENTLISTENER
 
  protected:
@@ -122,7 +128,7 @@ class nsMenuGroupOwnerX : public nsMultiMutationObserver,
 
   void InstallOrUninstallRootMutationObserver();
 
-  const RefPtr<nsIContent> mContent;
+  RefPtr<nsIContent> mContent;
 
   // Unique command id (per menu-bar) to give to next item that asks.
   uint32_t mCurrentCommandID = eCommand_ID_Last;

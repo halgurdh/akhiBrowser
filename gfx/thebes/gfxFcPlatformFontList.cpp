@@ -1047,7 +1047,17 @@ gfxFont* gfxFontconfigFontEntry::CreateFontInstance(
     if (varFace) {
       AutoTArray<gfxFontVariation, 8> settings;
       GetVariationsForStyle(settings, *aFontStyle);
-      gfxFT2FontBase::SetupVarCoords(GetMMVar(), settings, varFace->GetFace());
+      // When using avar v2 polyfill, we need normalized variations.
+      AutoTArray<gfxFontVariation, 8> normalized;
+      if (mAvar2Polyfilled) {
+        const FontData* avar2Data = GetUserFontData();
+        MOZ_ASSERT(avar2Data);
+        gfxFontUtils::GetAvar2NormalizedVariations(avar2Data, settings,
+                                                   normalized);
+      }
+      gfxFT2FontBase::SetupVarCoords(GetMMVar(),
+                                     mAvar2Polyfilled ? normalized : settings,
+                                     varFace->GetFace());
       face = std::move(varFace);
     }
   }
@@ -1235,12 +1245,23 @@ void gfxFontconfigFontEntry::GetVariationAxesInternal(
   if (!HasVariations()) {
     return;
   }
+  if (mAvar2Polyfilled) {
+    // The FreeType face has the axes of the polyfill font, which are all
+    // -16384..0..16384. Read the axes from the original fvar table.
+    gfxFontUtils::GetVariationData(this, &aAxes, nullptr);
+    return;
+  }
   gfxFT2Utils::GetVariationAxes(GetMMVar(), aAxes);
 }
 
 void gfxFontconfigFontEntry::GetVariationInstancesInternal(
     nsTArray<gfxFontVariationInstance>& aInstances) {
   if (!HasVariations()) {
+    return;
+  }
+  if (mAvar2Polyfilled) {
+    // The polyfill font has no named instances.
+    gfxFontUtils::GetVariationData(this, nullptr, &aInstances);
     return;
   }
   gfxFT2Utils::GetVariationInstances(this, GetMMVar(), aInstances);
@@ -2458,13 +2479,26 @@ already_AddRefed<gfxFontEntry> gfxFcPlatformFontList::MakePlatformFont(
   uint32_t length = output.Tell();
   RefPtr ftFontData = MakeRefPtr<FontData>(
       static_cast<const uint8_t*>(output.forget()), length);
+  // If FreeType does not apply avar v2, create the face from the polyfill font.
+  // See gfxFontUtils::BuildAvar2PolyfillFont.
+  bool avar2Polyfilled = false;
+  if (!gfxPlatform::HasNativeAvar2Support() &&
+      gfxFontUtils::FontHasAvar2(aFontData->Data())) {
+    if (RefPtr<FontData> transformed = gfxFontUtils::BuildAvar2PolyfillFont(
+            ftFontData->Data(), ftFontData->Length())) {
+      ftFontData = std::move(transformed);
+      avar2Polyfilled = true;
+    }
+  }
   RefPtr<SharedFTFace> face = Factory::NewSharedFTFaceFromData(ftFontData, 0);
   if (!face) {
     return nullptr;
   }
-  return MakeAndAddRef<gfxFontconfigFontEntry>(aFontName, aWeightForEntry,
-                                               aWidthForEntry, aStyleForEntry,
-                                               std::move(face));
+  RefPtr entry = MakeRefPtr<gfxFontconfigFontEntry>(
+      aFontName, aWeightForEntry, aWidthForEntry, aStyleForEntry,
+      std::move(face));
+  entry->mAvar2Polyfilled = avar2Polyfilled;
+  return entry.forget();
 }
 
 static bool UseCustomFontconfigLookupsForLocale(const Locale& aLocale) {
@@ -3127,57 +3161,6 @@ void gfxFcPlatformFontList::ActivateBundledFonts() {
 #endif
 
 #ifdef MOZ_WIDGET_GTK
-/***************************************************************************
- *
- * These functions must be last in the file because it uses the system cairo
- * library.  Above this point the cairo library used is the tree cairo.
- */
-
-// Tree cairo symbols have different names.  Disable their activation through
-// preprocessor macros.
-#  undef cairo_ft_font_options_substitute
-
-#  undef cairo_font_options_create
-#  undef cairo_font_options_destroy
-#  undef cairo_font_options_copy
-#  undef cairo_font_options_equal
-
-#  undef cairo_font_options_get_antialias
-#  undef cairo_font_options_set_antialias
-#  undef cairo_font_options_get_hint_style
-#  undef cairo_font_options_set_hint_style
-#  undef cairo_font_options_get_lcd_filter
-#  undef cairo_font_options_set_lcd_filter
-#  undef cairo_font_options_get_subpixel_order
-#  undef cairo_font_options_set_subpixel_order
-
-// The system cairo functions are not declared because the include paths cause
-// the gdk headers to pick up the tree cairo.h.
-extern "C" {
-NS_VISIBILITY_DEFAULT void cairo_ft_font_options_substitute(
-    const cairo_font_options_t* options, FcPattern* pattern);
-
-NS_VISIBILITY_DEFAULT cairo_font_options_t* cairo_font_options_copy(
-    const cairo_font_options_t*);
-NS_VISIBILITY_DEFAULT cairo_font_options_t* cairo_font_options_create();
-NS_VISIBILITY_DEFAULT void cairo_font_options_destroy(cairo_font_options_t*);
-NS_VISIBILITY_DEFAULT cairo_bool_t cairo_font_options_equal(
-    const cairo_font_options_t*, const cairo_font_options_t*);
-
-NS_VISIBILITY_DEFAULT cairo_antialias_t
-cairo_font_options_get_antialias(const cairo_font_options_t*);
-NS_VISIBILITY_DEFAULT void cairo_font_options_set_antialias(
-    cairo_font_options_t*, cairo_antialias_t);
-NS_VISIBILITY_DEFAULT cairo_hint_style_t
-cairo_font_options_get_hint_style(const cairo_font_options_t*);
-NS_VISIBILITY_DEFAULT void cairo_font_options_set_hint_style(
-    cairo_font_options_t*, cairo_hint_style_t);
-NS_VISIBILITY_DEFAULT cairo_subpixel_order_t
-cairo_font_options_get_subpixel_order(const cairo_font_options_t*);
-NS_VISIBILITY_DEFAULT void cairo_font_options_set_subpixel_order(
-    cairo_font_options_t*, cairo_subpixel_order_t);
-}
-
 void gfxFcPlatformFontList::ClearSystemFontOptions() {
   if (mSystemFontOptions) {
     cairo_font_options_destroy(mSystemFontOptions);

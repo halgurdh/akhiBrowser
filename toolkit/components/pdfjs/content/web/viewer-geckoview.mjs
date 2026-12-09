@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.241
- * pdfjsBuild = 808186117
+ * pdfjsVersion = 7.0.359
+ * pdfjsBuild = 7c583ba16
  */
 
 ;// ./web/ui_utils.js
@@ -577,9 +577,6 @@ const defaultOptions = new Map([["allowedGlobalEvents", {
 }], ["cursorToolOnLoad", {
   value: 0,
   kind: OptionKind.VIEWER + OptionKind.PREFERENCE
-}], ["debuggerSrc", {
-  value: "./debugger.mjs",
-  kind: OptionKind.VIEWER
 }], ...[], ["defaultZoomDelay", {
   value: 400,
   kind: OptionKind.VIEWER + OptionKind.PREFERENCE
@@ -676,12 +673,6 @@ const defaultOptions = new Map([["allowedGlobalEvents", {
 }], ["maxCanvasPixels", {
   value: 2 ** 25,
   kind: OptionKind.VIEWER
-}], ["minDurationToUpdateCanvas", {
-  value: 500,
-  kind: OptionKind.VIEWER
-}], ["newTextLayerMode", {
-  value: 1,
-  kind: OptionKind.VIEWER + OptionKind.PREFERENCE
 }], ["forcePageColors", {
   value: false,
   kind: OptionKind.VIEWER + OptionKind.PREFERENCE
@@ -726,6 +717,9 @@ const defaultOptions = new Map([["allowedGlobalEvents", {
   kind: OptionKind.API
 }], ["cMapUrl", {
   value: "resource://pdf.js/web/cmaps/",
+  kind: OptionKind.API
+}], ["debugTextLayerFonts", {
+  value: false,
   kind: OptionKind.API
 }], ["disableAutoFetch", {
   value: false,
@@ -842,7 +836,7 @@ class AppOptions {
     });
   }
 }
-
+;
 ;// ./web/pdfjs.js
 const {
   AbortException,
@@ -912,7 +906,7 @@ const {
 } = globalThis.pdfjsLib;
 
 ;// ./web/internal_evt.js
-const INTERNAL_EVT = "d3c73910-6bc9-434d-8032-1b58f12b88f9";
+const INTERNAL_EVT = "cb1e4b88-db08-4b2f-854f-6dbe319cb901";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -1258,7 +1252,7 @@ class PDFLinkService {
 class SimpleLinkService extends PDFLinkService {
   setDocument(pdfDocument, baseUrl = null) {}
 }
-
+;
 ;// ./web/event_utils.js
 
 
@@ -1394,7 +1388,7 @@ class FirefoxEventBus extends EventBus {
     }
   }
 }
-
+;
 ;// ./web/base_download_manager.js
 
 class BaseDownloadManager {
@@ -1438,7 +1432,7 @@ class BaseDownloadManager {
     this._triggerDownload(blobUrl, url, filename, false, isModified);
   }
 }
-
+;
 ;// ./web/external_services.js
 class BaseExternalServices {
   updateFindControlState(data) {}
@@ -1464,7 +1458,7 @@ class BaseExternalServices {
   }
   dispatchGlobalEvent(_event) {}
 }
-
+;
 ;// ./web/preferences.js
 
 class BasePreferences {
@@ -1520,7 +1514,7 @@ class BasePreferences {
     return this.#initializedPromise;
   }
 }
-
+;
 ;// ./web/l10n.js
 class L10n {
   #dir;
@@ -2308,7 +2302,7 @@ class ExternalServices extends BaseExternalServices {
     throw new Error("Not implemented: openAboutPdfFeatures");
   }
 }
-
+;
 ;// ./web/caret_browsing.js
 const PRECISION = 1e-1;
 class CaretBrowsingMode {
@@ -2514,7 +2508,7 @@ class CaretBrowsingMode {
     this.#setCaretPosition(select, selection, newLineElement, newLineElementRect, caretX);
   }
 }
-
+;
 ;// ./web/sidebar.js
 
 const RESIZE_TIMEOUT = 400;
@@ -2662,7 +2656,7 @@ class Sidebar {
     this.#resizeObserver = null;
   }
 }
-
+;
 ;// ./web/comment_manager.js
 
 
@@ -3636,7 +3630,7 @@ class CommentPopup {
     this.#previousFocusedElement = null;
   }
 }
-
+;
 ;// ./web/editor_undo_bar.js
 
 
@@ -3731,7 +3725,7 @@ class EditorUndoBar {
     }
   }
 }
-
+;
 ;// ./web/overlay_manager.js
 class OverlayManager {
   #overlays = new WeakMap();
@@ -3788,7 +3782,7 @@ class OverlayManager {
     }
   }
 }
-
+;
 ;// ./web/password_prompt.js
 
 class PasswordPrompt {
@@ -3859,7 +3853,7 @@ class PasswordPrompt {
     this.#reason = reason;
   }
 }
-
+;
 ;// ./web/pdf_find_utils.js
 
 let wordSegmenter = null;
@@ -3888,7 +3882,7 @@ function getNormalizeWithNFKC() {
   NormalizeWithNFKC ||= `\xA0¨ª¯²-µ¸-º¼-¾Ĳ-ĳĿ-ŀŉſǄ-ǌǱ-ǳʰ-ʸ˘-˝ˠ-ˤʹͺ;΄-΅·ϐ-ϖϰ-ϲϴ-ϵϹևٵ-ٸक़-य़ড়-ঢ়য়ਲ਼ਸ਼ਖ਼-ਜ਼ਫ਼ଡ଼-ଢ଼ำຳໜ-ໝ༌གྷཌྷདྷབྷཛྷཀྵჼᴬ-ᴮᴰ-ᴺᴼ-ᵍᵏ-ᵪᵸᶛ-ᶿẚ-ẛάέήίόύώΆ᾽-῁ΈΉ῍-῏ΐΊ῝-῟ΰΎ῭-`ΌΏ´-῾ - ‑‗․-… ″-‴‶-‷‼‾⁇-⁉⁗ ⁰-ⁱ⁴-₎ₐ-ₜ₨℀-℃℅-ℇ℉-ℓℕ-№ℙ-ℝ℠-™ℤΩℨK-ℭℯ-ℱℳ-ℹ℻-⅀ⅅ-ⅉ⅐-ⅿ↉∬-∭∯-∰〈-〉①-⓪⨌⩴-⩶⫝̸ⱼ-ⱽⵯ⺟⻳⼀-⿕　〶〸-〺゛-゜ゟヿㄱ-ㆎ㆒-㆟㈀-㈞㈠-㉇㉐-㉾㊀-㏿ꚜ-ꚝꝰ꟱-ꟴꟸ-ꟹꭜ-ꭟꭩ豈-嗀塚晴凞-羽蘒諸逸-都飯-舘並-龎ﬀ-ﬆﬓ-ﬗיִײַ-זּטּ-לּמּנּ-סּףּ-פּצּ-ﮱﯓ-ﴽﵐ-ﶏﶒ-ﷇﷰ-﷼︐-︙︰-﹄﹇-﹒﹔-﹦﹨-﹫ﹰ-ﹲﹴﹶ-ﻼ！-ﾾￂ-ￇￊ-ￏￒ-ￗￚ-ￜ￠-￦￨-￮`;
   return NormalizeWithNFKC;
 }
-
+;
 ;// ./web/pdf_find_controller.js
 
 
@@ -4411,7 +4405,7 @@ class PDFFindController {
     }
     let deferred = Promise.resolve();
     const textOptions = {
-      disableNormalization: true
+      enableNormalization: false
     };
     const pdfDoc = this._pdfDocument;
     for (let i = 0, ii = this._linkService.pagesCount; i < ii; i++) {
@@ -4722,7 +4716,7 @@ class PDFFindController {
     });
   }
 }
-
+;
 ;// ./web/pdf_history.js
 
 
@@ -5190,7 +5184,7 @@ function isDestArraysEqual(firstDest, secondDest) {
   }
   return true;
 }
-
+;
 ;// ./web/xfa_layer_builder.js
 
 class XfaLayerBuilder {
@@ -5245,7 +5239,7 @@ class XfaLayerBuilder {
     this.div.hidden = true;
   }
 }
-
+;
 ;// ./web/print_utils.js
 
 
@@ -5283,7 +5277,7 @@ function getXfaHtmlForPrinting(printContainer, pdfDocument) {
     page.append(builder.div);
   }
 }
-
+;
 ;// ./web/firefox_print_service.js
 
 
@@ -5358,13 +5352,14 @@ class FirefoxPrintService {
     pagesOverview,
     printContainer,
     printResolution,
+    optionalContentConfigPromise,
     printAnnotationStoragePromise = null
   }) {
     this.pdfDocument = pdfDocument;
     this.pagesOverview = pagesOverview;
     this.printContainer = printContainer;
     this._printResolution = printResolution || 150;
-    this._optionalContentConfigPromise = pdfDocument.getOptionalContentConfig({
+    this._optionalContentConfigPromise = optionalContentConfigPromise || pdfDocument.getOptionalContentConfig({
       intent: "print"
     });
     this._printAnnotationStoragePromise = printAnnotationStoragePromise || Promise.resolve();
@@ -5419,7 +5414,7 @@ class PDFPrintServiceFactory extends BasePrintServiceFactory {
     return new FirefoxPrintService(params);
   }
 }
-
+;
 ;// ./web/renderable_view.js
 const RenderingStates = {
   INITIAL: 0,
@@ -5441,7 +5436,7 @@ class RenderableView {
     throw new Error("Not implemented: draw");
   }
 }
-
+;
 ;// ./web/pdf_rendering_queue.js
 
 
@@ -5561,7 +5556,7 @@ class PDFRenderingQueue {
     return true;
   }
 }
-
+;
 ;// ./web/pdf_scripting_manager.js
 
 
@@ -6072,7 +6067,7 @@ class PDFScriptingManager {
     this.#destroyCapability?.resolve();
   }
 }
-
+;
 ;// ./web/pdf_text_extractor.js
 
 
@@ -6113,7 +6108,7 @@ class PdfTextExtractor {
     });
   }
 }
-
+;
 ;// ./web/annotation_editor_layer_builder.js
 
 
@@ -6216,7 +6211,7 @@ class AnnotationEditorLayerBuilder {
     this.annotationEditorLayer.pause(false);
   }
 }
-
+;
 ;// ./web/annotation_layer_builder.js
 
 
@@ -6456,7 +6451,7 @@ class AnnotationLayerBuilder {
     });
   }
 }
-
+;
 ;// ./web/autolinker.js
 
 
@@ -6604,7 +6599,7 @@ class Autolinker {
     });
   }
 }
-
+;
 ;// ./web/base_pdf_page_view.js
 
 
@@ -6635,7 +6630,6 @@ class BasePDFPageView extends RenderableView {
     this.enableOptimizedPartialRendering = options.enableOptimizedPartialRendering ?? false;
     this.enableSelectionRendering = options.enableSelectionRendering !== false && FeatureTest.isBackdropFilterSupported;
     this.imagesRightClickMinSize = options.imagesRightClickMinSize ?? -1;
-    this.minDurationToUpdateCanvas = options.minDurationToUpdateCanvas ?? 500;
   }
   get renderingState() {
     return this.#renderingState;
@@ -6672,6 +6666,9 @@ class BasePDFPageView extends RenderableView {
         break;
     }
   }
+  get _minDurationToUpdateCanvas() {
+    return shadow(this, "_minDurationToUpdateCanvas", globalThis.StepperManager?.enabled ? 0 : 500);
+  }
   _createCanvas(onShow, hideUntilComplete = false) {
     const {
       pageColors
@@ -6683,8 +6680,8 @@ class BasePDFPageView extends RenderableView {
     this.#showCanvas = isLastShow => {
       if (updateOnFirstShow) {
         let tempCanvas = this.#tempCanvas;
-        if (!isLastShow && this.minDurationToUpdateCanvas > 0 && !this.renderTask?.isWorkerRendering) {
-          if (Date.now() - this.#startTime < this.minDurationToUpdateCanvas) {
+        if (!isLastShow && !this.renderTask?.isWorkerRendering && this._minDurationToUpdateCanvas > 0) {
+          if (Date.now() - this.#startTime < this._minDurationToUpdateCanvas) {
             return;
           }
           if (!tempCanvas) {
@@ -6828,7 +6825,7 @@ class BasePDFPageView extends RenderableView {
     });
   }
 }
-
+;
 ;// ./web/draw_layer_builder.js
 
 class DrawLayerBuilder {
@@ -6864,7 +6861,7 @@ class DrawLayerBuilder {
     return this.#drawLayer;
   }
 }
-
+;
 ;// ./web/pdf_page_detail_view.js
 
 
@@ -7075,7 +7072,7 @@ class PDFPageDetailView extends BasePDFPageView {
     return renderingPromise;
   }
 }
-
+;
 ;// ./web/struct_tree_layer_builder.js
 
 
@@ -7356,18 +7353,21 @@ class StructTreeLayerBuilder {
     img.setAttribute("role", "img");
     img.setAttribute("aria-label", removeNullCharacters(alt));
     const {
+      pageWidth,
       pageHeight,
       pageX,
       pageY
     } = this.#rawDims;
-    const calc = "calc(var(--total-scale-factor) *";
+    const [left, bottom, right, top] = bbox;
+    const xPercent = 100 / pageWidth,
+      yPercent = 100 / pageHeight;
     const {
       style
     } = img;
-    style.width = `${calc}${bbox[2] - bbox[0]}px)`;
-    style.height = `${calc}${bbox[3] - bbox[1]}px)`;
-    style.left = `${calc}${bbox[0] - pageX}px)`;
-    style.top = `${calc}${pageHeight - bbox[3] + pageY}px)`;
+    style.width = `${(right - left) * xPercent}%`;
+    style.height = `${(top - bottom) * yPercent}%`;
+    style.left = `${(left - pageX) * xPercent}%`;
+    style.top = `${(pageY + pageHeight - top) * yPercent}%`;
     return true;
   }
   updateTextLayer() {
@@ -7520,7 +7520,7 @@ class StructTreeLayerBuilder {
     return element;
   }
 }
-
+;
 ;// ./web/text_accessibility.js
 
 class TextAccessibilityManager {
@@ -7671,7 +7671,7 @@ class TextAccessibilityManager {
     return id;
   }
 }
-
+;
 ;// ./web/text_highlighter.js
 
 class TextHighlighter {
@@ -7892,14 +7892,13 @@ class TextHighlighter {
     this._renderMatches(this.matches);
   }
 }
-
+;
 ;// ./web/text_layer_builder.js
 
 
 class TextLayerBuilder {
   #abortSignal = null;
   #enablePermissions = false;
-  #textContentParams;
   #onAppend = null;
   #removeOwnSelectionListener = null;
   #renderingDone = false;
@@ -7911,7 +7910,6 @@ class TextLayerBuilder {
     highlighter = null,
     accessibilityManager = null,
     enablePermissions = false,
-    newTextLayerMode = 0,
     onAppend = null,
     abortSignal = null
   }) {
@@ -7919,19 +7917,12 @@ class TextLayerBuilder {
     this.highlighter = highlighter;
     this.accessibilityManager = accessibilityManager;
     this.#enablePermissions = enablePermissions === true;
-    const debugTextLayerFonts = newTextLayerMode === 2;
-    this.#textContentParams = {
-      includeMarkedContent: true,
-      disableNormalization: true,
-      includeTextLayerFonts: newTextLayerMode === 1 || debugTextLayerFonts,
-      debugTextLayerFonts
-    };
     this.#onAppend = onAppend;
     this.#abortSignal = abortSignal;
     this.div = document.createElement("div");
     this.div.tabIndex = 0;
     this.div.className = "textLayer";
-    if (debugTextLayerFonts) {
+    if (pdfPage.loadingParams.debugTextLayerFonts) {
       this.div.classList.add("debugFonts");
     }
   }
@@ -7949,7 +7940,12 @@ class TextLayerBuilder {
     }
     this.cancel();
     this.#textLayer = new TextLayer({
-      textContentSource: this.pdfPage.streamTextContent(textContentParams || this.#textContentParams),
+      textContentSource: this.pdfPage.streamTextContent({
+        includeTextLayerFonts: true,
+        ...(textContentParams || {
+          enableNormalization: false
+        })
+      }),
       images,
       container: this.div,
       viewport
@@ -8097,7 +8093,7 @@ class TextLayerBuilder {
     });
   }
 }
-
+;
 ;// ./web/pdf_page_view.js
 
 
@@ -8122,7 +8118,6 @@ class PDFPageView extends BasePDFPageView {
   #commentManager = null;
   #enableAutoLinking = true;
   #hasRestrictedScaling = false;
-  #newTextLayerMode = 0;
   #isEditing = false;
   #layerProperties = null;
   #needsRestrictedScaling = false;
@@ -8162,7 +8157,6 @@ class PDFPageView extends BasePDFPageView {
     this.maxCanvasDim = options.maxCanvasDim || AppOptions.get("maxCanvasDim");
     this.capCanvasAreaFactor = options.capCanvasAreaFactor ?? AppOptions.get("capCanvasAreaFactor");
     this.#enableAutoLinking = options.enableAutoLinking !== false;
-    this.#newTextLayerMode = options.newTextLayerMode ?? 0;
     this.#commentManager = options.commentManager || null;
     this.l10n = options.l10n;
     this._annotationCanvasMap = null;
@@ -8193,7 +8187,6 @@ class PDFPageView extends BasePDFPageView {
       pagesColors: this.pageColors,
       renderingQueue: this.renderingQueue,
       enableOptimizedPartialRendering: this.enableOptimizedPartialRendering,
-      minDurationToUpdateCanvas: this.minDurationToUpdateCanvas,
       defaultViewport: this.viewport,
       id,
       layerProperties: this.#layerProperties,
@@ -8780,7 +8773,6 @@ class PDFPageView extends BasePDFPageView {
         highlighter: this._textHighlighter,
         accessibilityManager: this._accessibilityManager,
         enablePermissions: this.#textLayerMode === TextLayerMode.ENABLE_PERMISSIONS,
-        newTextLayerMode: this.#newTextLayerMode,
         onAppend: textLayerDiv => {
           this.l10n.pause();
           this.#addLayer(textLayerDiv, "textLayer");
@@ -8931,7 +8923,7 @@ class PDFPageView extends BasePDFPageView {
     return directDrawing && initialOptionalContent && regularAnnotations ? this.canvas : null;
   }
 }
-
+;
 ;// ./web/pdf_viewer.js
 
 
@@ -9013,10 +9005,8 @@ class PDFViewer {
   #enableUpdatedAddImage = false;
   #enableNewAltTextWhenAddingImage = false;
   #enableAutoLinking = true;
-  #newTextLayerMode = 0;
   #abortSignal = null;
   #eventAC = null;
-  #minDurationToUpdateCanvas = 0;
   #mlManager = null;
   #panPosition = [NaN, NaN];
   #printingAllowed = true;
@@ -9038,7 +9028,7 @@ class PDFViewer {
   #savedPageViews = null;
   #deletedPageNumbers = null;
   constructor(options) {
-    const viewerVersion = "7.0.241";
+    const viewerVersion = "7.0.359";
     if (version !== viewerVersion) {
       throw new Error(`The API version "${version}" does not match the Viewer version "${viewerVersion}".`);
     }
@@ -9080,8 +9070,6 @@ class PDFViewer {
     this.#mlManager = options.mlManager || null;
     this.#supportsPinchToZoom = options.supportsPinchToZoom !== false;
     this.#enableAutoLinking = options.enableAutoLinking !== false;
-    this.#newTextLayerMode = options.newTextLayerMode ?? 0;
-    this.#minDurationToUpdateCanvas = options.minDurationToUpdateCanvas ?? 500;
     this.renderingQueue = options.renderingQueue;
     const {
       abortSignal
@@ -9542,7 +9530,6 @@ class PDFViewer {
           optionalContentConfigPromise,
           renderingQueue: this.renderingQueue,
           textLayerMode,
-          newTextLayerMode: this.#newTextLayerMode,
           annotationMode,
           imageResourcesPath: this.imageResourcesPath,
           maxCanvasPixels: this.maxCanvasPixels,
@@ -9556,7 +9543,6 @@ class PDFViewer {
           l10n: this.l10n,
           layerProperties: this._layerProperties,
           enableAutoLinking: this.#enableAutoLinking,
-          minDurationToUpdateCanvas: this.#minDurationToUpdateCanvas,
           commentManager: this.#commentManager,
           abortSignal: this.#abortSignal
         });
@@ -9899,17 +9885,6 @@ class PDFViewer {
     container.scrollTop = top;
     this.#staleLocation = true;
   }
-  #refreshLocation() {
-    if (!this.#staleLocation) {
-      return;
-    }
-    const {
-      first
-    } = this._getVisiblePages();
-    if (first) {
-      this._updateLocation(first);
-    }
-  }
   #setScaleUpdatePages(newScale, newValue, {
     noScroll = false,
     preset = false,
@@ -9932,6 +9907,14 @@ class PDFViewer {
       return;
     }
     this.clearSelection();
+    if (!noScroll && this.#staleLocation) {
+      const {
+        first
+      } = this._getVisiblePages();
+      if (first) {
+        this._updateLocation(first);
+      }
+    }
     this.viewer.style.setProperty("--scale-factor", newScale * PixelsPerInch.PDF_TO_CSS_UNITS);
     const postponeDrawing = drawingDelay >= 0 && drawingDelay < 1000;
     this.refresh(true, {
@@ -9947,7 +9930,6 @@ class PDFViewer {
     const previousScale = this._currentScale;
     this._currentScale = newScale;
     if (!noScroll) {
-      this.#refreshLocation();
       let page = this._currentPageNumber,
         dest;
       if (this._location && !(this.isInPresentationMode || this.isChangingPresentationMode)) {
@@ -10764,7 +10746,7 @@ class PDFViewer {
     }
   }
 }
-
+;
 ;// ./web/signature_manager-geckoview.js
 
 
@@ -10864,7 +10846,7 @@ class SignatureManager {
     this.#pendingSignatures.length = 0;
   }
 }
-
+;
 ;// ./web/toolbar-geckoview.js
 class Toolbar {
   #buttons;
@@ -10923,7 +10905,7 @@ class Toolbar {
   }
   updateLoadingIndicatorState(loading = false) {}
 }
-
+;
 ;// ./web/view_history.js
 const DEFAULT_VIEW_HISTORY_CACHE_SIZE = 20;
 class ViewHistory {
@@ -10972,7 +10954,7 @@ class ViewHistory {
     return values;
   }
 }
-
+;
 ;// ./web/app.js
 
 
@@ -11132,23 +11114,7 @@ const PDFViewerApplication = {
     if (!hash) {
       return;
     }
-    const {
-        mainContainer,
-        viewerContainer
-      } = this.appConfig,
-      params = parseQueryString(hash);
-    const loadPDFBug = async () => {
-      if (this._PDFBug) {
-        return;
-      }
-      const {
-        PDFBug
-      } = await import(
-      /*webpackIgnore: true*/
-      /*@vite-ignore*/
-      AppOptions.get("debuggerSrc"));
-      this._PDFBug = PDFBug;
-    };
+    const params = parseQueryString(hash);
     if (params.get("disableworker") === "true") {
       try {
         GlobalWorkerOptions.workerSrc ||= AppOptions.get("workerSrc");
@@ -11167,34 +11133,29 @@ const PDFViewerApplication = {
           AppOptions.set("textLayerMode", TextLayerMode.DISABLE);
           break;
         case "visible":
-        case "shadow":
-        case "hover":
-          viewerContainer.classList.add(`textLayer-${params.get("textlayer")}`);
-          try {
-            await loadPDFBug();
-            this._PDFBug.loadCSS();
-          } catch (ex) {
-            console.error("_parseHashParams:", ex);
-          }
+          AppOptions.set("debugTextLayerFonts", true);
           break;
       }
     }
     if (params.has("pdfbug")) {
+      const debuggerSrc = "./debugger.mjs";
       const enabled = params.get("pdfbug").split(",");
       try {
-        await loadPDFBug();
-        this._PDFBug.init(mainContainer, enabled);
+        const {
+          PDFBug
+        } = await import(
+        /*webpackIgnore: true*/
+        /*@vite-ignore*/
+        debuggerSrc);
+        PDFBug.init(this.appConfig.mainContainer, enabled);
+        this._PDFBug = PDFBug;
       } catch (ex) {
         console.error("_parseHashParams:", ex);
       }
-      const debugOpts = {
+      AppOptions.setAll({
         pdfBug: true,
         fontExtraProperties: true
-      };
-      if (globalThis.StepperManager?.enabled) {
-        debugOpts.minDurationToUpdateCanvas = 0;
-      }
-      AppOptions.setAll(debugOpts);
+      });
     }
     const opts = {
       disableAutoFetch: x => x === "true",
@@ -11202,7 +11163,6 @@ const PDFViewerApplication = {
       disableHistory: x => x === "true",
       disableRange: x => x === "true",
       disableStream: x => x === "true",
-      newTextLayerMode: x => x | 0,
       verbosity: x => x | 0
     };
     for (const name in opts) {
@@ -11304,7 +11264,6 @@ const PDFViewerApplication = {
       scriptingManager: AppOptions.get("enableScripting") && pdfScriptingManager,
       l10n,
       textLayerMode: AppOptions.get("textLayerMode"),
-      newTextLayerMode: AppOptions.get("newTextLayerMode"),
       annotationMode: AppOptions.get("annotationMode"),
       annotationEditorMode,
       annotationEditorHighlightColors: AppOptions.get("highlightEditorColors"),
@@ -11325,8 +11284,7 @@ const PDFViewerApplication = {
       mlManager,
       abortSignal,
       supportsPinchToZoom: this.supportsPinchToZoom,
-      enableAutoLinking: AppOptions.get("enableAutoLinking"),
-      minDurationToUpdateCanvas: AppOptions.get("minDurationToUpdateCanvas")
+      enableAutoLinking: AppOptions.get("enableAutoLinking")
     });
     renderingQueue.setViewer(pdfViewer);
     linkService.setViewer(pdfViewer);
@@ -12309,6 +12267,7 @@ const PDFViewerApplication = {
       pagesOverview: this.pdfViewer.getPagesOverview(),
       printContainer: this.appConfig.printContainer,
       printResolution: AppOptions.get("printResolution"),
+      optionalContentConfigPromise: this.pdfViewer.optionalContentConfigPromise.then(config => config.getPrintConfig()),
       printAnnotationStoragePromise: this._printAnnotationStoragePromise
     });
     this.forceRendering();
@@ -12567,6 +12526,7 @@ const PDFViewerApplication = {
         return;
       }
       modifiedPdfBytes = await pdfDocument.extractPages(pageInfos, copyLevels, {
+        printToPDF: this.externalServices.printToPDF,
         flatten,
         intent
       });
@@ -12590,7 +12550,9 @@ const PDFViewerApplication = {
     if (!this.pdfDocument) {
       return;
     }
-    const modifiedPdfBytes = await this.pdfDocument.extractPages(pageInfos, copyLevels);
+    const modifiedPdfBytes = await this.pdfDocument.extractPages(pageInfos, copyLevels, {
+      printToPDF: this.externalServices.printToPDF
+    });
     if (!modifiedPdfBytes) {
       console.error("Something wrong happened when saving the edited PDF.\nPlease file a bug.");
       return;
@@ -13189,7 +13151,7 @@ function onKeyDown(evt) {
     evt.preventDefault();
   }
 }
-
+;
 ;// ./web/viewer-geckoview.js
 
 
@@ -13231,5 +13193,5 @@ if (document.readyState === "interactive" || document.readyState === "complete")
 } else {
   document.addEventListener("DOMContentLoaded", webViewerLoad, true);
 }
-
+;
 export { PDFViewerApplication, AppConstants as PDFViewerApplicationConstants, AppOptions as PDFViewerApplicationOptions };

@@ -6,6 +6,7 @@
 
 package org.mozilla.fenix.helpers
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -71,6 +72,7 @@ class HomeActivityTestRule(
         hasSeenShakeToSummarizeToolbarCfr: Boolean = true,
         shouldUseExpandedToolbar: Boolean = false,
         isTabStripEnabled: Boolean = false,
+        isTabGroupsStripEnabled: Boolean = false,
         nativeShareSheetEnabled: Boolean = false,
         showVoiceSearchInDisplayToolbar: Boolean = false,
         isHomepageTrendingRecentSearchEnabled: Boolean = false,
@@ -81,6 +83,8 @@ class HomeActivityTestRule(
         isGoogleLensIntegrationUserEnabled: Boolean = true,
         isFxSuggestEnabled: Boolean = true,
         showAddressBarInFocusMode: Boolean = false,
+        isTrendingSearchSuggestionsEnabled: Boolean = settings.trendingSearchSuggestionsEnabled,
+        shouldShowSearchSuggestionsInPrivate: Boolean = settings.shouldShowSearchSuggestionsInPrivate,
         crashReportOption: CrashReportOption = settings.crashReportOption(),
     ) : this(initialTouchMode, launchActivity, skipOnboarding) {
         this.isHomepageAsNewTabEnabled = isHomepageAsNewTabEnabled
@@ -103,6 +107,7 @@ class HomeActivityTestRule(
         this.hasSeenShakeToSummarizeToolbarCfr = hasSeenShakeToSummarizeToolbarCfr
         this.shouldUseExpandedToolbar = shouldUseExpandedToolbar
         this.isTabStripEnabled = isTabStripEnabled
+        this.isTabGroupsStripEnabled = isTabGroupsStripEnabled
         this.nativeShareSheetEnabled = nativeShareSheetEnabled
         this.showVoiceSearchInDisplayToolbar = showVoiceSearchInDisplayToolbar
         this.isHomepageTrendingRecentSearchEnabled = isHomepageTrendingRecentSearchEnabled
@@ -113,6 +118,8 @@ class HomeActivityTestRule(
         this.isGoogleLensIntegrationUserEnabled = isGoogleLensIntegrationUserEnabled
         this.isFxSuggestEnabled = isFxSuggestEnabled
         this.showAddressBarInFocusMode = showAddressBarInFocusMode
+        this.isTrendingSearchSuggestionsEnabled = isTrendingSearchSuggestionsEnabled
+        this.shouldShowSearchSuggestionsInPrivate = shouldShowSearchSuggestionsInPrivate
         this.crashReportOption = crashReportOption
     }
 
@@ -178,6 +185,7 @@ class HomeActivityTestRule(
                 hasSeenShakeToSummarizeToolbarCfr = true,
                 isTermsOfServiceAccepted = true,
                 isTabStripEnabled = false,
+                isTabGroupsStripEnabled = false,
             )
     }
 }
@@ -228,6 +236,7 @@ internal constructor(
         hasSeenShakeToSummarizeToolbarCfr: Boolean = true,
         shouldUseExpandedToolbar: Boolean = false,
         isTabStripEnabled: Boolean = false,
+        isTabGroupsStripEnabled: Boolean = false,
         nativeShareSheetEnabled: Boolean = false,
         showVoiceSearchInDisplayToolbar: Boolean = false,
         isHomepageTrendingRecentSearchEnabled: Boolean = false,
@@ -238,6 +247,8 @@ internal constructor(
         isGoogleLensIntegrationUserEnabled: Boolean = true,
         isFxSuggestEnabled: Boolean = true,
         showAddressBarInFocusMode: Boolean = false,
+        isTrendingSearchSuggestionsEnabled: Boolean = settings.trendingSearchSuggestionsEnabled,
+        shouldShowSearchSuggestionsInPrivate: Boolean = settings.shouldShowSearchSuggestionsInPrivate,
         crashReportOption: CrashReportOption = settings.crashReportOption(),
     ) : this(initialTouchMode, launchActivity, skipOnboarding) {
         this.isHomepageAsNewTabEnabled = isHomepageAsNewTabEnabled
@@ -262,6 +273,7 @@ internal constructor(
         this.hasSeenShakeToSummarizeToolbarCfr = hasSeenShakeToSummarizeToolbarCfr
         this.shouldUseExpandedToolbar = shouldUseExpandedToolbar
         this.isTabStripEnabled = isTabStripEnabled
+        this.isTabGroupsStripEnabled = isTabGroupsStripEnabled
         this.nativeShareSheetEnabled = nativeShareSheetEnabled
         this.showVoiceSearchInDisplayToolbar = showVoiceSearchInDisplayToolbar
         this.isHomepageTrendingRecentSearchEnabled = isHomepageTrendingRecentSearchEnabled
@@ -272,6 +284,8 @@ internal constructor(
         this.isGoogleLensIntegrationUserEnabled = isGoogleLensIntegrationUserEnabled
         this.isFxSuggestEnabled = isFxSuggestEnabled
         this.showAddressBarInFocusMode = showAddressBarInFocusMode
+        this.isTrendingSearchSuggestionsEnabled = isTrendingSearchSuggestionsEnabled
+        this.shouldShowSearchSuggestionsInPrivate = shouldShowSearchSuggestionsInPrivate
         this.crashReportOption = crashReportOption
     }
 
@@ -350,10 +364,13 @@ internal constructor(
         isCollectionsToTabGroupsMigrationEnabled = settings.migrateCollectionsToTabGroupsEnabled
         isCollectionsUiHidden = settings.hideCollectionsUi
         isTabStripEnabled = settings.isTabStripEnabled
+        isTabGroupsStripEnabled = settings.tabGroupsStripEnabled
         isGoogleLensIntegrationEnabled = settings.googleLensIntegrationEnabled
         isGoogleLensIntegrationUserEnabled = settings.googleLensIntegrationUserEnabled
         isFxSuggestEnabled = settings.enableFxSuggest
         showAddressBarInFocusMode = settings.showAddressBarInFocusMode
+        isTrendingSearchSuggestionsEnabled = settings.trendingSearchSuggestionsEnabled
+        shouldShowSearchSuggestionsInPrivate = settings.shouldShowSearchSuggestionsInPrivate
         crashReportOption = settings.crashReportOption()
     }
 
@@ -391,11 +408,14 @@ internal constructor(
                 isTermsOfServiceAccepted = true,
                 tabManagerOpeningAnimationEnabled = false,
                 isTabStripEnabled = false,
+                isTabGroupsStripEnabled = false,
             )
     }
 }
 
 // changing the device preference for Touch and Hold delay, to avoid long-clicks instead of a single-click
+// No public API to change this device setting from a test.
+@SuppressLint("DiscouragedApi")
 fun setLongTapTimeout(delay: Int) {
     // Issue: https://github.com/mozilla-mobile/fenix/issues/25132
     var attempts = 0

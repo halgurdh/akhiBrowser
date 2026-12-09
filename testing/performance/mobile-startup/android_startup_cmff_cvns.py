@@ -83,7 +83,7 @@ TEST_LIST = [
 
 class AndroidStartUpUnknownTestError(Exception):
     """
-    Test name provided is not one avaiable to test, this is either because
+    Test name provided is not one available to test, this is either because
     the test is currently not being tested or a typo in the spelling
     """
 
@@ -126,7 +126,6 @@ class Startup_test:
 
     def run_tests(self):
         measurements = {}
-        # Iterate through the tests in the test list
         print(f"Running {self.test_name} on {self.package_id}...")
         self.device.shell("mkdir -p /sdcard/Download")
         time.sleep(self.get_warmup_delay_seconds())
@@ -163,7 +162,7 @@ class Startup_test:
         self.device.stop_application(self.package_id)
         print(f"{self.test_name}: {str(test_measurements)}")
         # Bug 1934023 - create way to pass median and still have replicates available
-        # Bug 1971336 Remove the .mean metric once we have a sufficient data redundancy
+        # The .mean metric has the same values as the metric below (bug 1971336)
         measurements[f"{self.test_name}.mean"] = test_measurements
         measurements[self.test_name] = test_measurements
         return measurements
@@ -254,8 +253,8 @@ class Startup_test:
     def get_warmup_delay_seconds(self):
         """
         We've been told the start up cache is populated ~60s after first start up. As such,
-        we should measure start up with the start up cache populated. If the
-        args say we shouldn't wait, we only wait a short duration ~= visual completeness.
+        we should measure start up with the start up cache populated. run() always
+        sets self.startup_cache, so the short wait (~= visual completeness) is unused.
         """
         return 60 if self.startup_cache else 5
 
@@ -329,8 +328,8 @@ class Startup_test:
 
     def skip_app_onboarding(self):
         """
-        We skip onboarding for focus in measure_start_up.py because it's stateful
-        and needs to be called for every cold start intent.
+        Focus also gets the flag on every cold start intent in get_start_cmd,
+        because it is not stateful there.
         Onboarding only visibly gets in the way of our MAIN test results.
         """
         # This sets mutable state we only need to pass this flag once, before we start the test
@@ -364,7 +363,7 @@ if __name__ == "__main__":
 
     Startup = Startup_test(browser, test)
     startup_data = Startup.run()
-    # Bug 1971336 Remove the .mean metric once we have a sufficient data redundancy
+    # The .mean metric has the same values as the metric below (bug 1971336)
     print(
         'perfMetrics: {"values": ',
         startup_data[f"{test}.mean"],

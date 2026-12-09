@@ -56,8 +56,10 @@ class Browsertime(Perftest, metaclass=ABCMeta):
                 setattr(self, key, value)
 
         def klass(**config):
-            root_results_dir = os.path.join(
-                os.environ.get("MOZ_UPLOAD_DIR", os.getcwd()), "browsertime-results"
+            root_results_dir = str(
+                pathlib.Path(
+                    os.environ.get("MOZ_UPLOAD_DIR", os.getcwd()), "browsertime-results"
+                )
             )
             return BrowsertimeResultsHandler(config, root_results_dir=root_results_dir)
 
@@ -116,7 +118,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         # btime via firefox.profileTemplate.
 
         LOG.info("Removing mozprofile delimiters from browser profile")
-        userjspath = os.path.join(self.profile.profile, "user.js")
+        userjspath = pathlib.Path(self.profile.profile, "user.js")
         try:
             with open(userjspath) as userjsfile:
                 lines = userjsfile.readlines()
@@ -145,7 +147,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
                 continue
             parts = pref.strip("\r").split("=")
             try:
-                if "rue" in parts[-1] or "alse" in parts[-1]:
+                if "rue" in parts[-1] or "alse" in parts[-1]:  # codespell:ignore alse
                     parts[-1] = bool_from_str(parts[-1])
                 else:
                     parts[-1] = int(parts[-1])
@@ -198,7 +200,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
                     chromedriver_version
                 )
 
-                if not os.path.exists(self.browsertime_chromedriver):
+                if not pathlib.Path(self.browsertime_chromedriver).exists():
                     raise Exception(
                         "Cannot find the chromedriver for the chrome version "
                         f"being tested: {self.browsertime_chromedriver}"
@@ -263,23 +265,15 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         (4) Default settings
         """
 
-        browsertime_path = os.path.join(
-            os.path.dirname(__file__), "..", "..", "browsertime"
-        )
+        browsertime_path = pathlib.Path(__file__).parent / ".." / ".." / "browsertime"
 
         if test.get("type", "") == "scenario":
-            browsertime_script = os.path.join(
-                browsertime_path,
-                "browsertime_scenario.js",
-            )
+            browsertime_script = browsertime_path / "browsertime_scenario.js"
         elif (
             test.get("type", "") == "benchmark"
             and test.get("test_script", None) is None
         ):
-            browsertime_script = os.path.join(
-                browsertime_path,
-                "browsertime_benchmark.js",
-            )
+            browsertime_script = browsertime_path / "browsertime_benchmark.js"
         elif (
             test.get("name", "") == "browsertime"
         ):  # Custom scripts are treated as pageload tests for now
@@ -299,23 +293,15 @@ class Browsertime(Perftest, metaclass=ABCMeta):
 
             # Make it simple to use our builtin test scripts
             if browsertime_script == "pageload":
-                browsertime_script = os.path.join(
-                    browsertime_path, "browsertime_pageload.js"
-                )
+                browsertime_script = browsertime_path / "browsertime_pageload.js"
             elif browsertime_script == "interactive":
-                browsertime_script = os.path.join(
-                    browsertime_path, "browsertime_interactive.js"
-                )
+                browsertime_script = browsertime_path / "browsertime_interactive.js"
 
         elif test.get("interactive", False):
-            browsertime_script = os.path.join(
-                browsertime_path,
-                "browsertime_interactive.js",
-            )
+            browsertime_script = browsertime_path / "browsertime_interactive.js"
         else:
-            browsertime_script = os.path.join(
-                browsertime_path,
-                test.get("test_script", "browsertime_pageload.js"),
+            browsertime_script = browsertime_path / test.get(
+                "test_script", "browsertime_pageload.js"
             )
 
         page_cycle_delay = "1000"
@@ -350,15 +336,16 @@ class Browsertime(Perftest, metaclass=ABCMeta):
             "true",
             "--pageCompleteCheckStartWait",
             "5000",
-            # url load timeout (milliseconds)
+            # delay between page complete checks (milliseconds)
             "--pageCompleteCheckPollTimeout",
             "1000",
             # delay before pageCompleteCheck (milliseconds)
             "--beforePageCompleteWaitTime",
             "2000",
-            # running browser scripts timeout (milliseconds)
+            # url load timeout (milliseconds)
             "--timeouts.pageLoad",
             str(timeout),
+            # running browser scripts timeout (milliseconds)
             "--timeouts.script",
             str(timeout * int(page_cycles)),
             "--browsertime.page_cycles",
@@ -423,8 +410,8 @@ class Browsertime(Perftest, metaclass=ABCMeta):
             browsertime_options.extend(["--firefox.setMozLog", moz_log_settings])
 
         if test.get("perfstats") == "true":
-            # Take a non-standard approach for perfstats as we
-            # want to enable them everywhere shortly (bug 1770152)
+            # Take a non-standard approach for perfstats as they
+            # are enabled per test through the manifest (bug 1770152)
             self.results_handler.perfstats = True
 
         if test.get("support_class", None):
@@ -619,7 +606,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         cmd = (
             [self.browsertime_node, self.browsertime_browsertimejs]
             + self.driver_paths
-            + [browsertime_script]
+            + [str(browsertime_script)]
             + browsertime_options
         )
 
@@ -645,7 +632,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
             (
                 "gecko_profile_features",
                 "--firefox.geckoProfilerParams.features",
-                "js,stackwalk,screenshots,memory,java",
+                "js,stackwalk,screenshots,memory,java,ipcmessages",
             ),
             (
                 "gecko_profile_threads",
@@ -753,13 +740,13 @@ class Browsertime(Perftest, metaclass=ABCMeta):
 
         # That pathing is different on CI vs locally for the pageload_sites.json file
         if os.environ.get("MOZ_AUTOMATION"):
-            PAGELOAD_SITES = os.path.join(
+            PAGELOAD_SITES = pathlib.Path(
                 os.getcwd(), "tests/raptor/browsertime/pageload_sites.json"
             )
         else:
-            base_dir = os.path.dirname(os.path.dirname(os.getcwd()))
+            base_dir = pathlib.Path(os.getcwd()).parent.parent
             pageload_subpath = "raptor/browsertime/pageload_sites.json"
-            PAGELOAD_SITES = os.path.join(base_dir, pageload_subpath)
+            PAGELOAD_SITES = base_dir / pageload_subpath
 
         with open(PAGELOAD_SITES) as f:
             pageload_data = json.load(f)
@@ -782,8 +769,8 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         bt_timeout = int(timeout / 1000) * int(test.get("page_cycles", 1))
 
         # the post-startup-delay is a delay after the browser has started, to let it settle
-        # it's handled within browsertime itself by loading a 'preUrl' (about:blank) and having a
-        # delay after that ('preURLDelay') as the post-startup-delay, so we must add that in sec
+        # the raptor test scripts wait for it (--browsertime.post_startup_delay) before the
+        # first cycle, so we must add that in sec
         # pylint --py3k W1619
         bt_timeout += int(self.post_startup_delay / 1000)
 
@@ -885,7 +872,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
                 build_dir = pathlib.Path(os.environ.get("MOZ_UPLOAD_DIR")).parent
                 utility_path = pathlib.Path(build_dir, "tests", "bin")
             else:
-                utility_path = os.path.join(obj_dir, "dist", "bin")
+                utility_path = str(pathlib.Path(obj_dir, "dist", "bin"))
             dump_screen(utility_path, LOG)
 
         elif self.config["app"] in FIREFOX_ANDROID_APPS + CHROME_ANDROID_APPS:
@@ -988,14 +975,13 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         if self.config.get("perf_profile"):
             self._init_perf_profiling(test)
 
-        # timeout is a single page-load timeout value (ms) from the test INI
+        # timeout is a single page-load timeout value (ms) from the test manifest
         # this will be used for btime --timeouts.pageLoad
         cmd = self._compose_cmd(test, timeout)
 
         output_timeout = BROWSERTIME_PAGELOAD_OUTPUT_TIMEOUT
         if test.get("type", "") == "scenario":
-            # Change the timeout for scenarios since they
-            # don't output much for a long period of time
+            # This has no effect: output_timeout is reassigned below before use
             output_timeout = timeout
         elif test.get("type", "") == "benchmark":
             output_timeout = BROWSERTIME_BENCHMARK_OUTPUT_TIMEOUT
@@ -1022,7 +1008,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         if test.get("support_class", None):
             test.get("support_class").modify_env(env, test)
         if self.browsertime_video and self.browsertime_ffmpeg:
-            ffmpeg_dir = os.path.dirname(os.path.abspath(self.browsertime_ffmpeg))
+            ffmpeg_dir = str(pathlib.Path(self.browsertime_ffmpeg).absolute().parent)
             old_path = env.setdefault("PATH", "")
             new_path = os.pathsep.join([ffmpeg_dir, old_path])
             env["PATH"] = new_path
@@ -1046,7 +1032,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         # rely on the harness stdout stream being preserved. Opened in
         # append mode with a per-test header so multi-test runs aren't
         # destructive.
-        browsertime_log_path = os.path.join(
+        browsertime_log_path = pathlib.Path(
             os.environ.get("MOZ_UPLOAD_DIR", os.getcwd()), "browsertime.log"
         )
         try:
@@ -1094,10 +1080,12 @@ class Browsertime(Perftest, metaclass=ABCMeta):
                     that is not needed, and outputs them appropriately based
                     on the level that is found. (Debug and info all go to info).
 
-                    For errors, we set an attribute (self.browsertime_failure) to
-                    it, then raise a generic exception. When we return, we check
-                    if self.browsertime_failure, and raise an Exception if necessary
-                    to stop Raptor execution (preventing the results processing).
+                    Outside debug mode, errors that require stopping browsertime
+                    are stored in self.browsertime_failure and the process is
+                    killed. run_test allows up to BROWSERTIME_MAX_ATTEMPTS
+                    attempts for a nonzero exit, then raises, which stops Raptor
+                    execution (preventing the results processing). Timeouts and
+                    fatal setup errors raise immediately.
                     """
 
                     # Tee the raw line to disk first, before any rewriting

@@ -48,15 +48,18 @@ class AndroidImageConsumer final {
   GLuint GetGlTextureHandle() { return mTextureHandle; }
   gfx::SurfaceFormat GetFormat();
   gfx::IntSize GetSize();
+  // Visible region of the acquired buffer, in buffer pixels.
+  gfx::IntRect GetCropRect();
+  // Maps normalized coordinates of the crop rect to the whole buffer.
+  gfx::Matrix4x4 GetCropTransform();
 
-  const GpuProcessAndroidImageReaderId mImageReaderId;
   const RefPtr<gl::GLContext> mGL;
   const GLuint mTextureHandle;
 
  protected:
   virtual ~AndroidImageConsumer();
 
-  RefPtr<AndroidImageReader> mImageReader;
+  const RefPtr<AndroidImageReader> mImageReader;
   AndroidMediaCodecFrameId mCurrentFrameId;
   RefPtr<AndroidImageWrapper> mCurrentImage;
 };

@@ -18,18 +18,19 @@ import {
   GET_USER_MEMORIES,
   GET_NAVIGATION_INFO,
   MANAGE_TABS,
-  AITAB_PREF,
   AITAB_TOOLS,
   INCLUDE_CHAT_TAB_PREF,
   GENERATE_AITAB,
   ADD_MEMORY,
   SEARCH_THE_WEB,
-  SEARCH_THE_WEB_PATH,
   searchTheWebToolConfig,
-  selectSearchTheWebPath,
   GET_SKILL,
 } from "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs";
-import { runSearchTheWeb } from "moz-src:///browser/components/aiwindow/models/search/SearchWorkflow.sys.mjs";
+import {
+  beginSearchTheWebRequest,
+  hasReachedSearchLimit,
+  runSearchTheWeb,
+} from "moz-src:///browser/components/aiwindow/models/search/SearchWorkflow.sys.mjs";
 
 import { expandUrlTokensInToolParams } from "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs";
 import { runLLMaJTelemetry } from "moz-src:///browser/components/aiwindow/models/TelemetryUtils.sys.mjs";
@@ -45,11 +46,54 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 export const SEARCH_HANDOFF_REASON = Object.freeze({
   // The search provider behind search_the_web failed.
   SEARCH_FAILED: "search_failed",
-  // The model called search_the_web again in the same turn.
-  REPEAT_SEARCH: "repeat_search",
   // The model asked for run_search directly.
   MODEL_REQUEST: "model_request",
 });
+
+/**
+ * Keeps a page's metadata a small addition to GetPageContent.MAX_CHARACTERS
+ * of its text.
+ */
+export const MAX_PAGE_METADATA_CHARACTERS = 4000;
+
+/**
+ * The chat's own choice of what to tell the model about a page's metadata:
+ * its JSON-LD blocks, then its meta tags, each kept or left out whole.
+ *
+ * @param {StructuredMetadata} metadata - From the page, so untrusted.
+ * @returns {string | null} Null when there is nothing to tell.
+ */
+function describePageMetadata({ metaTags, jsonLd, truncated }) {
+  const entries = [
+    ...jsonLd.map(block => JSON.stringify(block)),
+    // One line each, so a value cannot pass for another entry or the notice.
+    ...metaTags.map(
+      ({ name, value }) => `${name}: ${value.replace(/\s+/g, " ")}`
+    ),
+  ];
+  const header =
+    "Metadata the page declares about itself, which may be incomplete " +
+    "or wrong:";
+  const notice = "Some of the page's metadata was left out.";
+  const lines = [];
+  let length = header.length + 1 + notice.length;
+  let leftOut = truncated;
+  for (const entry of entries) {
+    if (length + 1 + entry.length > MAX_PAGE_METADATA_CHARACTERS) {
+      leftOut = true;
+      continue;
+    }
+    lines.push(entry);
+    length += 1 + entry.length;
+  }
+  if (!lines.length) {
+    return null;
+  }
+  if (leftOut) {
+    lines.push(notice);
+  }
+  return `${header}\n${lines.join("\n")}`;
+}
 
 /**
  * Execute a specific tool and return the result
@@ -83,10 +127,20 @@ export async function executeToolByName(
   switch (toolName) {
     case GET_PAGE_CONTENT: {
       const startTime = new Date();
-      result = await GetPageContent.getPageContentText(
-        toolParams,
+      const pages = await GetPageContent.getPageContent(
+        {
+          ...toolParams,
+          includeMetadata: Services.prefs.getBoolPref(
+            "browser.smartwindow.pageMetadata.enabled",
+            false
+          ),
+        },
         conversation
       );
+      result = pages.map(({ content, metadata }) => {
+        const described = metadata && describePageMetadata(metadata);
+        return described ? `${content}\n\n${described}` : content;
+      });
       Glean.smartWindow.getPageContent.record({
         location: mode,
         chat_id: conversation.id,
@@ -277,31 +331,6 @@ function reloadSelectedSmartPage(browsingContext, slug) {
 const TOOLS_WITH_PENDING_ACTION_LOG = new Set([SEARCH_THE_WEB, GENERATE_AITAB]);
 
 /**
- * Splits a tool result into the reply the tool is writing for the user, if any,
- * and the body that stays in the conversation. Only the answers path of
- * search_the_web sets `directAnswerStream`; it is lifted out both because a
- * generator is not something to serialize into a tool message, and because the
- * prose it carries becomes the assistant turn rather than history the model
- * answers from.
- *
- * Requiring an async-iterable `directAnswerStream` is the whole guard: it
- * already excludes every other result shape a tool returns, including the
- * arrays and strings the rest-destructure below would otherwise mangle.
- *
- * @param {unknown} result
- * @returns {{directAnswerStream: AsyncGenerator<object>|null, toolBody: unknown}}
- */
-function splitDirectAnswerStream(result) {
-  if (
-    typeof result?.directAnswerStream?.[Symbol.asyncIterator] !== "function"
-  ) {
-    return { directAnswerStream: null, toolBody: result };
-  }
-  const { directAnswerStream, ...toolBody } = result;
-  return { directAnswerStream, toolBody };
-}
-
-/**
  * Removes any feature-gated tools whose enable pref is currently off, so the
  * model is never offered tools the build is not configured to support, and
  * swaps in pref-selected variants of a tool's config.
@@ -312,22 +341,21 @@ function splitDirectAnswerStream(result) {
  * constant, and when no gate applies it is returned by identity.
  *
  * @param {object[]} tools
- * @param {ChatConversation} conversation
  * @returns {object[]}
  */
-function filterFeatureGatedTools(tools, conversation) {
+function filterFeatureGatedTools(tools) {
   let filtered = tools;
-  // The three search_the_web paths return different shapes, so the description
-  // and parameters the model sees have to match the path that will run. Both
-  // this and runSearchTheWeb's dispatch read the same selectSearchTheWebPath,
-  // so they cannot disagree about which one that is.
-  const searchTheWebConfig = searchTheWebToolConfig(conversation);
+  // The search_the_web paths return different shapes, so the description and
+  // parameters the model sees have to match the path that will run. Both this
+  // and runSearchTheWeb's dispatch read the same selectSearchTheWebPath, so
+  // they cannot disagree about which one that is.
+  const searchTheWebConfig = searchTheWebToolConfig();
   if (searchTheWebConfig) {
     filtered = filtered.map(t =>
       t.function?.name === SEARCH_THE_WEB ? searchTheWebConfig : t
     );
   }
-  if (!Services.prefs.getBoolPref(AITAB_PREF, false)) {
+  if (!lazy.SmartWindowAvailability.isAvailable("aitab")) {
     filtered = filtered.filter(t => !AITAB_TOOLS.has(t.function?.name));
   }
   if (!Services.prefs.getBoolPref(INCLUDE_CHAT_TAB_PREF, false)) {
@@ -353,6 +381,8 @@ const lazy = XPCOMUtils.declareLazy({
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+  SmartWindowAvailability:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowAvailability.sys.mjs",
   console: () =>
     console.createInstance({
       logModule: "Conversation",
@@ -362,6 +392,7 @@ const lazy = XPCOMUtils.declareLazy({
 
 /**
  * @import { ChatConversation } from "moz-src:///browser/components/aiwindow/ui/modules/ChatConversation.sys.mjs"
+ * @import { StructuredMetadata } from "moz-src:///toolkit/components/pageextractor/PageExtractor.d.ts"
  */
 
 /**
@@ -539,7 +570,7 @@ Object.assign(Chat, {
      * comment above tool execution for further details.
      */
     const isVerbatimQuery = currentTurn === 0;
-    const chatToolsConfig = filterFeatureGatedTools(toolsConfig, conversation);
+    const chatToolsConfig = filterFeatureGatedTools(toolsConfig);
 
     let fullResponseText = "";
     /** @type {ChatTurnResult} */
@@ -551,6 +582,12 @@ Object.assign(Chat, {
     // itself in a loop; the model stays free to answer or call another tool.
     const searchExecuted = conversation._searchExecutedTurn === currentTurn;
 
+    // search_the_web may reach the search provider a limited number of times
+    // per response. Once a call is refused for that, the model must answer, so
+    // later requests offer it no tool calls.
+    beginSearchTheWebRequest(conversation);
+    let mustAnswer = false;
+
     const streamModelResponse = () => {
       const snapshot = conversation.compactChatCompletions();
 
@@ -560,7 +597,7 @@ Object.assign(Chat, {
         chatId: conversation.id,
         tools: chatToolsConfig,
         args: snapshot,
-        inferenceParams: { tool_choice: "auto" },
+        inferenceParams: { tool_choice: mustAnswer ? "none" : "auto" },
         signal,
       });
 
@@ -592,7 +629,8 @@ Object.assign(Chat, {
       try {
         this.lastUsage = null;
         const response = await conversation.receiveResponse(
-          streamModelResponse()
+          streamModelResponse(),
+          { signal }
         );
         fullResponseText = response.fullResponseText;
         pendingToolCalls = response.pendingToolCalls;
@@ -621,6 +659,26 @@ Object.assign(Chat, {
           { startTime: turnStart },
           "ServerE2E"
         );
+      }
+
+      // The model was offered no tools after the search limit. Tool calls it
+      // makes anyway are dropped, so nothing more runs and the turn ends with
+      // what it wrote.
+      if (mustAnswer && pendingToolCalls?.length) {
+        lazy.console.warn(
+          "Dropping tool calls made after the model was asked to answer"
+        );
+        pendingToolCalls = null;
+      }
+
+      // It must still write something. Rather than end on an empty reply, fail
+      // the turn so the user gets the error with a retry.
+      if (mustAnswer && !signal?.aborted && !fullResponseText?.trim()) {
+        const error = new Error(
+          "The model did not answer after the search limit"
+        );
+        error.clientReason = "noAnswerAfterSearchLimit";
+        throw error;
       }
 
       if (!pendingToolCalls || pendingToolCalls.length === 0) {
@@ -728,36 +786,7 @@ Object.assign(Chat, {
       };
       signal?.addEventListener("abort", abortToolCalls, { once: true });
 
-      // runSearchTheWeb escalates to a search handoff once a search has run
-      // this turn. The calls in one batch are a single model round, so each
-      // search sees the state from before the batch; the handoff waits for
-      // the next round.
-      const shouldSearchHandoff =
-        conversation._searchTheWebTurn === currentTurn;
-      const answersToolCall =
-        !searchExecuted &&
-        !shouldSearchHandoff &&
-        selectSearchTheWebPath(conversation) === SEARCH_THE_WEB_PATH.ANSWERS
-          ? (pendingToolCalls.find(tc => {
-              if (tc.function?.name !== SEARCH_THE_WEB) {
-                return false;
-              }
-              try {
-                const query = JSON.parse(tc.function.arguments || "{}")?.query;
-                return typeof query === "string" && Boolean(query.trim());
-              } catch {
-                return false;
-              }
-            }) ?? null)
-          : null;
-      const orderedToolCalls = answersToolCall
-        ? [
-            answersToolCall,
-            ...pendingToolCalls.filter(tc => tc !== answersToolCall),
-          ]
-        : pendingToolCalls;
-
-      for (const toolCall of orderedToolCalls) {
+      for (const toolCall of pendingToolCalls) {
         if (signal?.aborted) {
           abortToolCalls();
           logConversationStream(currentTurn, "STREAM END", null, "aborted");
@@ -780,6 +809,14 @@ Object.assign(Chat, {
           blockedError = "duplicate_search";
           blockedBody =
             "ERROR: search_the_web tool call error: You have already searched this turn. Respond to the user with what you found and ask if they want you to search again.";
+        } else if (
+          toolName === SEARCH_THE_WEB &&
+          hasReachedSearchLimit(conversation)
+        ) {
+          blockedError = "search_limit_reached";
+          blockedBody =
+            "Search limit reached: no more searches can run for this message. Do not call search_the_web again. Answer the user now using the results you already have, and say which parts you could not look up.";
+          mustAnswer = true;
         } else if (toolName === GET_USER_MEMORIES) {
           // If the user disabled memories in the last message, the assistant
           // should not be able to retrieve them using the get_user_memories tool.
@@ -850,9 +887,6 @@ Object.assign(Chat, {
         let aiTabEndsTurn = false;
         let tabCardShown = false;
         let toolCallError = "";
-        // Set when the tool is writing the user-facing reply itself, in which
-        // case it is delivered below and the model gets no follow-up turn.
-        let directAnswerStream = null;
         const featureGatedHandler = FEATURE_GATED_HANDLERS.get(toolName);
         const dispatchTool = (name, handoffReason) =>
           executeToolByName(
@@ -891,7 +925,7 @@ Object.assign(Chat, {
               conversation,
               signal,
               mode,
-              toolName === SEARCH_THE_WEB ? shouldSearchHandoff : id,
+              id,
               browsingContext
             );
             if (toolName === GENERATE_AITAB) {
@@ -899,27 +933,27 @@ Object.assign(Chat, {
               result = result.toolResult;
             }
             /**
-             * On the first invocation of search_the_web, SearchProvider-powered
-             * web search is done. If that search fails, or on the second invocation,
-             * search handoff (previously run_search tool) is called. The logic for
-             * run_search is maintained, including the instruction to use the user's
-             * original query if this is the first turn
+             * search_the_web runs a SearchProvider-powered web search. If the
+             * search provider fails, search handoff (previously run_search tool)
+             * is called instead. The logic for run_search is maintained, including
+             * the instruction to use the user's original query if this is the
+             * first turn
              */
             if (!signal?.aborted && result.requiresSearchHandoff) {
               isSearchHandoff = true;
-              let handoffReason = SEARCH_HANDOFF_REASON.REPEAT_SEARCH;
-              // A failed search that hands off is still a failed tool call.
-              if (result.error) {
-                toolCallError = "execution_failed";
-                handoffReason = SEARCH_HANDOFF_REASON.SEARCH_FAILED;
-              }
+              // Only a failed search hands off, and it is still a failed tool
+              // call.
+              toolCallError = "execution_failed";
               // Mark the turn as having handed off, so a re-entry on the same
               // turn (via openSidebarAndContinue) blocks a repeat search.
               conversation._searchExecutedTurn = currentTurn;
               if (isVerbatimQuery) {
                 delete toolParams.query;
               }
-              result = await dispatchTool(RUN_SEARCH, handoffReason);
+              result = await dispatchTool(
+                RUN_SEARCH,
+                SEARCH_HANDOFF_REASON.SEARCH_FAILED
+              );
             }
           } else {
             result = await dispatchTool(toolName);
@@ -943,11 +977,9 @@ Object.assign(Chat, {
             `chat-run-tool-complete(${toolName})`
           );
 
-          const split = splitDirectAnswerStream(result);
-          directAnswerStream = split.directAnswerStream;
           const content = {
             tool_call_id: id,
-            body: split.toolBody,
+            body: result,
             name: toolName,
             args: toolUIArgs,
           };
@@ -1012,11 +1044,7 @@ Object.assign(Chat, {
           return null;
         }
 
-        const endsTurn =
-          tabCardShown ||
-          aiTabEndsTurn ||
-          directAnswerStream ||
-          isSearchHandoff;
+        const endsTurn = tabCardShown || aiTabEndsTurn || isSearchHandoff;
         if (endsTurn) {
           resolveToolCalls(
             [...unresolvedToolCalls],
@@ -1036,18 +1064,6 @@ Object.assign(Chat, {
           // need to be committed before returning since the commit
           // at the end of the loop will not be reached.
           conversation.securityProperties.commit();
-
-          return signal?.aborted ? null : turnResult;
-        }
-
-        // Also terminal: the tool is writing the reply itself (the answers path
-        // of search_the_web), so stream it into the assistant message rather
-        // than spending another model turn rewriting prose we already have.
-        // Same receiveResponse the model's own output goes through, so it picks
-        // up the streaming updates, citations, persistence and completion.
-        if (directAnswerStream) {
-          await conversation.receiveResponse(directAnswerStream);
-          logConversationStream(currentTurn, "STREAM END", null, toolName);
 
           return signal?.aborted ? null : turnResult;
         }

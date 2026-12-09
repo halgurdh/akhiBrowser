@@ -294,10 +294,6 @@ android {
         }
     }
 
-    lint {
-        lintConfig = file("../../shared-lint.xml")
-    }
-
     // Exclude native libraries for unsupported architectures from third-party dependencies
     packaging {
         jniLibs {
@@ -615,6 +611,7 @@ dependencies {
     implementation project(':components:compose-browser-toolbar')
     implementation project(':components:compose-draggable')
     implementation project(':components:compose-menu')
+    implementation project(':components:compose-settings')
     implementation project(':components:concept-awesomebar')
     implementation project(':components:concept-base')
     implementation project(':components:concept-engine')
@@ -667,6 +664,7 @@ dependencies {
     implementation project(':components:feature-syncedtabs')
     implementation project(':components:feature-toolbar')
     implementation project(':components:feature-tab-collections')
+    implementation project(':components:feature-tab-settings')
     implementation project(':components:feature-tabdata-coordinator')
     implementation project(':components:feature-tabgroups-storage')
     implementation project(':components:feature-tabs')
@@ -803,6 +801,7 @@ dependencies {
     testImplementation project(':components:support-test-fakes')
     testImplementation project(':components:support-test-libstate')
     testImplementation testFixtures(project(':components:support-utils'))
+    testImplementation testFixtures(project(':components:feature-tab-settings'))
     testImplementation testFixtures(project(':components:feature-tabgroups-storage'))
     testImplementation testFixtures(project(':components:feature-tabdata-coordinator'))
 

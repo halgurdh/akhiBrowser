@@ -4,6 +4,7 @@
 
 import glob
 import os
+from pathlib import Path
 
 config = {
     "log_name": "raptor",
@@ -29,6 +30,9 @@ config = {
     "avds_dir_name": "android-device",
     "emulator_avd_name": "mozemulator-arm64",
     "emulator_process_name": "qemu-system-aarch64",
+    # 3GB is not enough for jetstream3: lmkd kills the content process
+    # mid-run.
+    "emulator_memory": 6144,
     "emulator_extra_args": [
         "-gpu",
         "swiftshader_indirect",
@@ -38,10 +42,6 @@ config = {
         "-ranchu",
         "-selinux",
         "permissive",
-        # 3GB is not enough for jetstream3: lmkd kills the content process
-        # mid-run.
-        "-memory",
-        "6144",
         "-cores",
         "4",
         "-skin",
@@ -65,17 +65,15 @@ os.environ["HOSTUTILS_MANIFEST_PATH"] = config["hostutils_manifest_path"]
 
 _fetches_dir = os.environ.get("MOZ_FETCHES_DIR")
 if _fetches_dir:
-    os.environ["PATH"] += os.pathsep + os.path.join(
-        _fetches_dir, config["sdk_dir_name"], "platform-tools"
+    os.environ["PATH"] += os.pathsep + str(
+        Path(_fetches_dir, config["sdk_dir_name"], "platform-tools")
     )
 
     for _cmdline_tools_bin in glob.glob(
-        os.path.join(_fetches_dir, config["sdk_dir_name"], "cmdline-tools", "*", "bin")
+        str(Path(_fetches_dir, config["sdk_dir_name"], "cmdline-tools", "*", "bin"))
     ):
         os.environ["PATH"] += os.pathsep + _cmdline_tools_bin
 
-    for _jdk_home in glob.glob(
-        os.path.join(_fetches_dir, "jdk", "*", "Contents", "Home")
-    ):
+    for _jdk_home in glob.glob(str(Path(_fetches_dir, "jdk", "*", "Contents", "Home"))):
         os.environ["JAVA_HOME"] = _jdk_home
-        os.environ["PATH"] += os.pathsep + os.path.join(_jdk_home, "bin")
+        os.environ["PATH"] += os.pathsep + str(Path(_jdk_home, "bin"))

@@ -6,19 +6,20 @@
 
 import os
 from collections.abc import Iterable
+from pathlib import Path
 
 import yaml
 from logger.logger import RaptorLogger
 from mozgeckoprofiler import view_gecko_profile
 
 LOG = RaptorLogger(component="raptor-utils")
-here = os.path.dirname(os.path.realpath(__file__))
+here = Path(os.path.realpath(__file__)).parent
 
 external_tools_path = os.environ.get("EXTERNALTOOLSPATH", None)
 
 if external_tools_path is not None:
     # running in production via mozharness
-    TOOLTOOL_PATH = os.path.join(external_tools_path, "tooltool.py")
+    TOOLTOOL_PATH = Path(external_tools_path, "tooltool.py")
 
 
 def strtobool(value: str):
@@ -62,20 +63,21 @@ def flatten(data, parent_dir, sep="/"):
             ...
         }
 
-    to a "flattened" dictionary like this that has no nested entries:
+    to a "flattened" dictionary like this that has no nested entries
+    (keys are joined by `sep`, "/" by default):
         {
-            "dict1-dict2-key1": value1,
-            "dict1-dict2-key2": value2,
+            "dict1/dict2/key1": [value1],
+            "dict1/dict2/key2": [value2],
             ...
-            "dict3-key3": value3,
-            "dict3-key4": value4,
+            "dict3/key3": [value3],
+            "dict3/key4": [value4],
             ...
         }
 
     :param Iterable data : json data.
     :param tuple parent_dir: json fields.
 
-    :return dict: {subtest: value}
+    :return dict: {subtest: [values]}
     """
     result = {}
 
@@ -151,7 +153,7 @@ def view_gecko_profile_from_raptor():
     LOG_GECKO = RaptorLogger(component="raptor-view-gecko-profile")
 
     profile_zip_path = os.environ.get("RAPTOR_LATEST_PROFILE", None)
-    if profile_zip_path is None or not os.path.exists(profile_zip_path):
+    if profile_zip_path is None or not Path(profile_zip_path).exists():
         LOG_GECKO.info(
             "No local raptor gecko profiles were found so not "
             "launching profiler.firefox.com"
@@ -170,7 +172,7 @@ def write_yml_file(yml_file, yml_data):
         with open(yml_file, "w") as outfile:
             yaml.dump(yml_data, outfile, default_flow_style=False)
     except Exception as e:
-        LOG.critical(f"failed to write yaml file, exeption: {e}")
+        LOG.critical(f"failed to write yaml file, exception: {e}")
 
 
 def bool_from_str(boolean_string):

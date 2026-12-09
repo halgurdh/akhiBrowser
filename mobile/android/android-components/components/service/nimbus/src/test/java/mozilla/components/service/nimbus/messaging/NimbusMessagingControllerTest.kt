@@ -10,7 +10,6 @@ import java.util.UUID
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.test.runTest
 import mozilla.components.service.nimbus.GleanMetrics.Messaging as GleanMessaging
-import mozilla.components.service.nimbus.GleanMetrics.Microsurvey
 import mozilla.components.support.test.any
 import mozilla.components.support.test.eq
 import mozilla.components.support.test.robolectric.testContext
@@ -23,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
-import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mozilla.experiments.nimbus.NullVariables
@@ -112,59 +110,17 @@ class NimbusMessagingControllerTest {
     }
 
     @Test
-    fun `WHEN calling onMicrosurveyDismissed THEN record a messageDismissed event and update metadata`() = runTest {
-        val message = createMessage("id-1")
-        assertNull(Microsurvey.dismissButtonTapped.testGetValue())
-
-        controller.onMicrosurveyDismissed(message)
-
-        val event = Microsurvey.dismissButtonTapped.testGetValue()!!
-        assertNotNull(event)
-        assertEquals(1, event.size)
-        assertEquals(message.id, event.single().extra!!["survey_id"])
-
-        verify(storage).updateMetadata(message.metadata.copy(dismissed = true))
-    }
-
-    @Test
-    fun `GIVEN microsurvey WHEN calling onMicrosurveyShown THEN report telemetry`() = runTest {
-        assertNull(Microsurvey.shown.testGetValue())
-
-        controller.onMicrosurveyShown("id-1")
-
-        assertNotNull(Microsurvey.shown.testGetValue())
-    }
-
-    @Test
-    fun `GIVEN microsurvey WHEN calling onMicrosurveySentConfirmationShown THEN report telemetry`() = runTest {
-        assertNull(Microsurvey.confirmationShown.testGetValue())
-
-        controller.onMicrosurveySentConfirmationShown("id-1")
-
-        assertNotNull(Microsurvey.confirmationShown.testGetValue())
-    }
-
-    @Test
-    fun `GIVEN microsurvey WHEN calling onMicrosurveyPrivacyNoticeTapped THEN report telemetry`() = runTest {
-        assertNull(Microsurvey.privacyNoticeTapped.testGetValue())
-
-        controller.onMicrosurveyPrivacyNoticeTapped("id-1")
-
-        assertNotNull(Microsurvey.privacyNoticeTapped.testGetValue())
-    }
-
-    @Test
     fun `GIVEN action is URL WHEN calling processMessageActionToUri THEN record a clicked telemetry event`() {
         val message = createMessage("id-1")
 
-        `when`(storage.generateUuidAndFormatMessage(message)).thenReturn(Pair(null, "://mock-uri"))
+        `when`(storage.generateUuidAndFormatAction(any())).thenReturn(Pair(null, "://mock-uri"))
 
         // Assert telemetry is initially null
         assertNull(GleanMessaging.messageClicked.testGetValue())
 
         val expectedUri = "$deepLinkScheme://mock-uri".toUri()
 
-        val actualUri = controller.processMessageActionToUri(message)
+        val actualUri = controller.processMessageActionToUri(message.id, "action-name", message.messageAction)
 
         // Updated telemetry
         assertNotNull(GleanMessaging.messageClicked.testGetValue())
@@ -181,14 +137,14 @@ class NimbusMessagingControllerTest {
         val message =
             createMessage("id-1", action = "://open", messageData = MessageData(actionParams = mapOf("url" to url)))
         val uuid = UUID.randomUUID().toString()
-        `when`(storage.generateUuidAndFormatMessage(message)).thenReturn(Pair(uuid, "://mock-uri"))
+        `when`(storage.generateUuidAndFormatAction(any())).thenReturn(Pair(uuid, "://mock-uri"))
 
         // Assert telemetry is initially null
         assertNull(GleanMessaging.messageClicked.testGetValue())
 
         val expectedUri = "$deepLinkScheme://mock-uri".toUri()
 
-        val actualUri = controller.processMessageActionToUri(message)
+        val actualUri = controller.processMessageActionToUri(message.id, "action-name", message.messageAction)
 
         // Updated telemetry
         val clickedEvents = GleanMessaging.messageClicked.testGetValue()
@@ -203,13 +159,13 @@ class NimbusMessagingControllerTest {
     @Test
     fun `GIVEN action is deeplink WHEN calling processMessageActionToUri THEN return a deeplink URI`() {
         val message = createMessage("id-1", action = "://a-deep-link")
-        `when`(storage.generateUuidAndFormatMessage(message)).thenReturn(Pair(null, message.action))
+        `when`(storage.generateUuidAndFormatAction(any())).thenReturn(Pair(null, message.action))
 
         // Assert telemetry is initially null
         assertNull(GleanMessaging.messageClicked.testGetValue())
 
         val expectedUri = "$deepLinkScheme${message.action}".toUri()
-        val actualUri = controller.processMessageActionToUri(message)
+        val actualUri = controller.processMessageActionToUri(message.id, "action-name", message.messageAction)
 
         // Updated telemetry
         assertNotNull(GleanMessaging.messageClicked.testGetValue())
@@ -223,13 +179,13 @@ class NimbusMessagingControllerTest {
     @Test
     fun `GIVEN action unknown format WHEN calling processMessageActionToUri THEN return the action URI`() {
         val message = createMessage("id-1", action = "unknown")
-        `when`(storage.generateUuidAndFormatMessage(message)).thenReturn(Pair(null, message.action))
+        `when`(storage.generateUuidAndFormatAction(any())).thenReturn(Pair(null, message.action))
 
         // Assert telemetry is initially null
         assertNull(GleanMessaging.messageClicked.testGetValue())
 
         val expectedUri = message.action.toUri()
-        val actualUri = controller.processMessageActionToUri(message)
+        val actualUri = controller.processMessageActionToUri(message.id, "action-name", message.messageAction)
 
         // Updated telemetry
         assertNotNull(GleanMessaging.messageClicked.testGetValue())
@@ -252,37 +208,36 @@ class NimbusMessagingControllerTest {
     }
 
     @Test
-    fun `GIVEN microsurvey WHEN calling onMicrosurveyStarted THEN report telemetry`() = runTest {
-        val messageData = MessageData(microsurveyConfig = mock())
-        val message = createMessage("id-1", messageData = messageData)
-        assertFalse(message.metadata.pressed)
-        assertNull(GleanMessaging.messageClicked.testGetValue())
-
-        controller.onMicrosurveyStarted(message.id)
-
-        val updatedMetadata = message.metadata.copy(pressed = true)
-        verify(storage, times(0)).updateMetadata(updatedMetadata)
-        assertNotNull(GleanMessaging.messageClicked.testGetValue())
-    }
-
-    @Test
-    fun `WHEN getIntentForMessageAction is called THEN return a generated Intent with the processed Message action`() {
+    fun `WHEN getIntentForMessage is called THEN return a generated Intent with the processed Message action`() {
         val message = createMessage("id-1", action = "unknown")
-        `when`(storage.generateUuidAndFormatMessage(message)).thenReturn(Pair(null, message.action))
+        `when`(storage.generateUuidAndFormatAction(any())).thenReturn(Pair(null, message.action))
         assertNull(GleanMessaging.messageClicked.testGetValue())
 
-        val actualIntent = controller.getIntentForMessage(message)
+        @Suppress("DEPRECATION") // Bug 2100814: `getIntentForMessage` is deprecated.
+        val actualIntent = controller.getIntentForMessage(message, "action-name")
 
         // Updated telemetry
         assertNotNull(GleanMessaging.messageClicked.testGetValue())
         val event = GleanMessaging.messageClicked.testGetValue()!!
         assertEquals(1, event.size)
-        assertEquals(message.id, event.single().extra!!["message_key"])
+        assertEquals(mapOf("message_key" to message.id, "action_name" to "action-name"), event.single().extra)
 
         // The processed Intent data
-        assertEquals(Intent.ACTION_VIEW, actualIntent.action)
+        assertEquals(Intent.ACTION_VIEW, actualIntent!!.action)
         val expectedUri = message.action.toUri()
         assertEquals(expectedUri, actualIntent.data)
+    }
+
+    @Test
+    fun `GIVEN an unknown action WHEN calling getIntentForMessage THEN report a malformed message and return null`() {
+        val message = createMessage("id-1")
+        `when`(storage.generateUuidAndFormatAction(any())).thenReturn(null)
+
+        @Suppress("DEPRECATION") // Bug 2100814: `getIntentForMessage` is deprecated.
+        assertNull(controller.getIntentForMessage(message, "action-name"))
+
+        assertNull(GleanMessaging.messageClicked.testGetValue())
+        verify(storage).reportMalformedMessage("id-1")
     }
 
     @Test

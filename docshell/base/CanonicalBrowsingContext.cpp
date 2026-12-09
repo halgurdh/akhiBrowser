@@ -567,7 +567,8 @@ void CanonicalBrowsingContext::SwapHistoryEntries(
 void CanonicalBrowsingContext::AddLoadingSessionHistoryEntry(
     uint64_t aLoadId, SessionHistoryEntry* aEntry) {
   (void)SetHistoryID(aEntry->DocshellID());
-  mLoadingEntries.AppendElement(LoadingSessionHistoryEntry{aLoadId, aEntry});
+  mLoadingEntries.AppendElement(
+      LoadingSessionHistoryEntry{aLoadId, aEntry, aEntry == mActiveEntry});
 }
 
 void CanonicalBrowsingContext::AdoptChildSHEntry(
@@ -631,8 +632,8 @@ void CanonicalBrowsingContext::AdoptChildSHEntry(
 
   entry->SetLoadType(loadType);
   aLoadingInfo.emplace(entry);
-  mLoadingEntries.AppendElement(
-      LoadingSessionHistoryEntry{aLoadingInfo.value().mLoadId, entry.get()});
+  mLoadingEntries.AppendElement(LoadingSessionHistoryEntry{
+      aLoadingInfo.value().mLoadId, entry.get(), entry == mActiveEntry});
 }
 
 UniquePtr<LoadingSessionHistoryInfo>
@@ -692,8 +693,8 @@ CanonicalBrowsingContext::CreateLoadingSessionHistoryEntryForLoad(
         std::make_unique<LoadingSessionHistoryInfo>(*existingLoadingInfo);
   } else {
     loadingInfo = std::make_unique<LoadingSessionHistoryInfo>(entry);
-    mLoadingEntries.AppendElement(
-        LoadingSessionHistoryEntry{loadingInfo->mLoadId, entry});
+    mLoadingEntries.AppendElement(LoadingSessionHistoryEntry{
+        loadingInfo->mLoadId, entry, entry == mActiveEntry});
   }
 
   // When adding a new entry we need to make sure that the navigation object
@@ -795,7 +796,7 @@ CanonicalBrowsingContext::ReplaceLoadingSessionHistoryEntryForLoad(
   for (size_t i = 0; i < mLoadingEntries.Length(); ++i) {
     if (mLoadingEntries[i].mLoadId == aInfo->mLoadId) {
       RefPtr<SessionHistoryEntry> loadingEntry = mLoadingEntries[i].mEntry;
-      loadingEntry->SetInfo(&newInfo);
+      loadingEntry->ReplaceInfo(&newInfo);
 
       if (!IsTop()) {
         loadingEntry->SetIsSubFrame(aInfo->mInfo.IsSubFrame());
@@ -845,10 +846,10 @@ CanonicalBrowsingContext::RetargetLoadingSessionHistoryEntry(
   MOZ_ASSERT(aChannel);
   MOZ_ASSERT(!mActiveEntry);
 
-  RefPtr<SessionHistoryEntry> sourceEntry;
+  Maybe<LoadingSessionHistoryEntry> sourceEntry;
   for (size_t i = 0; i < aSource->mLoadingEntries.Length(); ++i) {
     if (aSource->mLoadingEntries[i].mLoadId == aInfo.mLoadId) {
-      sourceEntry = std::move(aSource->mLoadingEntries[i].mEntry);
+      sourceEntry.emplace(std::move(aSource->mLoadingEntries[i]));
       aSource->mLoadingEntries.RemoveElementAt(i);
       break;
     }
@@ -861,7 +862,7 @@ CanonicalBrowsingContext::RetargetLoadingSessionHistoryEntry(
 
   // A refresh can reuse the active entry of aSource, whose data belongs to the
   // document left behind: only carry over what was given to this load.
-  if (sourceEntry && sourceEntry != aSource->mActiveEntry) {
+  if (sourceEntry && !sourceEntry->mWasActiveEntry) {
     nsCOMPtr<nsIInputStream> postData = aInfo.mInfo.GetPostData();
     newInfo.SetPostData(postData);
     newInfo.SetNavigationAPIState(aInfo.mInfo.GetNavigationAPIState());
@@ -1502,8 +1503,8 @@ already_AddRefed<nsDocShellLoadState> CanonicalBrowsingContext::CreateLoadInfo(
   info.FillLoadInfo(*loadState);
   auto loadingInfo = std::make_unique<LoadingSessionHistoryInfo>(aEntry);
   loadingInfo->mTriggeringNavigationType = Some(aNavigationType);
-  mLoadingEntries.AppendElement(
-      LoadingSessionHistoryEntry{loadingInfo->mLoadId, aEntry});
+  mLoadingEntries.AppendElement(LoadingSessionHistoryEntry{
+      loadingInfo->mLoadId, aEntry, aEntry == mActiveEntry});
   loadState->SetLoadingSessionHistoryInfo(std::move(loadingInfo));
 
   return loadState.forget();
@@ -1625,7 +1626,7 @@ bool CanonicalBrowsingContext::CreateSharedState(
 }
 
 bool CanonicalBrowsingContext::ValidateSessionHistoryInfo(
-    SessionHistoryInfo* aInfo) const {
+    SessionHistoryInfo* aInfo) {
   WindowGlobalParent* wgp = GetCurrentWindowGlobal();
   if (!wgp || !wgp->DocumentPrincipal()) {
     return false;
@@ -1638,6 +1639,14 @@ bool CanonicalBrowsingContext::ValidateSessionHistoryInfo(
       SHEntrySharedParentState::Lookup(aInfo->SharedId());
   if (!sharedState || sharedState->InnerWindowId() != wgp->InnerWindowId()) {
     return false;
+  }
+  // If aInfo is bound to a session history, it must be ours.
+  if (sharedState->mSHistory) {
+    const nsCOMPtr<nsISHistory> boundHistory =
+        do_QueryReferent(sharedState->mSHistory);
+    if (boundHistory != GetSessionHistory()) {
+      return false;
+    }
   }
 
   // Content may only store a URI its own process could have loaded, e.g. no

@@ -144,7 +144,7 @@ MozAppLaunchContext* moz_app_launch_context_new(const char* activation_token) {
 
 class nsFlatpakHandlerApp : public nsIHandlerApp {
  public:
-  NS_DECL_ISUPPORTS
+  NS_DECL_THREADSAFE_ISUPPORTS
   NS_DECL_NSIHANDLERAPP
   nsFlatpakHandlerApp() = default;
 
@@ -186,6 +186,7 @@ nsFlatpakHandlerApp::Equals(nsIHandlerApp* /*aHandlerApp*/, bool* /*_retval*/) {
 NS_IMETHODIMP
 nsFlatpakHandlerApp::LaunchWithURI(
     nsIURI* aUri, mozilla::dom::BrowsingContext* /*aBrowsingContext*/) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   nsCString spec;
   aUri->GetSpec(spec);
   GUniquePtr<GError> error;
@@ -321,7 +322,7 @@ nsGIOHandlerApp::GetMozIconURL(nsACString& _retval) {
 
 class nsGIOMimeApp final : public nsIGIOMimeApp {
  public:
-  NS_DECL_ISUPPORTS
+  NS_DECL_THREADSAFE_ISUPPORTS
   NS_DECL_NSIHANDLERAPP
   NS_DECL_NSIGIOMIMEAPP
 
@@ -523,6 +524,7 @@ static NS_IMETHODIMP LaunchWithURIImpl(RefPtr<GAppInfo> aInfo, nsIURI* aUri,
 NS_IMETHODIMP
 nsGIOMimeApp::LaunchWithURI(
     nsIURI* aUri, mozilla::dom::BrowsingContext* /*aBrowsingContext*/) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   auto promise = mozilla::widget::RequestWaylandFocusPromise();
   if (!promise) {
     return LaunchWithURIImpl(mApp, aUri);
@@ -711,6 +713,16 @@ nsGIOService::GetMimeTypeFromExtension(const nsACString& aExtension,
 #define OPENURI_INTERFACE_NAME "org.freedesktop.portal.OpenURI"
 #define SCHEME_SUPPORTED_METHOD "SchemeSupported"
 
+/* static */
+bool nsGIOService::UsesPortalForURISchemes() {
+  // GetAppForURIScheme() only asks the portal with DBus.
+#ifdef MOZ_ENABLE_DBUS
+  return widget::ShouldUsePortal(widget::PortalKind::MimeHandler);
+#else
+  return false;
+#endif
+}
+
 NS_IMETHODIMP
 nsGIOService::GetAppForURIScheme(const nsACString& aURIScheme,
                                  nsIHandlerApp** aApp) {
@@ -725,7 +737,10 @@ nsGIOService::GetAppForURIScheme(const nsACString& aURIScheme,
   // of installed applications on the system. We use SchemeSupported
   // method to check if the URI scheme is supported and then use
   // generic nsFlatpakHandlerApp which forwards launch call to the system.
-  if (widget::ShouldUsePortal(widget::PortalKind::MimeHandler)) {
+  //
+  // Callers rely on this only returning an nsFlatpakHandlerApp, or failing;
+  // see UsesPortalForURISchemes().
+  if (UsesPortalForURISchemes()) {
     LOG("  using portal");
     if (mozilla::net::IsLoopbackHostname(aURIScheme)) {
       LOG("  quit, IsLoopbackHostname");
@@ -737,8 +752,6 @@ nsGIOService::GetAppForURIScheme(const nsACString& aURIScheme,
       return NS_ERROR_FAILURE;
     }
     GUniquePtr<GError> error;
-
-    nsAppShell::DBusConnectionCheck();
     RefPtr<GDBusProxy> proxy = dont_AddRef(g_dbus_proxy_new_for_bus_sync(
         G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_NONE, nullptr, OPENURI_BUS_NAME,
         OPENURI_OBJECT_PATH, OPENURI_INTERFACE_NAME,
@@ -940,6 +953,7 @@ static nsresult ShowURIImpl(nsIURI* aURI, const char* aXDGToken = nullptr) {
 }
 
 nsresult nsGIOService::ShowURI(nsIURI* aURI) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   auto promise = mozilla::widget::RequestWaylandFocusPromise();
   if (!promise) {
     LOG("nsGIOService::ShowURI() failed to get focus promise, fallback to "
@@ -1007,6 +1021,7 @@ static nsresult LaunchPath(const nsACString& aPath) {
 }
 
 nsresult nsGIOService::LaunchFile(const nsACString& aPath) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   return LaunchPath(aPath);
 }
 
@@ -1172,6 +1187,7 @@ static void RevealFileViaDBusPortal(nsIFile* aFile) {
 #endif
 
 nsresult nsGIOService::RevealFile(nsIFile* aFile) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
 #ifdef MOZ_ENABLE_DBUS
   if (ShouldUsePortal(widget::PortalKind::OpenUri)) {
     RevealFileViaDBusPortal(aFile);

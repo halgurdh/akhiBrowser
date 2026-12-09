@@ -21,6 +21,7 @@
 #include "mozilla/Attributes.h"
 #include "mozilla/FontPropertyTypes.h"
 #include "mozilla/HashTable.h"
+#include "mozilla/Maybe.h"
 #include "mozilla/MemoryReporting.h"
 #include "mozilla/RWLock.h"
 #include "mozilla/RefPtr.h"
@@ -71,9 +72,6 @@ namespace layout {
 class TextDrawTarget;
 }
 }  // namespace mozilla
-
-typedef struct _cairo cairo_t;
-typedef struct _cairo_scaled_font cairo_scaled_font_t;
 
 #define FONT_MAX_SIZE 2000.0
 
@@ -467,6 +465,8 @@ class gfxFontCache final
 
 class gfxTextPerfMetrics {
  public:
+  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(gfxTextPerfMetrics)
+
   struct TextCounts {
     uint32_t numContentTextRuns;
     uint32_t numChromeTextRuns;
@@ -483,15 +483,15 @@ class gfxTextPerfMetrics {
     uint32_t genericLookups;
   };
 
-  uint32_t reflowCount;
+  uint32_t reflowCount = 0;
 
   // counts per reflow operation
-  TextCounts current;
+  TextCounts current = {0};
 
   // totals for the lifetime of a document
-  TextCounts cumulative;
+  TextCounts cumulative = {0};
 
-  gfxTextPerfMetrics() { memset(this, 0, sizeof(gfxTextPerfMetrics)); }
+  gfxTextPerfMetrics() = default;
 
   // add current totals to cumulative ones
   void Accumulate() {
@@ -515,6 +515,9 @@ class gfxTextPerfMetrics {
     cumulative.genericLookups += current.genericLookups;
     memset(&current, 0, sizeof(current));
   }
+
+ private:
+  ~gfxTextPerfMetrics() = default;
 };
 
 namespace mozilla {
@@ -1694,12 +1697,12 @@ class gfxFont {
 
   gfxFloat SynthesizeSpaceWidth(uint32_t aCh);
 
-  // Work out whether cairo will snap inter-glyph spacing to pixels
+  // Work out whether we should snap inter-glyph spacing to pixels
   // when rendering to the given drawTarget.
   RoundingFlags GetRoundOffsetsToPixels(DrawTarget* aDrawTarget);
 
   virtual bool ShouldHintMetrics() const { return true; }
-  virtual bool ShouldRoundXOffset(cairo_t* aCairo) const { return true; }
+  virtual bool ShouldRoundXOffset() const { return true; }
 
   // Return the font's owned harfbuzz shaper, creating and initializing it if
   // necessary; returns null if shaper initialization has failed.
@@ -2018,7 +2021,6 @@ class gfxFont {
     FONT_TYPE_FT2,
     FONT_TYPE_MAC,
     FONT_TYPE_OS2,
-    FONT_TYPE_CAIRO,
     FONT_TYPE_FONTCONFIG
   } FontType;
 
@@ -2474,13 +2476,55 @@ class gfxFont {
     ColorGlyphCache() = default;
     ~ColorGlyphCache() = default;
 
-    void SetColors(mozilla::gfx::sRGBColor aCurrentColor,
-                   mozilla::gfx::FontPalette* aPalette);
+    // Discards cached renderings if the palette has changed.
+    void SetPalette(mozilla::gfx::FontPalette* aPalette);
 
-    mozilla::HashMap<uint32_t, RefPtr<mozilla::gfx::SourceSurface>> mCache;
+    already_AddRefed<mozilla::gfx::SourceSurface> Lookup(
+        uint32_t aGlyphId, mozilla::gfx::sRGBColor aCurrentColor);
+
+    // Must only be called after Lookup() has failed for the same glyph and
+    // color. aCurrentColor is the text color if the rendering depends on it,
+    // and Nothing() otherwise.
+    void Put(uint32_t aGlyphId,
+             mozilla::Maybe<mozilla::gfx::sRGBColor> aCurrentColor,
+             mozilla::gfx::SourceSurface* aSurface);
 
    private:
-    mozilla::gfx::sRGBColor mCurrentColor;
+    // Only glyphs that reference the text color (the "foreground" palette
+    // index) are keyed by it, so that other glyphs share one entry across
+    // text colors. COLR glyph IDs are 16-bit, which leaves the top bit free.
+    static constexpr uint64_t kUsesCurrentColor = uint64_t(1) << 63;
+    static uint64_t Key(uint32_t aGlyphId) { return uint64_t(aGlyphId) << 32; }
+    static uint64_t Key(uint32_t aGlyphId,
+                        mozilla::gfx::sRGBColor aCurrentColor) {
+      return kUsesCurrentColor | Key(aGlyphId) | aCurrentColor.ToABGR();
+    }
+
+    // Entries live in two generations, each limited to this many bytes of
+    // surface data: when the current one fills it becomes the old one, and a
+    // hit in the old one moves the entry back. A working set that fits in one
+    // generation is therefore never evicted, unlike with a single map that is
+    // cleared. A surface that does not fit in a generation is not cached.
+    static constexpr size_t kMaxBytes = 16 * 1024 * 1024;
+
+    // DefaultHasher<uint64_t> drops the upper 32 bits, which hold the glyph ID.
+    struct KeyHasher : mozilla::DefaultHasher<uint64_t> {
+      static mozilla::HashNumber hash(uint64_t aKey) {
+        return mozilla::HashGeneric(aKey);
+      }
+    };
+    using Map = mozilla::HashMap<uint64_t, RefPtr<mozilla::gfx::SourceSurface>,
+                                 KeyHasher>;
+
+    already_AddRefed<mozilla::gfx::SourceSurface> LookupKey(uint64_t aKey);
+    // aPtr must come from mCache.lookupForAdd(aKey) with no mutation since.
+    void PutKey(Map::AddPtr& aPtr, uint64_t aKey,
+                mozilla::gfx::SourceSurface* aSurface);
+
+    Map mCache;
+    Map mOldCache;
+    // Bytes of surface data in mCache.
+    size_t mCacheBytes = 0;
     RefPtr<mozilla::gfx::FontPalette> mPalette;
   };
   mozilla::UniquePtr<ColorGlyphCache> mColorGlyphCache;
@@ -2523,6 +2567,7 @@ struct MOZ_STACK_CLASS TextRunDrawParams {
   nscoord letterSpacing = 0;
   double devPerApp = 1.0;
   nscolor textStrokeColor = 0;
+  mozilla::Maybe<mozilla::gfx::sRGBColor> foregroundColor;
   gfxPattern* textStrokePattern = nullptr;
   const mozilla::gfx::StrokeOptions* strokeOpts = nullptr;
   const mozilla::gfx::DrawOptions* drawOpts = nullptr;

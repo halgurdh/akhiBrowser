@@ -9,7 +9,6 @@
 #include "GreekCasing.h"
 #include "TextDrawTarget.h"
 #include "ThebesRLBox.h"
-#include "cairo.h"
 #include "gfx2DGlue.h"
 #include "gfxContext.h"
 #include "gfxFontMissingGlyphs.h"
@@ -49,7 +48,6 @@
 #include "nsUGenCategory.h"
 #include "nsUnicodeProperties.h"
 #ifdef XP_WIN
-#  include "cairo-win32.h"
 #  include "gfxWindowsPlatform.h"
 #endif
 
@@ -1183,7 +1181,7 @@ void gfxFont::InitMetrics() {
   FinishInitFontMetrics();
 }
 
-// Work out whether cairo will snap inter-glyph spacing to pixels.
+// Work out whether we should snap inter-glyph spacing to pixels.
 //
 // Layout does not align text to pixel boundaries, so, with font drawing
 // backends that snap glyph positions to pixels, it is important that
@@ -1201,29 +1199,7 @@ gfxFont::RoundingFlags gfxFont::GetRoundOffsetsToPixels(
     return RoundingFlags(0);
   }
 
-  cairo_t* cr = static_cast<cairo_t*>(
-      aDrawTarget->GetNativeSurface(NativeSurfaceType::CAIRO_CONTEXT));
-  if (cr) {
-    cairo_surface_t* target = cairo_get_target(cr);
-
-    // Check whether the cairo surface's font options hint metrics.
-    cairo_font_options_t* fontOptions = cairo_font_options_create();
-    cairo_surface_get_font_options(target, fontOptions);
-    cairo_hint_metrics_t hintMetrics =
-        cairo_font_options_get_hint_metrics(fontOptions);
-    cairo_font_options_destroy(fontOptions);
-
-    switch (hintMetrics) {
-      case CAIRO_HINT_METRICS_OFF:
-        return RoundingFlags(0);
-      case CAIRO_HINT_METRICS_ON:
-        return RoundingFlags::kRoundX | RoundingFlags::kRoundY;
-      default:
-        break;
-    }
-  }
-
-  if (ShouldRoundXOffset(cr)) {
+  if (ShouldRoundXOffset()) {
     return RoundingFlags::kRoundX | RoundingFlags::kRoundY;
   } else {
     return RoundingFlags::kRoundY;
@@ -2569,7 +2545,9 @@ void gfxFont::Draw(const gfxTextRun* aTextRun, uint32_t aStart, uint32_t aEnd,
 
   if (fontParams.haveColorGlyphs && !UseNativeColrFontSupport()) {
     DeviceColor ctxColor;
-    fontParams.currentColor = aRunParams.context->GetDeviceColor(ctxColor)
+    fontParams.currentColor = aRunParams.foregroundColor
+                                  ? *aRunParams.foregroundColor
+                              : aRunParams.context->GetDeviceColor(ctxColor)
                                   ? sRGBColor::FromABGR(ctxColor.ToABGR())
                                   : sRGBColor::OpaqueBlack();
     fontParams.palette = GetFontEntry()->GetPalette(aRunParams.fontPalette,
@@ -2945,24 +2923,26 @@ bool gfxFont::RenderColorGlyph(DrawTarget* aDrawTarget, gfxContext* aContext,
 
     Rect bounds;
     if (paintGraph) {
-      bounds = COLRFonts::GetColorGlyphBounds(
-          colr, hbShaper->GetHBFont(), aGlyphId, aDrawTarget,
-          aFontParams.scaledFont, mFUnitsConvFactor);
+      bounds = COLRFonts::GetColorGlyphBounds(colr, hbShaper->GetHBFont(),
+                                              aGlyphId, aFontParams.scaledFont,
+                                              mFUnitsConvFactor);
+      // These are unhinted outline bounds, not raster bounds. Allow a pixel
+      // for hinting and rounding of synthesized outlines (as in
+      // DrawTargetSkia::GetGlyphLocalBounds). At the 2x cache scale this leaves
+      // two device pixels of padding, without changing layout metrics.
+      if (!bounds.IsEmpty()) {
+        bounds.Inflate(1);
+      }
     } else {
       bounds = GetFontEntry()->GetFontExtents(mFUnitsConvFactor);
     }
     bounds.RoundOut();
 
-    // Tell the cache what colors we're using; if they have changed, it
+    // Tell the cache what palette we're using; if it has changed, it
     // will discard any currently-cached entries.
-    HashMap<uint32_t, RefPtr<SourceSurface>>::AddPtr cached;
     if (useCache) {
-      mColorGlyphCache->SetColors(aFontParams.currentColor,
-                                  aFontParams.palette);
-      cached = mColorGlyphCache->mCache.lookupForAdd(aGlyphId);
-      if (cached) {
-        snapshot = cached->value();
-      }
+      mColorGlyphCache->SetPalette(aFontParams.palette);
+      snapshot = mColorGlyphCache->Lookup(aGlyphId, aFontParams.currentColor);
     }
 
     const int kScale = 2;
@@ -2981,26 +2961,28 @@ bool gfxFont::RenderColorGlyph(DrawTarget* aDrawTarget, gfxContext* aContext,
         drawOptions.mCompositionOp = CompositionOp::OP_OVER;
         drawOptions.mAlpha = 1.0f;
         bool ok = false;
+        bool usedCurrentColor = false;
         if (paintGraph) {
           ok = COLRFonts::PaintGlyphGraph(
               colr, hbShaper->GetHBFont(), paintGraph, target, nullptr,
               aFontParams.scaledFont, drawOptions, -bounds.TopLeft(),
               aFontParams.currentColor, aFontParams.palette->Colors(), aGlyphId,
-              mFUnitsConvFactor);
+              mFUnitsConvFactor, &usedCurrentColor);
         } else {
           auto face(GetFontEntry()->GetHBFace());
           ok = COLRFonts::PaintGlyphLayers(
               colr, face, layers, target, nullptr, aFontParams.scaledFont,
               drawOptions, -bounds.TopLeft(), aFontParams.currentColor,
-              aFontParams.palette->Colors());
+              aFontParams.palette->Colors(), &usedCurrentColor);
         }
         if (ok) {
           snapshot = target->Snapshot();
           if (useCache) {
             // Save a snapshot of the rendering in the cache.
-            // (We ignore potential failure here, and just paint the snapshot
-            // without caching it.)
-            (void)mColorGlyphCache->mCache.add(cached, aGlyphId, snapshot);
+            mColorGlyphCache->Put(
+                aGlyphId,
+                usedCurrentColor ? Some(aFontParams.currentColor) : Nothing(),
+                snapshot);
           }
         }
       }
@@ -3026,23 +3008,78 @@ bool gfxFont::RenderColorGlyph(DrawTarget* aDrawTarget, gfxContext* aContext,
         mFUnitsConvFactor);
   }
 
-  if (layers) {
-    auto face(GetFontEntry()->GetHBFace());
-    return COLRFonts::PaintGlyphLayers(
-        colr, face, layers, aDrawTarget, aTextDrawer, aFontParams.scaledFont,
-        aFontParams.drawOptions, aPoint, aFontParams.currentColor,
-        aFontParams.palette->Colors());
-  }
-
-  return false;
+  auto face(GetFontEntry()->GetHBFace());
+  return COLRFonts::PaintGlyphLayers(
+      colr, face, layers, aDrawTarget, aTextDrawer, aFontParams.scaledFont,
+      aFontParams.drawOptions, aPoint, aFontParams.currentColor,
+      aFontParams.palette->Colors());
 }
 
-void gfxFont::ColorGlyphCache::SetColors(sRGBColor aCurrentColor,
-                                         FontPalette* aPalette) {
-  if (aCurrentColor != mCurrentColor || aPalette != mPalette) {
+void gfxFont::ColorGlyphCache::SetPalette(FontPalette* aPalette) {
+  if (aPalette != mPalette) {
     mCache.clear();
-    mCurrentColor = aCurrentColor;
+    mOldCache.clear();
+    mCacheBytes = 0;
     mPalette = aPalette;
+  }
+}
+
+already_AddRefed<SourceSurface> gfxFont::ColorGlyphCache::Lookup(
+    uint32_t aGlyphId, sRGBColor aCurrentColor) {
+  RefPtr<SourceSurface> surface = LookupKey(Key(aGlyphId));
+  if (!surface) {
+    surface = LookupKey(Key(aGlyphId, aCurrentColor));
+  }
+  return surface.forget();
+}
+
+void gfxFont::ColorGlyphCache::Put(uint32_t aGlyphId,
+                                   Maybe<sRGBColor> aCurrentColor,
+                                   SourceSurface* aSurface) {
+  uint64_t key = aCurrentColor ? Key(aGlyphId, *aCurrentColor) : Key(aGlyphId);
+  auto p = mCache.lookupForAdd(key);
+  MOZ_ASSERT(!p);
+  PutKey(p, key, aSurface);
+}
+
+already_AddRefed<SourceSurface> gfxFont::ColorGlyphCache::LookupKey(
+    uint64_t aKey) {
+  auto addPtr = mCache.lookupForAdd(aKey);
+  if (addPtr) {
+    return do_AddRef(addPtr->value());
+  }
+  auto p = mOldCache.lookup(aKey);
+  if (!p) {
+    return nullptr;
+  }
+  RefPtr<SourceSurface> surface = std::move(p->value());
+  mOldCache.remove(p);
+  PutKey(addPtr, aKey, surface);
+  return surface.forget();
+}
+
+void gfxFont::ColorGlyphCache::PutKey(Map::AddPtr& aPtr, uint64_t aKey,
+                                      SourceSurface* aSurface) {
+  IntSize size = aSurface->GetSize();
+  size_t bytes = size_t(size.width) * size_t(size.height) *
+                 BytesPerPixel(aSurface->GetFormat());
+  if (bytes > kMaxBytes) {
+    return;
+  }
+  // We ignore potential failure here, and just paint the snapshot without
+  // caching it.
+  bool added;
+  if (mCacheBytes + bytes <= kMaxBytes) {
+    added = mCache.add(aPtr, aKey, aSurface);
+  } else {
+    // Starting a new generation invalidates aPtr.
+    mOldCache.swap(mCache);
+    mCache.clear();
+    mCacheBytes = 0;
+    added = mCache.putNew(aKey, aSurface);
+  }
+  if (added) {
+    mCacheBytes += bytes;
   }
 }
 

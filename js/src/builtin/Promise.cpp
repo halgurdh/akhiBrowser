@@ -29,8 +29,9 @@
 #include "vm/Iteration.h"
 #include "vm/JSContext.h"
 #include "vm/JSObject.h"
-#include "vm/List.h"           // js::ListObject
-#include "vm/PlainObject.h"    // js::PlainObject
+#include "vm/List.h"         // js::ListObject
+#include "vm/PlainObject.h"  // js::PlainObject
+#include "vm/Probes.h"
 #include "vm/PromiseObject.h"  // js::PromiseObject
 #include "vm/SelfHosting.h"
 #include "vm/Warnings.h"  // js::WarnNumberASCII
@@ -443,6 +444,31 @@ namespace {
 // Generator used by PromiseObject::getID.
 mozilla::Atomic<uint64_t> gIDGenerator(0);
 }  // namespace
+
+// https://tc39.es/ecma262/#sec-ispromise
+static bool IsPromise(HandleValue arg) {
+  // Step 1. If arg is not an Object, return false.
+  if (!arg.isObject()) {
+    return false;
+  }
+
+  // Step 2. If arg does not have a [[PromiseState]] internal slot, return
+  // false.
+  //
+  // Step 3. Return true.
+  JS::AutoAssertNoGC nogc;
+
+  JSObject* obj = &arg.toObject();
+  if (obj->is<PromiseObject>()) {
+    return true;
+  }
+
+  if (!IsWrapper(obj)) {
+    return false;
+  }
+
+  return obj->canUnwrapAs<PromiseObject>();
+}
 
 // Returns true if the following properties haven't been mutated:
 // - On the original Promise.prototype object: "constructor" and "then"
@@ -1941,6 +1967,40 @@ static bool Promise_then_impl(JSContext* cx, HandleValue promiseVal,
                               HandleValue onFulfilled, HandleValue onRejected,
                               MutableHandleValue rval, bool rvalExplicitlyUsed);
 
+// Whether resolving |promise| with |resolution|, whose "then" property is
+// |thenVal|, can skip storing and calling |thenVal| because it is the original
+// Promise.prototype.then of the current realm. Both must be unwrapped Promise
+// objects, so the builtin thenable job doesn't need to cope with wrappers.
+static bool CanResolveWithBuiltinThenableJob(JSContext* cx, JSObject* promise,
+                                             JSObject* resolution,
+                                             const Value& thenVal) {
+  return resolution->is<PromiseObject>() && promise->is<PromiseObject>() &&
+         IsNativeFunction(thenVal, Promise_then) &&
+         thenVal.toObject().as<JSFunction>().realm() == cx->realm();
+}
+
+// Like CanResolveWithBuiltinThenableJob, but decided without looking up the
+// "then" property: for a promise with the default properties, the lookup is
+// unobservable and finds the original Promise.prototype.then of the current
+// realm.
+static bool CanResolveWithBuiltinThenableJobWithoutLookup(
+    JSContext* cx, JSObject* promise, JSObject* resolution) {
+  bool result =
+      resolution->is<PromiseObject>() && promise->is<PromiseObject>() &&
+      IsPromiseWithDefaultProperties(&resolution->as<PromiseObject>(), cx);
+#ifdef DEBUG
+  if (result) {
+    Value thenVal;
+    bool found =
+        GetPropertyPure(cx, resolution, NameToId(cx->names().then), &thenVal);
+    MOZ_ASSERT(found);
+    MOZ_ASSERT(
+        CanResolveWithBuiltinThenableJob(cx, promise, resolution, thenVal));
+  }
+#endif
+  return result;
+}
+
 /**
  * ES2022 draft rev d03c1ec6e235a5180fa772b6178727c17974cb14
  *
@@ -1979,6 +2039,11 @@ static bool Promise_then_impl(JSContext* cx, HandleValue promiseVal,
 
     // Step 7.b. Return RejectPromise(promise, selfResolutionError).
     return RejectMaybeWrappedPromise(cx, promise, selfResolutionError, stack);
+  }
+
+  // Steps 9-15 for a resolution whose "then" property needn't be looked up.
+  if (CanResolveWithBuiltinThenableJobWithoutLookup(cx, promise, resolution)) {
+    return EnqueuePromiseResolveThenableBuiltinJob(cx, promise, resolution);
   }
 
   // Step 9. Let then be Get(resolution, "then").
@@ -2028,32 +2093,13 @@ static bool Promise_then_impl(JSContext* cx, HandleValue promiseVal,
   //          NewPromiseResolveThenableJob(promise, resolution,
   //                                       thenJobCallback).
   // Step 15. Perform HostEnqueuePromiseJob(job.[[Job]], job.[[Realm]]).
-
-  // If the resolution object is a built-in Promise object and the
-  // `then` property is the original Promise.prototype.then function
-  // from the current realm, we skip storing/calling it.
-  // Additionally we require that |promise| itself is also a built-in
-  // Promise object, so the fast path doesn't need to cope with wrappers.
-  bool isBuiltinThen = false;
-  if (resolution->is<PromiseObject>() && promise->is<PromiseObject>() &&
-      IsNativeFunction(thenVal, Promise_then) &&
-      thenVal.toObject().as<JSFunction>().realm() == cx->realm()) {
-    isBuiltinThen = true;
+  if (CanResolveWithBuiltinThenableJob(cx, promise, resolution, thenVal)) {
+    return EnqueuePromiseResolveThenableBuiltinJob(cx, promise, resolution);
   }
 
-  if (!isBuiltinThen) {
-    RootedField<Value, 4> promiseVal(roots, ObjectValue(*promise));
-    if (!EnqueuePromiseResolveThenableJob(cx, promiseVal, resolutionVal,
-                                          thenVal)) {
-      return false;
-    }
-  } else {
-    if (!EnqueuePromiseResolveThenableBuiltinJob(cx, promise, resolution)) {
-      return false;
-    }
-  }
-
-  return true;
+  RootedField<Value, 4> promiseVal(roots, ObjectValue(*promise));
+  return EnqueuePromiseResolveThenableJob(cx, promiseVal, resolutionVal,
+                                          thenVal);
 }
 
 /**
@@ -2875,6 +2921,24 @@ enum GetCapabilitiesExecutorSlots {
   return promise;
 }
 
+// Create a promise with default resolving functions which is already fulfilled
+// with |value|, as if it had been created pending and then resolved with
+// |value|. A primitive can't be a thenable, so this skips the resolution steps.
+[[nodiscard]] static PromiseObject* CreatePromiseObjectFulfilledWithPrimitive(
+    JSContext* cx, HandleValue value) {
+  MOZ_ASSERT(!value.isObject());
+
+  Rooted<PromiseObject*> promise(
+      cx, CreatePromiseObjectWithoutResolutionFunctions(
+              cx, PROMISE_FLAG_DEFAULT_RESOLVING_FUNCTIONS_ALREADY_RESOLVED));
+  if (!promise) {
+    return nullptr;
+  }
+
+  SettlePromise(cx, promise, value, JS::PromiseState::Fulfilled, nullptr);
+  return promise;
+}
+
 /**
  * ES2022 draft rev d03c1ec6e235a5180fa772b6178727c17974cb14
  *
@@ -2901,6 +2965,13 @@ enum GetCapabilitiesExecutorSlots {
 
   // Step 11. Return promise.
   return promise;
+}
+
+// Whether |C| is the original Promise constructor of the current realm, so
+// that constructing a promise with it is unobservable.
+static bool IsCurrentRealmPromiseConstructor(JSContext* cx, JSObject* C) {
+  return IsNativeFunction(C, PromiseConstructor) &&
+         C->nonCCWRealm() == cx->realm();
 }
 
 /**
@@ -2936,8 +3007,7 @@ enum GetCapabilitiesExecutorSlots {
   // For Promise.all and Promise.race we can only optimize away the creation
   // of the GetCapabilitiesExecutor function, and directly allocate the
   // result promise instead of invoking the Promise constructor.
-  if (IsNativeFunction(cVal, PromiseConstructor) &&
-      cVal.toObject().nonCCWRealm() == cx->realm()) {
+  if (IsCurrentRealmPromiseConstructor(cx, C)) {
     PromiseObject* promise;
     if (canOmitResolutionFunctions) {
       promise = CreatePromiseObjectWithoutResolutionFunctions(cx);
@@ -3955,6 +4025,52 @@ static JSFunction* GetResolveFunctionFromPromise(PromiseObject* promise) {
   return GetResolveFunctionFromReject(rejectFun);
 }
 
+static gc::AllocKind PromiseObjectAllocKind() {
+  return gc::GetFinalizedAllocKindForClass(
+      gc::GetGCObjectKind(&PromiseObject::class_), &PromiseObject::class_);
+}
+
+/* static */
+SharedShape* GlobalObject::createPromiseShapeWithDefaultProto(JSContext* cx) {
+  MOZ_ASSERT(!cx->global()->data().promiseShapeWithDefaultProto);
+
+  RootedObject proto(
+      cx, GlobalObject::getOrCreatePromisePrototype(cx, cx->global()));
+  if (!proto) {
+    return nullptr;
+  }
+
+  SharedShape* shape = SharedShape::getInitialShape(
+      cx, &PromiseObject::class_, cx->realm(), TaggedProto(proto),
+      PromiseObjectAllocKind());
+  if (!shape) {
+    return nullptr;
+  }
+
+  cx->global()->data().promiseShapeWithDefaultProto.init(shape);
+  return shape;
+}
+
+// Allocate a PromiseObject with %Promise.prototype% as its prototype. As with
+// NewObjectWithClassProto, the caller initializes the promise's state.
+static PromiseObject* NewPromiseObjectWithDefaultProto(JSContext* cx) {
+  Rooted<SharedShape*> shape(cx,
+                             GlobalObject::getPromiseShapeWithDefaultProto(cx));
+  if (!shape) {
+    return nullptr;
+  }
+
+  gc::Heap heap = GetInitialHeap(GenericObject, &PromiseObject::class_);
+  auto* promise = NativeObject::create<PromiseObject>(
+      cx, PromiseObjectAllocKind(), heap, shape);
+  if (!promise) {
+    return nullptr;
+  }
+
+  probes::CreateObject(cx, promise);
+  return promise;
+}
+
 /**
  * ES2022 draft rev d03c1ec6e235a5180fa772b6178727c17974cb14
  *
@@ -3982,7 +4098,9 @@ CreatePromiseObjectInternal(JSContext* cx, HandleObject proto /* = nullptr */,
   //             « [[PromiseState]], [[PromiseResult]],
   //               [[PromiseFulfillReactions]], [[PromiseRejectReactions]],
   //               [[PromiseIsHandled]] »).
-  PromiseObject* promise = NewObjectWithClassProto<PromiseObject>(cx, proto);
+  PromiseObject* promise =
+      proto ? NewObjectWithClassProto<PromiseObject>(cx, proto)
+            : NewPromiseObjectWithDefaultProto(cx);
   if (!promise) {
     return nullptr;
   }
@@ -6743,41 +6861,30 @@ static bool PromiseAllSettledKeyedRejectElementFunction(JSContext* cx,
   // PromiseResolve
   // Step 1. Assert: Type(C) is Object.
   // (implicit)
-  if (argVal.isObject()) {
+  //
+  // Step 2. If IsPromise(x) is true, then
+  if (IsPromise(argVal)) {
     RootedObject xObj(cx, &argVal.toObject());
-    bool isPromise = false;
-    if (xObj->is<PromiseObject>()) {
-      isPromise = true;
-    } else if (IsWrapper(xObj)) {
-      // Treat instances of Promise from other compartments as Promises
-      // here, too.
-      // It's important to do the GetProperty for the `constructor`
-      // below through the wrapper, because wrappers can change the
-      // outcome, so instead of unwrapping and then performing the
-      // GetProperty, just check here and then operate on the original
-      // object again.
-      if (xObj->canUnwrapAs<PromiseObject>()) {
-        isPromise = true;
-      }
+
+    // Step 2.a. Let xConstructor be ? Get(x, "constructor").
+    RootedValue ctorVal(cx);
+    if (!GetProperty(cx, xObj, xObj, cx->names().constructor, &ctorVal)) {
+      return nullptr;
     }
 
-    // PromiseResolve
-    // Step 2. If IsPromise(x) is true, then
-    if (isPromise) {
-      // Step 2.a. Let xConstructor be ? Get(x, "constructor").
-      RootedValue ctorVal(cx);
-      if (!GetProperty(cx, xObj, xObj, cx->names().constructor, &ctorVal)) {
-        return nullptr;
-      }
-
-      // Step 2.b. If SameValue(xConstructor, C) is true, return x.
-      if (ctorVal == ObjectValue(*C)) {
-        return xObj;
-      }
+    // Step 2.b. If SameValue(xConstructor, C) is true, return x.
+    if (ctorVal == ObjectValue(*C)) {
+      return xObj;
     }
   }
 
   // PromiseResolve
+  // Steps 3-5 for the current realm's %Promise% and a primitive, which can't be
+  // a thenable: resolving the new promise just fulfills it.
+  if (!argVal.isObject() && IsCurrentRealmPromiseConstructor(cx, C)) {
+    return CreatePromiseObjectFulfilledWithPrimitive(cx, argVal);
+  }
+
   // Step 3. Let promiseCapability be ? NewPromiseCapability(C).
   Rooted<PromiseCapability> capability(cx);
   if (!NewPromiseCapability(cx, C, &capability, true)) {
@@ -6945,25 +7052,7 @@ PromiseObject* PromiseObject::unforgeableResolveWithNonPromise(
     JSContext* cx, HandleValue value) {
   cx->check(value);
 
-#ifdef DEBUG
-  auto IsPromise = [](HandleValue value) {
-    if (!value.isObject()) {
-      return false;
-    }
-
-    JSObject* obj = &value.toObject();
-    if (obj->is<PromiseObject>()) {
-      return true;
-    }
-
-    if (!IsWrapper(obj)) {
-      return false;
-    }
-
-    return obj->canUnwrapAs<PromiseObject>();
-  };
   MOZ_ASSERT(!IsPromise(value), "must use unforgeableResolve with this value");
-#endif
 
   // Promise.resolve
   // Step 3. Return ? PromiseResolve(C, x).
@@ -7126,6 +7215,18 @@ static bool Promise_static_withResolvers(JSContext* cx, unsigned argc,
 
   // Step 7. Return obj.
   args.rval().setObject(*obj);
+  return true;
+}
+
+/**
+ * Promise.isPromise ( arg )
+ * https://tc39.es/proposal-native-promise-predicate/
+ */
+static bool Promise_static_isPromise(JSContext* cx, unsigned argc, Value* vp) {
+  CallArgs args = CallArgsFromVp(argc, vp);
+
+  // Step 1. Return IsPromise(arg).
+  args.rval().setBoolean(IsPromise(args.get(0)));
   return true;
 }
 
@@ -7363,11 +7464,14 @@ static bool PromiseThenNewPromiseCapability(
 
   // Step 3. Let C be ? SpeciesConstructor(promise, %Promise%).
   // Step 4. Let resultCapability be ? NewPromiseCapability(C).
+  // With the default properties, C is known to be %Promise%.
   Rooted<PromiseCapability> resultCapability(cx);
-  if (!PromiseThenNewPromiseCapability(
-          cx, promise, CreateDependentPromise::SkipIfCtorUnobservable,
-          &resultCapability)) {
-    return false;
+  if (!IsPromiseWithDefaultProperties(promise, cx)) {
+    if (!PromiseThenNewPromiseCapability(
+            cx, promise, CreateDependentPromise::SkipIfCtorUnobservable,
+            &resultCapability)) {
+      return false;
+    }
   }
 
   // Step 5. Return PerformPromiseThen(promise, onFulfilled, onRejected,
@@ -9591,6 +9695,7 @@ static const JSFunctionSpec promise_static_methods[] = {
     JS_FN("resolve", js::Promise_static_resolve, 1, 0),
     JS_FN("withResolvers", Promise_static_withResolvers, 0, 0),
     JS_FN("try", Promise_static_try, 1, 0),
+    JS_FN("isPromise", Promise_static_isPromise, 1, 0),
     JS_FS_END,
 };
 

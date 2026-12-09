@@ -2244,6 +2244,8 @@ interface GPUTextureViewDescriptor extends GPUObjectDescriptorBase {
     format?: GPUTextureFormat;
     /** <!-- binding_to(idl, attribute, WEBIDL_GPUTextureViewDescriptor_mipLevelCount) --> */
     mipLevelCount?: GPUIntegerCoordinate;
+    /** <!-- binding_to(idl, attribute, WEBIDL_GPUTextureViewDescriptor_swizzle) --> */
+    swizzle?: string;
     /** <!-- binding_to(idl, attribute, WEBIDL_GPUTextureViewDescriptor_usage) --> */
     usage?: GPUTextureUsageFlags;
 }
@@ -2824,6 +2826,8 @@ interface InteractionData {
 }
 
 interface IntersectionObserverInit {
+    /** <!-- binding_to(idl, attribute, WEBIDL_IntersectionObserverInit_delay) --> */
+    delay?: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_IntersectionObserverInit_root) --> */
     root?: Element | Document | null;
     /** <!-- binding_to(idl, attribute, WEBIDL_IntersectionObserverInit_rootMargin) --> */
@@ -2979,153 +2983,6 @@ interface LibcConstants {
     PR_CAPBSET_READ?: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_LibcConstants_WNOHANG) --> */
     WNOHANG?: number;
-}
-
-interface LlamaChatMessage {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatMessage_content) --> */
-    content: string;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatMessage_role) --> */
-    role: string;
-}
-
-interface LlamaChatOptions {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_deTokenizationOptions) --> */
-    deTokenizationOptions?: LlamaDeTokenizationOptions;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_maxGeneratedTokens) --> */
-    maxGeneratedTokens?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_minOutputBufferSize) --> */
-    minOutputBufferSize?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_prompt) --> */
-    prompt: string;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_samplers) --> */
-    samplers?: LlamaSamplerConfig[];
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_stopOnEndOfGenerationTokens) --> */
-    stopOnEndOfGenerationTokens?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_stopTokens) --> */
-    stopTokens?: number[];
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaChatOptions_tokenizationOptions) --> */
-    tokenizationOptions?: LlamaTokenizationOptions;
-}
-
-interface LlamaContextOptions {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_flashAttn) --> */
-    flashAttn?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_kCacheDtype) --> */
-    kCacheDtype?: LlamaKVCacheDtype;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_nBatch) --> */
-    nBatch?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_nCtx) --> */
-    nCtx?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_nSeqMax) --> */
-    nSeqMax?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_nThreads) --> */
-    nThreads: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_nThreadsBatch) --> */
-    nThreadsBatch: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_nUbatch) --> */
-    nUbatch?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_noPerf) --> */
-    noPerf?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_swaFull) --> */
-    swaFull?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaContextOptions_vCacheDtype) --> */
-    vCacheDtype?: LlamaKVCacheDtype;
-}
-
-interface LlamaDeTokenizationOptions {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaDeTokenizationOptions_maxCharsPerToken) --> */
-    maxCharsPerToken?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaDeTokenizationOptions_renderSpecialTokens) --> */
-    renderSpecialTokens?: boolean;
-}
-
-interface LlamaFormatChatOptions {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaFormatChatOptions_addAssistant) --> */
-    addAssistant?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaFormatChatOptions_messages) --> */
-    messages: LlamaChatMessage[];
-}
-
-interface LlamaLogitBias {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaLogitBias_bias) --> */
-    bias: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaLogitBias_token) --> */
-    token: number;
-}
-
-interface LlamaModelOptions {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaModelOptions_checkTensors) --> */
-    checkTensors?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaModelOptions_context) --> */
-    context?: LlamaContextOptions;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaModelOptions_placement) --> */
-    placement?: HWInferencePlacement;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaModelOptions_useMlock) --> */
-    useMlock?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaModelOptions_useMmap) --> */
-    useMmap?: boolean;
-}
-
-interface LlamaSamplerConfig {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_dryAllowedLength) --> */
-    dryAllowedLength?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_dryBase) --> */
-    dryBase?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_dryMultiplier) --> */
-    dryMultiplier?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_dryPenaltyLastN) --> */
-    dryPenaltyLastN?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_dynatempExponent) --> */
-    dynatempExponent?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_dynatempRange) --> */
-    dynatempRange?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_logitBias) --> */
-    logitBias?: LlamaLogitBias[];
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_minKeep) --> */
-    minKeep?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_minP) --> */
-    minP?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_mirostat) --> */
-    mirostat?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_mirostatEta) --> */
-    mirostatEta?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_mirostatTau) --> */
-    mirostatTau?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_noPerf) --> */
-    noPerf?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_penaltyFreq) --> */
-    penaltyFreq?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_penaltyLastN) --> */
-    penaltyLastN?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_penaltyPresent) --> */
-    penaltyPresent?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_penaltyRepeat) --> */
-    penaltyRepeat?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_seed) --> */
-    seed?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_temp) --> */
-    temp?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_topK) --> */
-    topK?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_topNSigma) --> */
-    topNSigma?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_topP) --> */
-    topP?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_typP) --> */
-    typP?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_type) --> */
-    type: LlamaSamplerType;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_xtcProbability) --> */
-    xtcProbability?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaSamplerConfig_xtcThreshold) --> */
-    xtcThreshold?: number;
-}
-
-interface LlamaTokenizationOptions {
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaTokenizationOptions_addBosAndEos) --> */
-    addBosAndEos?: boolean;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaTokenizationOptions_parseSpecilControlTokens) --> */
-    parseSpecilControlTokens?: boolean;
 }
 
 interface LoadURIOptions {
@@ -4342,6 +4199,11 @@ interface ParentProcInfoDictionary {
     threads?: ThreadInfoDictionary[];
     /** <!-- binding_to(idl, attribute, WEBIDL_ParentProcInfoDictionary_type) --> */
     type?: WebIDLProcType;
+}
+
+interface ParseHTMLUnsafeOptions {
+    /** <!-- binding_to(idl, attribute, WEBIDL_ParseHTMLUnsafeOptions_sanitizer) --> */
+    sanitizer?: Sanitizer | SanitizerConfig | SanitizerPresets;
 }
 
 interface PartitionKeyPatternDictionary {
@@ -6511,6 +6373,8 @@ interface SetHTMLOptions {
 }
 
 interface SetHTMLUnsafeOptions {
+    /** <!-- binding_to(idl, attribute, WEBIDL_SetHTMLUnsafeOptions_runScripts) --> */
+    runScripts?: boolean;
     /** <!-- binding_to(idl, attribute, WEBIDL_SetHTMLUnsafeOptions_sanitizer) --> */
     sanitizer?: Sanitizer | SanitizerConfig | SanitizerPresets;
 }
@@ -7004,8 +6868,6 @@ interface TextGenerationUsage {
 interface TextGeneratorCreateOptions {
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGeneratorCreateOptions_batchSize) --> */
     batchSize?: number;
-    /** <!-- binding_to(idl, attribute, WEBIDL_TextGeneratorCreateOptions_contextSize) --> */
-    contextSize?: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGeneratorCreateOptions_featureId) --> */
     featureId?: string;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGeneratorCreateOptions_flashAttn) --> */
@@ -7018,8 +6880,6 @@ interface TextGeneratorCreateOptions {
     numThreadsDecoding?: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_TextGeneratorCreateOptions_placement) --> */
     placement?: HWInferencePlacement;
-    /** <!-- binding_to(idl, attribute, WEBIDL_TextGeneratorCreateOptions_ubatchSize) --> */
-    ubatchSize?: number;
 }
 
 interface TextUpdateEventInit extends EventInit {
@@ -9524,6 +9384,8 @@ interface BrowsingContext extends LoadContextMixin {
     readonly isDocumentPiP: boolean;
     /** <!-- binding_to(idl, attribute, WEBIDL_BrowsingContext_isInBFCache) --> */
     readonly isInBFCache: boolean;
+    /** <!-- binding_to(idl, attribute, WEBIDL_BrowsingContext_isMiniWindow) --> */
+    isMiniWindow: boolean;
     /** <!-- binding_to(idl, attribute, WEBIDL_BrowsingContext_languageOverride) --> */
     languageOverride: string;
     /** <!-- binding_to(idl, attribute, WEBIDL_BrowsingContext_mediumOverride) --> */
@@ -15105,7 +14967,7 @@ declare var Document: {
     /** <!-- binding_to(idl, method, WEBIDL_Document_parseHTML) --> */
     parseHTML(html: string, options?: SetHTMLOptions): Document;
     /** <!-- binding_to(idl, method, WEBIDL_Document_parseHTMLUnsafe) --> */
-    parseHTMLUnsafe(html: TrustedHTML | string, options?: SetHTMLUnsafeOptions): Document;
+    parseHTMLUnsafe(html: TrustedHTML | string, options?: ParseHTMLUnsafeOptions): Document;
 };
 
 /** <!-- binding_to(idl, class, WEBIDL_DocumentFragment) --> */
@@ -17824,26 +17686,18 @@ declare var GamepadPose: {
 
 /** <!-- binding_to(idl, class, WEBIDL_GamepadServiceTest) --> */
 interface GamepadServiceTest {
-    /** <!-- binding_to(idl, attribute, WEBIDL_GamepadServiceTest_leftHand) --> */
-    readonly leftHand: GamepadHand;
-    /** <!-- binding_to(idl, attribute, WEBIDL_GamepadServiceTest_noHand) --> */
-    readonly noHand: GamepadHand;
     /** <!-- binding_to(idl, attribute, WEBIDL_GamepadServiceTest_noMapping) --> */
     readonly noMapping: GamepadMappingType;
-    /** <!-- binding_to(idl, attribute, WEBIDL_GamepadServiceTest_rightHand) --> */
-    readonly rightHand: GamepadHand;
     /** <!-- binding_to(idl, attribute, WEBIDL_GamepadServiceTest_standardMapping) --> */
     readonly standardMapping: GamepadMappingType;
     /** <!-- binding_to(idl, method, WEBIDL_GamepadServiceTest_addGamepad) --> */
-    addGamepad(id: string, mapping: GamepadMappingType, hand: GamepadHand, numButtons: number, numAxes: number, numHaptics: number, numLightIndicator: number, numTouchEvents: number): Promise<number>;
+    addGamepad(id: string, mapping: GamepadMappingType, numButtons: number, numAxes: number, numHaptics: number, numLightIndicator: number, numTouchEvents: number): Promise<number>;
     /** <!-- binding_to(idl, method, WEBIDL_GamepadServiceTest_newAxisMoveEvent) --> */
     newAxisMoveEvent(index: number, axis: number, value: number): Promise<number>;
     /** <!-- binding_to(idl, method, WEBIDL_GamepadServiceTest_newButtonEvent) --> */
     newButtonEvent(index: number, button: number, pressed: boolean, touched: boolean): Promise<number>;
     /** <!-- binding_to(idl, method, WEBIDL_GamepadServiceTest_newButtonValueEvent) --> */
     newButtonValueEvent(index: number, button: number, pressed: boolean, touched: boolean, value: number): Promise<number>;
-    /** <!-- binding_to(idl, method, WEBIDL_GamepadServiceTest_newPoseMove) --> */
-    newPoseMove(index: number, orient: Float32Array | null, pos: Float32Array | null, angVelocity: Float32Array | null, angAcceleration: Float32Array | null, linVelocity: Float32Array | null, linAcceleration: Float32Array | null): Promise<number>;
     /** <!-- binding_to(idl, method, WEBIDL_GamepadServiceTest_newTouch) --> */
     newTouch(index: number, aTouchArrayIndex: number, touchId: number, surfaceId: number, position: Float32Array, surfaceDimension: Float32Array | null): Promise<number>;
     /** <!-- binding_to(idl, method, WEBIDL_GamepadServiceTest_removeGamepad) --> */
@@ -19820,6 +19674,8 @@ interface HTMLInputElement extends HTMLElement, MozEditableElement, MozImageLoad
     dirName: string;
     /** <!-- binding_to(idl, attribute, WEBIDL_HTMLInputElement_disabled) --> */
     disabled: boolean;
+    /** <!-- binding_to(idl, attribute, WEBIDL_HTMLInputElement_eyeDropper) --> */
+    eyeDropper: boolean;
     /** <!-- binding_to(idl, attribute, WEBIDL_HTMLInputElement_files) --> */
     files: FileList | null;
     /** <!-- binding_to(idl, attribute, WEBIDL_HTMLInputElement_form) --> */
@@ -20558,6 +20414,8 @@ interface HTMLOptGroupElement extends HTMLElement {
     disabled: boolean;
     /** <!-- binding_to(idl, attribute, WEBIDL_HTMLOptGroupElement_label) --> */
     label: string;
+    /** <!-- binding_to(idl, attribute, WEBIDL_HTMLOptGroupElement_renderedLabel) --> */
+    readonly renderedLabel: string;
     addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLOptGroupElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
     addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
     removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLOptGroupElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
@@ -22543,6 +22401,8 @@ declare var IntegrityViolationReportBody: {
 
 /** <!-- binding_to(idl, class, WEBIDL_IntersectionObserver) --> */
 interface IntersectionObserver {
+    /** <!-- binding_to(idl, attribute, WEBIDL_IntersectionObserver_delay) --> */
+    readonly delay: number;
     /** <!-- binding_to(idl, attribute, WEBIDL_IntersectionObserver_root) --> */
     readonly root: Node | null;
     /** <!-- binding_to(idl, attribute, WEBIDL_IntersectionObserver_rootMargin) --> */
@@ -23995,23 +23855,6 @@ interface LinkStyle {
     /** <!-- binding_to(idl, attribute, WEBIDL_LinkStyle_sheet) --> */
     readonly sheet: StyleSheet | null;
 }
-
-/** <!-- binding_to(idl, class, WEBIDL_LlamaRunner) --> */
-interface LlamaRunner {
-    /** <!-- binding_to(idl, method, WEBIDL_LlamaRunner_createGenerationStream) --> */
-    createGenerationStream(options: LlamaChatOptions): ReadableStream;
-    /** <!-- binding_to(idl, method, WEBIDL_LlamaRunner_formatChat) --> */
-    formatChat(options: LlamaFormatChatOptions): Promise<string>;
-    /** <!-- binding_to(idl, method, WEBIDL_LlamaRunner_initialize) --> */
-    initialize(options: LlamaModelOptions, modelBlob: Blob): Promise<void>;
-}
-
-declare var LlamaRunner: {
-    prototype: LlamaRunner;
-    new(): LlamaRunner;
-    /** <!-- binding_to(idl, attribute, WEBIDL_LlamaRunner_isInstance) --> */
-    isInstance: IsInstance<LlamaRunner>;
-};
 
 /** <!-- binding_to(idl, class, WEBIDL_LoadContextMixin) --> */
 interface LoadContextMixin {
@@ -43451,7 +43294,7 @@ declare namespace InspectorUtils {
     /** <!-- binding_to(idl, method, WEBIDL_InspectorUtils_getSubpropertiesForCSSProperty) --> */
     function getSubpropertiesForCSSProperty(property: string): string[];
     /** <!-- binding_to(idl, method, WEBIDL_InspectorUtils_getSubstitutedValue) --> */
-    function getSubstitutedValue(expression: string, element: Element, pseudo?: string): string | null;
+    function getSubstitutedValue(property: string, expression: string, element: Element, pseudo?: string): string | null;
     /** <!-- binding_to(idl, method, WEBIDL_InspectorUtils_getUsedFontFaces) --> */
     function getUsedFontFaces(range: Range, maxRanges?: number, skipCollapsedWhitespace?: boolean): InspectorFontFace[];
     /** <!-- binding_to(idl, method, WEBIDL_InspectorUtils_hasPseudoClassLock) --> */
@@ -45247,7 +45090,7 @@ type EncodedAudioChunkType = "delta" | "key";
 type EncodedVideoChunkType = "delta" | "key";
 type EndingType = "native" | "transparent";
 type EventCallbackDebuggerNotificationType = "closewatcher" | "global" | "node" | "websocket" | "worker" | "xhr";
-type ExtensionGuardSource = "enterprise-global" | "enterprise-per-extension";
+type ExtensionGuardSource = "enterprise-global" | "enterprise-per-extension" | "mozilla-fxa";
 type FetchState = "aborted" | "complete" | "errored" | "requesting" | "responding";
 type FileSystemHandleKind = "directory" | "file";
 type FileType = "directory" | "other" | "regular";
@@ -45273,7 +45116,7 @@ type GPUCompilationMessageType = "error" | "info" | "warning";
 type GPUCullMode = "back" | "front" | "none";
 type GPUDeviceLostReason = "destroyed" | "unknown";
 type GPUErrorFilter = "internal" | "out-of-memory" | "validation";
-type GPUFeatureName = "bgra8unorm-storage" | "clip-distances" | "core-features-and-limits" | "depth-clip-control" | "depth32float-stencil8" | "dual-source-blending" | "float32-blendable" | "float32-filterable" | "indirect-first-instance" | "primitive-index" | "rg11b10ufloat-renderable" | "shader-f16" | "subgroups" | "texture-compression-astc" | "texture-compression-astc-sliced-3d" | "texture-compression-bc" | "texture-compression-bc-sliced-3d" | "texture-compression-etc2" | "timestamp-query";
+type GPUFeatureName = "bgra8unorm-storage" | "clip-distances" | "core-features-and-limits" | "depth-clip-control" | "depth32float-stencil8" | "dual-source-blending" | "float32-blendable" | "float32-filterable" | "indirect-first-instance" | "primitive-index" | "rg11b10ufloat-renderable" | "shader-f16" | "subgroups" | "texture-component-swizzle" | "texture-compression-astc" | "texture-compression-astc-sliced-3d" | "texture-compression-bc" | "texture-compression-bc-sliced-3d" | "texture-compression-etc2" | "timestamp-query";
 type GPUFilterMode = "linear" | "nearest";
 type GPUFrontFace = "ccw" | "cw";
 type GPUIndexFormat = "uint16" | "uint32";
@@ -45324,8 +45167,6 @@ type JSRFPTarget = "CSSPrefersColorScheme" | "HttpUserAgent" | "JSLocalePrompt" 
 type L10nFileSourceHasFileStatus = "missing" | "present" | "unknown";
 type LatencyMode = "quality" | "realtime";
 type LineAlignSetting = "center" | "end" | "start";
-type LlamaKVCacheDtype = "f16" | "f32" | "q4_0" | "q4_1" | "q5_0" | "q5_1" | "q8_0";
-type LlamaSamplerType = "dist" | "dry" | "infill" | "logit-bias" | "min-p" | "mirostat" | "penalties" | "temperature" | "temperature-ext" | "top-k" | "top-n-sigma" | "top-p" | "typical" | "xtc";
 type LockMode = "exclusive" | "shared";
 type LoginStatus = "logged-in" | "logged-out";
 type MIDIPortConnectionState = "closed" | "open" | "pending";

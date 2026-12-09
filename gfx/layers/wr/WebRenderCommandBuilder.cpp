@@ -1133,7 +1133,7 @@ static ItemActivity IsItemProbablyActive(
     const mozilla::layers::StackingContextHelper& aSc,
     mozilla::layers::RenderRootStateManager* aManager,
     nsDisplayListBuilder* aDisplayListBuilder, bool aSiblingActive,
-    const Matrix& aTransform);
+    const Matrix& aTransform, bool aIsProbe);
 
 static ItemActivity HasActiveChildren(
     const nsDisplayList& aList, mozilla::wr::DisplayListBuilder& aBuilder,
@@ -1152,7 +1152,8 @@ static ItemActivity HasActiveChildren(
     // make them active more aggressively.
     auto childActivity =
         IsItemProbablyActive(item, aBuilder, aResources, aSc, aManager,
-                             aDisplayListBuilder, false, aTransform);
+                             aDisplayListBuilder, false, aTransform,
+                             /* aIsProbe = */ true);
     activity = CombineActivity(activity, childActivity);
     if (activity == ItemActivity::Must) {
       return activity;
@@ -1205,13 +1206,17 @@ static ItemActivity AssessBounds(const StackingContextHelper& aSc,
 //
 // We can't easily use GetLayerState because it wants a bunch of layers related
 // information.
+//
+// aIsProbe is set when the answer does not directly make aItem active, for
+// example when looking at the children of a container. Expensive checks can
+// then be skipped, at the risk of a false positive.
 static ItemActivity IsItemProbablyActive(
     nsDisplayItem* aItem, mozilla::wr::DisplayListBuilder& aBuilder,
     mozilla::wr::IpcResourceUpdateQueue& aResources,
     const mozilla::layers::StackingContextHelper& aSc,
     mozilla::layers::RenderRootStateManager* aManager,
     nsDisplayListBuilder* aDisplayListBuilder, bool aHasActivePrecedingSibling,
-    const Matrix& aTransform) {
+    const Matrix& aTransform, bool aIsProbe) {
   switch (aItem->GetType()) {
     case DisplayItemType::TYPE_TRANSFORM: {
       nsDisplayTransform* transformItem =
@@ -1271,7 +1276,7 @@ static ItemActivity IsItemProbablyActive(
       auto* textItem = static_cast<DisplaySVGText*>(aItem);
       if (StaticPrefs::gfx_webrender_svg_text() &&
           textItem->ShouldBeActive(aBuilder, aResources, aSc, aManager,
-                                   aDisplayListBuilder)) {
+                                   aDisplayListBuilder, aIsProbe)) {
         // Text is expensive to rasterize on the CPU, so it is worth a layer
         // split whatever its size.
         return ItemActivity::Should;
@@ -1376,8 +1381,8 @@ void Grouper::ConstructGroups(nsDisplayListBuilder* aDisplayListBuilder,
       }
       total++;
       if (IsItemProbablyActive(item, aBuilder, aResources, aSc, manager,
-                               mDisplayListBuilder, false,
-                               Matrix()) >= ItemActivity::Could) {
+                               mDisplayListBuilder, false, Matrix(),
+                               /* aIsProbe = */ true) >= ItemActivity::Could) {
         couldBeActive++;
       }
     }
@@ -1410,9 +1415,9 @@ void Grouper::ConstructGroups(nsDisplayListBuilder* aDisplayListBuilder,
     ++next;
     bool isLast = next == aList->end();
 
-    auto activity = IsItemProbablyActive(item, aBuilder, aResources, aSc,
-                                         manager, mDisplayListBuilder,
-                                         encounteredActiveItem, Matrix());
+    auto activity = IsItemProbablyActive(
+        item, aBuilder, aResources, aSc, manager, mDisplayListBuilder,
+        encounteredActiveItem, Matrix(), /* aIsProbe = */ false);
     auto threshold = isFirst || isLast || lowerMiddleThreshold
                          ? ItemActivity::Could
                          : ItemActivity::ShouldForAnimation;
@@ -2534,43 +2539,23 @@ bool WebRenderCommandBuilder::PushImageProvider(
   return true;
 }
 
-static void PaintItemByDrawTarget(nsDisplayItem* aItem, gfx::DrawTarget* aDT,
-                                  const LayoutDevicePoint& aOffset,
-                                  const IntRect& visibleRect,
-                                  nsDisplayListBuilder* aDisplayListBuilder,
-                                  const gfx::MatrixScales& aScale,
-                                  Maybe<gfx::DeviceColor>& aHighlight) {
+static void PaintFallbackByDrawTarget(
+    const WebRenderCommandBuilder::FallbackSource& aSource,
+    gfx::DrawTarget* aDT, const LayoutDevicePoint& aOffset,
+    const IntRect& visibleRect, const gfx::MatrixScales& aScale,
+    Maybe<gfx::DeviceColor>& aHighlight) {
   MOZ_ASSERT(aDT && aDT->IsValid());
 
   // XXX Why is this ClearRect() needed?
   aDT->ClearRect(Rect(visibleRect));
   gfxContext context(aDT);
 
-  switch (aItem->GetType()) {
-    case DisplayItemType::TYPE_SVG_WRAPPER:
-    case DisplayItemType::TYPE_MASK: {
-      // These items should be handled by other code paths
-      MOZ_RELEASE_ASSERT(0);
-      break;
-    }
-    default:
-      if (!aItem->AsPaintedDisplayItem()) {
-        break;
-      }
+  context.SetMatrix(context.CurrentMatrix().PreScale(aScale).PreTranslate(
+      -aOffset.x, -aOffset.y));
+  aSource.mPaint(context);
 
-      context.SetMatrix(context.CurrentMatrix().PreScale(aScale).PreTranslate(
-          -aOffset.x, -aOffset.y));
-      if (aDisplayListBuilder->IsPaintingToWindow()) {
-        aItem->Frame()->AddStateBits(NS_FRAME_PAINTED_THEBES);
-      }
-      aItem->AsPaintedDisplayItem()->Paint(aDisplayListBuilder, &context);
-      break;
-  }
-
-  if (aHighlight && aItem->GetType() != DisplayItemType::TYPE_MASK) {
+  if (aHighlight) {
     // Apply highlight fills, if the appropriate prefs are set.
-    // We don't do this for masks because we'd be filling the A8 mask surface,
-    // which isn't very useful.
     aDT->SetTransform(gfx::Matrix());
     aDT->FillRect(Rect(visibleRect), gfx::ColorPattern(aHighlight.value()));
   }
@@ -2645,6 +2630,72 @@ WebRenderCommandBuilder::GenerateFallbackData(
     nsDisplayItem* aItem, wr::DisplayListBuilder& aBuilder,
     wr::IpcResourceUpdateQueue& aResources, const StackingContextHelper& aSc,
     nsDisplayListBuilder* aDisplayListBuilder, LayoutDeviceRect& aImageRect) {
+  // Blob images will only draw the visible area of the blob so we don't need to
+  // clip them here and can just rely on the webrender clipping.
+  // TODO We also don't clip native themed widget to avoid over-invalidation
+  // during scrolling. It would be better to support a sort of streaming/tiling
+  // scheme for large ones but the hope is that we should not have large native
+  // themed items.
+  bool snap;
+  const nsRect paintBounds = aItem->GetBounds(aDisplayListBuilder, &snap);
+  const nsRect buildingRect = aItem->GetBuildingRect();
+  bool opaqueSnap;
+  nsRegion opaqueRegion =
+      aItem->GetOpaqueRegion(aDisplayListBuilder, &opaqueSnap);
+
+  auto canReuse = [&](WebRenderFallbackData& aData) {
+    nsDisplayItemGeometry* geometry = aData.mGeometry.get();
+    nsRect invalid;
+    if (!geometry || aItem->IsInvalid(invalid)) {
+      return false;
+    }
+    nsPoint shift = paintBounds.TopLeft() - geometry->mBounds.TopLeft();
+    geometry->MoveBy(shift);
+
+    nsRegion invalidRegion;
+    aItem->ComputeInvalidationRegion(aDisplayListBuilder, geometry,
+                                     &invalidRegion);
+
+    nsRect lastBounds = aData.mBounds;
+    lastBounds.MoveBy(shift);
+
+    if (!lastBounds.IsEqualInterior(paintBounds) || !invalidRegion.IsEmpty() ||
+        aBuilder.GetInheritedOpacity() != aData.mOpacity) {
+      return false;
+    }
+    if (aItem->GetType() == DisplayItemType::TYPE_FILTER) {
+      return !ComputeInvalidationForDisplayList(aDisplayListBuilder, shift,
+                                                aItem->GetChildren()) &&
+             buildingRect.IsEqualInterior(aData.mBuildingRect);
+    }
+    return true;
+  };
+  auto didPaint = [&](WebRenderFallbackData& aData) {
+    MOZ_RELEASE_ASSERT(aItem->GetType() != DisplayItemType::TYPE_SVG_WRAPPER);
+    aData.mGeometry = WrapUnique(aItem->AllocateGeometry(aDisplayListBuilder));
+    MOZ_ASSERT(!opaqueRegion.IsComplex());
+  };
+  auto paint = [&](gfxContext& aContext) {
+    MOZ_RELEASE_ASSERT(aItem->GetType() != DisplayItemType::TYPE_MASK);
+    if (nsPaintedDisplayItem* painted = aItem->AsPaintedDisplayItem()) {
+      if (aDisplayListBuilder->IsPaintingToWindow()) {
+        aItem->Frame()->AddStateBits(NS_FRAME_PAINTED_THEBES);
+      }
+      painted->Paint(aDisplayListBuilder, &aContext);
+    }
+  };
+  return GenerateFallbackData(
+      FallbackSource{aItem->Frame(), aItem->GetPerFrameKey(), paintBounds,
+                     buildingRect, opaqueRegion.Contains(paintBounds),
+                     opaqueSnap, canReuse, didPaint, paint},
+      aBuilder, aResources, aSc, aImageRect);
+}
+
+already_AddRefed<WebRenderFallbackData>
+WebRenderCommandBuilder::GenerateFallbackData(
+    const FallbackSource& aSource, wr::DisplayListBuilder& aBuilder,
+    wr::IpcResourceUpdateQueue& aResources, const StackingContextHelper& aSc,
+    LayoutDeviceRect& aImageRect) {
   // See the comment in DoGroupingForDisplayList: the placeholder scale reported
   // for degenerate content would size the fallback buffer from bounds that can
   // reach nscoord saturation (bug 1906769).
@@ -2658,20 +2709,14 @@ WebRenderCommandBuilder::GenerateFallbackData(
   }
 
   RefPtr<WebRenderFallbackData> fallbackData =
-      CreateOrRecycleWebRenderUserData<WebRenderFallbackData>(aItem);
+      CreateOrRecycleWebRenderUserData<WebRenderFallbackData>(
+          aSource.mPerFrameKey, aSource.mFrame);
 
-  // Blob images will only draw the visible area of the blob so we don't need to
-  // clip them here and can just rely on the webrender clipping.
-  // TODO We also don't clip native themed widget to avoid over-invalidation
-  // during scrolling. It would be better to support a sort of streaming/tiling
-  // scheme for large ones but the hope is that we should not have large native
-  // themed items.
-  bool snap;
-  nsRect paintBounds = aItem->GetBounds(aDisplayListBuilder, &snap);
-  nsRect buildingRect = aItem->GetBuildingRect();
+  const nsRect& paintBounds = aSource.mBounds;
+  const nsRect& buildingRect = aSource.mBuildingRect;
 
   const int32_t appUnitsPerDevPixel =
-      aItem->Frame()->PresContext()->AppUnitsPerDevPixel();
+      aSource.mFrame->PresContext()->AppUnitsPerDevPixel();
   auto bounds =
       LayoutDeviceRect::FromAppUnits(paintBounds, appUnitsPerDevPixel);
   if (bounds.IsEmpty()) {
@@ -2698,10 +2743,8 @@ WebRenderCommandBuilder::GenerateFallbackData(
   auto snappedTrans = LayerIntPoint::Floor(trans);
   LayerPoint residualOffset = trans - snappedTrans;
 
-  nsRegion opaqueRegion = aItem->GetOpaqueRegion(aDisplayListBuilder, &snap);
-  wr::OpacityType opacity = opaqueRegion.Contains(paintBounds)
-                                ? wr::OpacityType::Opaque
-                                : wr::OpacityType::HasAlphaChannel;
+  wr::OpacityType opacity = aSource.mOpaque ? wr::OpacityType::Opaque
+                                            : wr::OpacityType::HasAlphaChannel;
 
   LayerIntRect dtRect, visibleRect;
   // If we think the item is opaque we round the bounds
@@ -2712,7 +2755,7 @@ WebRenderCommandBuilder::GenerateFallbackData(
   // they're all opaque. Unfortunately no such API exists so we currently
   // just hope that we get it right.
   if (aBuilder.GetInheritedOpacity() == 1.0f &&
-      opacity == wr::OpacityType::Opaque && snap) {
+      opacity == wr::OpacityType::Opaque && aSource.mSnap) {
     dtRect = LayerIntRect::FromUnknownRect(
         ScaleToNearestPixelsOffset(paintBounds, scale.xScale, scale.yScale,
                                    appUnitsPerDevPixel, residualOffset));
@@ -2747,50 +2790,15 @@ WebRenderCommandBuilder::GenerateFallbackData(
   // is needs to be adjusted by the display item bounds top left.
   visibleRect -= dtRect.TopLeft();
 
-  nsDisplayItemGeometry* geometry = fallbackData->mGeometry.get();
-
-  bool needPaint = true;
-
-  MOZ_RELEASE_ASSERT(aItem->GetType() != DisplayItemType::TYPE_SVG_WRAPPER);
-  if (geometry && !fallbackData->IsInvalid() &&
-      aItem->GetType() != DisplayItemType::TYPE_SVG_WRAPPER && differentScale) {
-    nsRect invalid;
-    if (!aItem->IsInvalid(invalid)) {
-      nsPoint shift = paintBounds.TopLeft() - geometry->mBounds.TopLeft();
-      geometry->MoveBy(shift);
-
-      nsRegion invalidRegion;
-      aItem->ComputeInvalidationRegion(aDisplayListBuilder, geometry,
-                                       &invalidRegion);
-
-      nsRect lastBounds = fallbackData->mBounds;
-      lastBounds.MoveBy(shift);
-
-      if (lastBounds.IsEqualInterior(paintBounds) && invalidRegion.IsEmpty() &&
-          aBuilder.GetInheritedOpacity() == fallbackData->mOpacity) {
-        if (aItem->GetType() == DisplayItemType::TYPE_FILTER) {
-          needPaint = ComputeInvalidationForDisplayList(
-              aDisplayListBuilder, shift, aItem->GetChildren());
-          if (!buildingRect.IsEqualInterior(fallbackData->mBuildingRect)) {
-            needPaint = true;
-          }
-        } else {
-          needPaint = false;
-        }
-      }
-    }
-  }
+  const bool needPaint = fallbackData->IsInvalid() || !differentScale ||
+                         !aSource.mCanReuse(*fallbackData);
 
   if (needPaint || !fallbackData->GetImageKey()) {
-    fallbackData->mGeometry =
-        WrapUnique(aItem->AllocateGeometry(aDisplayListBuilder));
+    aSource.mDidPaint(*fallbackData);
 
-    gfx::SurfaceFormat format = aItem->GetType() == DisplayItemType::TYPE_MASK
-                                    ? gfx::SurfaceFormat::A8
-                                    : (opacity == wr::OpacityType::Opaque
-                                           ? gfx::SurfaceFormat::B8G8R8X8
-                                           : gfx::SurfaceFormat::B8G8R8A8);
-    MOZ_ASSERT(!opaqueRegion.IsComplex());
+    gfx::SurfaceFormat format = opacity == wr::OpacityType::Opaque
+                                    ? gfx::SurfaceFormat::B8G8R8X8
+                                    : gfx::SurfaceFormat::B8G8R8A8;
 
     std::vector<RefPtr<ScaledFont>> fonts;
     bool validFonts = true;
@@ -2821,9 +2829,9 @@ WebRenderCommandBuilder::GenerateFallbackData(
       dt->PushLayer(false, aBuilder.GetInheritedOpacity(), nullptr,
                     gfx::Matrix());
     }
-    PaintItemByDrawTarget(aItem, dt, (dtRect / layerScale).TopLeft(),
-                          /*aVisibleRect: */ dt->GetRect(), aDisplayListBuilder,
-                          scale, highlight);
+    PaintFallbackByDrawTarget(aSource, dt, (dtRect / layerScale).TopLeft(),
+                              /*aVisibleRect: */ dt->GetRect(), scale,
+                              highlight);
     if (aBuilder.GetInheritedOpacity() != 1.0f) {
       dt->PopLayer();
     }
@@ -2916,6 +2924,25 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
     wr::IpcResourceUpdateQueue& aResources, const StackingContextHelper& aSc,
     nsDisplayListBuilder* aDisplayListBuilder,
     const LayoutDeviceRect& aBounds) {
+  bool snap;
+  nsRect dirtyRect;
+  auto paint = [&](gfxContext& aContext, bool aHandleOpacity,
+                   bool* aMaskPainted) {
+    return aMaskItem->PaintMask(aDisplayListBuilder, &aContext, aHandleOpacity,
+                                aMaskPainted);
+  };
+  return BuildWrMaskImage(
+      MaskImageSource{aMaskItem->Frame(), aMaskItem->GetPerFrameKey(),
+                      aMaskItem->GetBounds(aDisplayListBuilder, &snap),
+                      aMaskItem->GetBuildingRect(),
+                      aMaskItem->ToReferenceFrame(),
+                      aMaskItem->IsInvalid(dirtyRect), paint},
+      aBuilder, aResources, aSc);
+}
+
+Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
+    const MaskImageSource& aSource, wr::DisplayListBuilder& aBuilder,
+    wr::IpcResourceUpdateQueue& aResources, const StackingContextHelper& aSc) {
   // See the comment in DoGroupingForDisplayList: the placeholder scale reported
   // for degenerate content would size the mask blob from bounds that can reach
   // nscoord saturation (bug 1906769).
@@ -2924,17 +2951,17 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
   }
 
   RefPtr<WebRenderMaskData> maskData =
-      CreateOrRecycleWebRenderUserData<WebRenderMaskData>(aMaskItem);
+      CreateOrRecycleWebRenderUserData<WebRenderMaskData>(aSource.mPerFrameKey,
+                                                          aSource.mFrame);
 
   if (!maskData) {
     return Nothing();
   }
 
-  bool snap;
-  nsRect bounds = aMaskItem->GetBounds(aDisplayListBuilder, &snap);
+  const nsRect& bounds = aSource.mBounds;
 
   const int32_t appUnitsPerDevPixel =
-      aMaskItem->Frame()->PresContext()->AppUnitsPerDevPixel();
+      aSource.mFrame->PresContext()->AppUnitsPerDevPixel();
 
   MatrixScales scale = aSc.GetInheritedScale();
   MatrixScales oldScale = maskData->mScale;
@@ -2960,8 +2987,8 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
 
   LayerIntRect visibleRect =
       LayerIntRect::FromUnknownRect(
-          aMaskItem->GetBuildingRect().ScaleToOutsidePixels(
-              scale.xScale, scale.yScale, appUnitsPerDevPixel))
+          aSource.mBuildingRect.ScaleToOutsidePixels(scale.xScale, scale.yScale,
+                                                     appUnitsPerDevPixel))
           .SafeIntersect(itemRect);
 
   if (visibleRect.IsEmpty()) {
@@ -2983,17 +3010,16 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
   // that were never drawn into the blob (svg/filters/filter-clipped-rect-01).
   LayoutDeviceRect imageRect;
   if (StaticPrefs::layout_disable_pixel_alignment()) {
-    LayoutDeviceRect coverage =
-        LayoutDeviceRect::FromAppUnits(aMaskItem->GetBuildingRect(),
-                                       appUnitsPerDevPixel)
-            .Union(LayerRect(visibleRect) / layerScale);
+    LayoutDeviceRect coverage = LayoutDeviceRect::FromAppUnits(
+                                    aSource.mBuildingRect, appUnitsPerDevPixel)
+                                    .Union(LayerRect(visibleRect) / layerScale);
     imageRect = LayoutDeviceRect::FromAppUnits(bounds, appUnitsPerDevPixel)
                     .Intersect(coverage);
   } else {
     imageRect = LayerRect(visibleRect) / layerScale;
   }
 
-  nsPoint maskOffset = aMaskItem->ToReferenceFrame() - bounds.TopLeft();
+  nsPoint maskOffset = aSource.mToReferenceFrame - bounds.TopLeft();
 
   // The blob is rasterized against itemRect's grid but painted in absolute
   // coordinates, so this sub-pixel offset is baked into its alpha. itemRect is
@@ -3015,12 +3041,11 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
 
   bool shouldHandleOpacity = aBuilder.GetInheritedOpacity() != 1.0f;
 
-  nsRect dirtyRect;
   // If this mask item is being painted for the first time, some members of
   // WebRenderMaskData are still default initialized. This is intentional.
-  if (aMaskItem->IsInvalid(dirtyRect) ||
-      !itemRect.IsEqualInterior(maskData->mItemRect) || !sameResidual ||
-      !(aMaskItem->Frame()->StyleSVGReset()->mMask == maskData->mMaskStyle) ||
+  if (aSource.mInvalid || !itemRect.IsEqualInterior(maskData->mItemRect) ||
+      !sameResidual ||
+      !(aSource.mFrame->StyleSVGReset()->mMask == maskData->mMaskStyle) ||
       maskOffset != maskData->mMaskOffset || !sameScale ||
       shouldHandleOpacity != maskData->mShouldHandleOpacity) {
     IntSize size = itemRect.Size().ToUnknownSize();
@@ -3070,8 +3095,8 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
                           .PreScale(scale));
 
     bool maskPainted = false;
-    bool maskIsComplete = aMaskItem->PaintMask(
-        aDisplayListBuilder, &context, shouldHandleOpacity, &maskPainted);
+    bool maskIsComplete =
+        aSource.mPaint(context, shouldHandleOpacity, &maskPainted);
     if (!maskPainted) {
       return Nothing();
     }
@@ -3090,7 +3115,7 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
     //   SVG 1.1 say that if we fail to resolve a mask, we should draw the
     //   object unmasked so return Nothing().
     if (!maskIsComplete &&
-        aMaskItem->Frame()->HasAnyStateBits(NS_FRAME_SVG_LAYOUT)) {
+        aSource.mFrame->HasAnyStateBits(NS_FRAME_SVG_LAYOUT)) {
       return Nothing();
     }
 
@@ -3147,7 +3172,7 @@ Maybe<wr::ImageMask> WebRenderCommandBuilder::BuildWrMaskImage(
       maskData->mResidual = residual;
       maskData->mMaskOffset = maskOffset;
       maskData->mScale = scale;
-      maskData->mMaskStyle = aMaskItem->Frame()->StyleSVGReset()->mMask;
+      maskData->mMaskStyle = aSource.mFrame->StyleSVGReset()->mMask;
       maskData->mShouldHandleOpacity = shouldHandleOpacity;
     }
   }

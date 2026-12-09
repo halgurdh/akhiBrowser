@@ -40587,6 +40587,20 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
       let isMapped = false;
       let shouldUpdate = true;
 
+      // Collect names declared by direct ast.program.body declarations that are
+      // not var (let, const, using), plus class declarations. These names must not
+      // be rewritten to self.name when assigned, since they introduce lexical bindings.
+      const localDeclarations = new Set(bindings);
+      for (const node of ast.program.body) {
+        if (libExports$2.isVariableDeclaration(node) && node.kind !== "var") {
+          for (const id of Object.keys(libExports$2.getBindingIdentifiers(node))) {
+            localDeclarations.add(id);
+          }
+        } else if (libExports$2.isClassDeclaration(node) && node.id) {
+          localDeclarations.add(node.id.name);
+        }
+      }
+
       libExports$2.traverse(ast, (node, ancestors) => {
         const parent = ancestors[ancestors.length - 1];
 
@@ -40601,9 +40615,20 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
 
         if (libExports$2.isAssignmentExpression(node)) {
           if (libExports$2.isIdentifier(node.left) || libExports$2.isPattern(node.left)) {
-            const newNode = globalizeAssignment(node, bindings);
-            isMapped = true;
-            replaceNode$1(ancestors, newNode);
+            // Clone to compare if the node would actually change
+            const nodeClone = libExports$2.cloneNode(node);
+            const newNode = globalizeAssignment(
+              nodeClone,
+              Array.from(localDeclarations)
+            );
+            // getAssignmentTarget returns the identifier unchanged when the name is
+            // already in localDeclarations, so the new node is structurally the same.
+            // Skip the rewrite so a user-written `let v = 4; v = 5` reaches the engine
+            // exactly as typed.
+            if (!libExports$2.isNodesEquivalent(newNode, node)) {
+              isMapped = true;
+              replaceNode$1(ancestors, newNode);
+            }
             return;
           }
 
@@ -40622,7 +40647,10 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
         }
 
         if (!libExports$2.isForStatement(parent.node)) {
-          const newNodes = globalizeDeclaration(node, bindings);
+          const newNodes = globalizeDeclaration(
+            node,
+            Array.from(localDeclarations)
+          );
           isMapped = true;
           replaceNode$1(ancestors, newNodes);
         }
@@ -40652,17 +40680,17 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
     }
 
     /**
-     * Given an AST, modify it to return the last evaluated statement's expression value if possible.
+     * Given an AST, return the last expression's value, optionally wrapped in an object.
      * This is to preserve existing console behavior of displaying the last executed expression value.
      */
-    function addReturnNode(ast) {
+    function addReturnNode(ast, wrapAwaitResult) {
       const statements = ast.program.body;
       const lastStatement = statements.pop();
 
       // if the last expression is an awaitExpression, strip the `await` part and directly
       // return the argument to avoid calling the argument's `then` function twice when the
       // mapped expression gets evaluated (See Bug 1771428)
-      if (libExports$2.isAwaitExpression(lastStatement.expression)) {
+      if (!wrapAwaitResult && libExports$2.isAwaitExpression(lastStatement.expression)) {
         lastStatement.expression = lastStatement.expression.argument;
       }
 
@@ -40670,11 +40698,31 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
       // expression value probably can not be displayed, unless doing hacky workarounds such
       // as returning the `eval` of the final statement (won't always work due to CSP issues?)
       // or SpiderMonkey support (See Bug 1839588) at which point this entire module can be removed.
-      statements.push(
-        libExports$2.isExpressionStatement(lastStatement)
-          ? libExports$2.returnStatement(lastStatement.expression)
-          : lastStatement
-      );
+      if (wrapAwaitResult && libExports$2.isExpressionStatement(lastStatement)) {
+        // Wrap the value in an object so the async function doesn't implicitly await it
+        // if it evaluates to a promise or a thenable (See Bug 1918327). There's actually no need to
+        // strip a trailing `await` to avoid calling `then` twice (See Bug 1771428) since this
+        // isn't returned directly anymore.
+        statements.push(
+          libExports$2.returnStatement(
+            libExports$2.objectExpression([
+              // The null prototype prevents Object.prototype.then from being
+              // adopted by the promise resolution.
+              libExports$2.objectProperty(libExports$2.identifier("__proto__"), libExports$2.nullLiteral()),
+              libExports$2.objectProperty(
+                libExports$2.identifier("devtoolsWrappedAwaitResultValue"),
+                lastStatement.expression
+              ),
+            ])
+          )
+        );
+      } else {
+        statements.push(
+          libExports$2.isExpressionStatement(lastStatement)
+            ? libExports$2.returnStatement(lastStatement.expression)
+            : lastStatement
+        );
+      }
       return statements;
     }
 
@@ -40784,11 +40832,11 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
      *   return a = await 123;
      * })();
      */
-    function wrapExpressionFromAst(ast) {
+    function wrapExpressionFromAst(ast, wrapAwaitResult) {
       // Transform let and var declarations into assignments, and get back an array
       // of variable declarations.
       let { newAst, declarations } = translateDeclarationsIntoAssignment(ast);
-      const body = addReturnNode(newAst);
+      const body = addReturnNode(newAst, wrapAwaitResult);
 
       // Create the async iife.
       newAst = libExports$2.expressionStatement(
@@ -40804,7 +40852,7 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
       return generate(newAst).code;
     }
 
-    function mapTopLevelAwait(expression, ast) {
+    function mapTopLevelAwait(expression, ast, wrapAwaitResult) {
       if (!ast) {
         // If there's no ast this means the expression is malformed. And if the
         // expression contains the await keyword, we still want to wrap it in an
@@ -40823,7 +40871,7 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
         return expression;
       }
 
-      return wrapExpressionFromAst(ast);
+      return wrapExpressionFromAst(ast, wrapAwaitResult);
     }
 
     function mapExpression(
@@ -40831,7 +40879,8 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
       mappings,
       bindings,
       shouldMapBindings = true,
-      shouldMapAwait = true
+      shouldMapAwait = true,
+      wrapAwaitResult = false
     ) {
       const mapped = {
         await: false,
@@ -40855,8 +40904,13 @@ Please specify the "importAttributesKeyword" generator option, whose value can b
 
         if (shouldMapAwait) {
           const beforeAwait = expression;
-          expression = mapTopLevelAwait(expression, ast);
+          expression = mapTopLevelAwait(expression, ast, wrapAwaitResult);
           mapped.await = beforeAwait !== expression;
+          if (mapped.await && wrapAwaitResult && ast) {
+            // A non-expression final statement falls through to undefined,
+            // with an example like `await 0; if (y) {}`.
+            mapped.awaitResultWrapped = true;
+          }
         }
       } catch (e) {
         console.warn(`Error when mapping ${expression} expression:`, e);

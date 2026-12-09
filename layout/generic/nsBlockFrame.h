@@ -443,6 +443,18 @@ class nsBlockFrame : public nsContainerFrame {
     AddStateBits(NS_BLOCK_HAS_LINE_CURSOR);
   }
 
+  void SetLineCursorForQuery(nsLineBox* aLine) {
+    MOZ_ASSERT(aLine, "must have a line");
+    MOZ_ASSERT(!mLines.empty(), "aLine isn't my line");
+    SetProperty(LineCursorPropertyQuery(), aLine);
+    AddStateBits(NS_BLOCK_HAS_LINE_CURSOR);
+  }
+
+  // Looks for aFrame on aNearLine, one of our normal lines, and on the lines
+  // next to it, and sets aLine to that line if found.
+  bool FindLineNear(nsLineBox* aNearLine, const nsIFrame* aFrame,
+                    LineIterator* aLine);
+
   nsLineBox* NewLineBox(nsIFrame* aFrame, bool aIsBlock) {
     return NS_NewLineBox(aFrame, aIsBlock);
   }
@@ -499,8 +511,7 @@ class nsBlockFrame : public nsContainerFrame {
    * Helper method for Reflow(). Computes the overflow areas created by our
    * children, and includes them into aOverflowAreas.
    */
-  void ComputeOverflowAreas(mozilla::OverflowAreas& aOverflowAreas,
-                            const nsStyleDisplay* aDisplay) const;
+  void ComputeOverflowAreas(mozilla::OverflowAreas& aOverflowAreas) const;
 
   /**
    * Add the frames in aFrameList to this block after aPrevSibling.
@@ -579,7 +590,7 @@ class nsBlockFrame : public nsContainerFrame {
 
  protected:
   nscoord GetAlignContentShift() const {
-    return IsContentAligned() ? GetProperty(AlignContentShift()) : 0;
+    return GetProperty(AlignContentShift());
   }
 
   /**

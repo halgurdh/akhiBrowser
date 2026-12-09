@@ -204,6 +204,29 @@
       }
     }
   },
+  "preview": {
+    "motion": {
+      "duration": {
+        "enter": {
+          "comment": "Preview reveal transition.",
+          "value": "130ms"
+        }
+      },
+      "easing": {
+        "value": "{motion.easing.standard}"
+      },
+      "translate": {
+        "x": {
+          "comment": "Distance the preview slides in from the tab with vertical tabs.",
+          "value": "-6px"
+        },
+        "y": {
+          "comment": "Distance the preview drops from as it opens.",
+          "value": "-6px"
+        }
+      }
+    }
+  },
   "text": {
     "color": {
       "@base": {
@@ -532,6 +555,21 @@
         "value": {
           "light": "{color.gray.40}",
           "dark": "{color.gray.55}"
+        }
+      }
+    },
+    "motion": {
+      "duration": {
+        "enter": {
+          "value": "200ms"
+        },
+        "exit": {
+          "value": "160ms"
+        },
+        "partial": {
+          "collapse": {
+            "value": "200ms"
+          }
         }
       }
     }

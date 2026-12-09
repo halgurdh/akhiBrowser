@@ -12,8 +12,6 @@
 #include "nsRegion.h"
 #include "nsTArray.h"
 
-class gfxASurface;
-
 namespace mozilla {
 namespace gfx {
 class DataSourceSurface;
@@ -40,12 +38,7 @@ class TextureImage {
     Valid       // Texture fully ready to use.
   };
 
-  enum Flags {
-    NoFlags = 0x0,
-    UseNearestFilter = 0x1,
-    OriginBottomLeft = 0x2,
-    DisallowBigImage = 0x4
-  };
+  enum Flags { NoFlags = 0x0, OriginBottomLeft = 0x2 };
 
   typedef gfxContentType ContentType;
   typedef gfxImageFormat ImageFormat;
@@ -117,12 +110,6 @@ class TextureImage {
   virtual gfx::SurfaceFormat GetTextureFormat() { return mTextureFormat; }
 
   /** Can be called safely at any time. */
-
-  /**
-   * If this TextureImage has a permanent gfxASurface backing,
-   * return it.  Otherwise return nullptr.
-   */
-  virtual already_AddRefed<gfxASurface> GetBackingSurface() { return nullptr; }
 
   gfx::IntSize GetSize() const;
   ContentType GetContentType() const { return mContentType; }
@@ -264,8 +251,7 @@ already_AddRefed<TextureImage> CreateTiledTextureImage(
  * to hint at the preferred RGB format, however it is not necessarily
  * respected.  The TextureImage's texture is configured to use
  * |aWrapMode| (usually GL_CLAMP_TO_EDGE or GL_REPEAT) and by
- * default, GL_LINEAR filtering.  Specify
- * |aFlags=UseNearestFilter| for GL_NEAREST filtering. Specify
+ * default, GL_LINEAR filtering. Specify
  * |aFlags=OriginBottomLeft| if the image is origin-bottom-left, instead of the
  * default origin-top-left. Return
  * nullptr if creating the TextureImage fails.

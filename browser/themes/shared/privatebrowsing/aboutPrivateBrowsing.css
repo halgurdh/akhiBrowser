@@ -7,11 +7,15 @@
 @media not (prefers-contrast) {
   html.private {
     --background-color-canvas: #25003e;
-    --link-color: white;
-    --link-color-hover: white;
-    --link-color-active: white;
+    @media not (forced-colors) {
+      --link-color: white;
+      --link-color-hover: white;
+      --link-color-active: white;
+    }
 
     color-scheme: dark;
+    /* Make light text on a dark background look thinner on macOS. */
+    -moz-osx-font-smoothing: grayscale;
   }
 }
 
@@ -89,10 +93,41 @@ p {
 }
 
 .search-inner-wrapper {
+  --urlbar-height: 52px;
   display: flex;
-  height: var(--size-item-xlarge);
   padding: 0;
   min-width: 70vw;
+  height: var(--size-item-xlarge);
+
+  @media -moz-pref("browser.urlbar.aboutprivatebrowsing.featureGate") {
+    /* No matching size token. */
+    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+    height: var(--urlbar-height);
+  }
+
+  moz-urlbar[sap-name="private_newtab_searchbar"] {
+    @media not (prefers-contrast) {
+      --urlbar-background-color: var(--color-violet-desaturated-70);
+      --urlbar-background-color-focus: var(--color-violet-desaturated-70);
+    }
+
+    .urlbar-input {
+      font-size: inherit;
+    }
+  }
+}
+
+@media not -moz-pref("browser.urlbar.aboutprivatebrowsing.featureGate") {
+  moz-urlbar {
+    /* Override `.urlbar { display: flex; }` from urlbar.css. */
+    display: none !important;
+  }
+}
+
+@media -moz-pref("browser.urlbar.aboutprivatebrowsing.featureGate") {
+  content-search-handoff-ui {
+    display: none;
+  }
 }
 
 .promo-image-large {
@@ -648,7 +683,9 @@ content-search-handoff-ui {
     @media not (prefers-contrast) {
       html.private {
         --background-color-canvas: var(--color-violet-desaturated-80);
-        --link-color: var(--color-violet-10);
+        @media not (forced-colors) {
+          --link-color: var(--color-violet-10);
+        }
       }
     }
 

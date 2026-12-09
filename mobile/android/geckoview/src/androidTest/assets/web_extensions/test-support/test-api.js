@@ -12,6 +12,9 @@ const { E10SUtils } = ChromeUtils.importESModule(
 const { Preferences } = ChromeUtils.importESModule(
   "resource://gre/modules/Preferences.sys.mjs"
 );
+const { clearTimeout, setTimeout } = ChromeUtils.importESModule(
+  "resource://gre/modules/Timer.sys.mjs"
+);
 const { GeckoViewPictureInPictureController } = ChromeUtils.importESModule(
   "resource://gre/modules/GeckoViewPictureInPicture.sys.mjs"
 );
@@ -63,7 +66,7 @@ this.test = class extends ExtensionAPI {
     return {
       test: {
         /* Set prefs and returns set of saved prefs */
-        async setPrefs(oldPrefs, newPrefs) {
+        async setPrefs(oldPrefs, newPrefs, waitForContentClassifier) {
           // Save old prefs
           Object.assign(
             oldPrefs,
@@ -72,8 +75,40 @@ this.test = class extends ExtensionAPI {
               .map(key => ({ [key]: Preferences.get(key, null) }))
           );
 
-          // Set new prefs
-          Preferences.set(newPrefs);
+          if (!waitForContentClassifier) {
+            // Set new prefs
+            Preferences.set(newPrefs);
+            return oldPrefs;
+          }
+
+          const topic = "test-content-classifier-filter-lists-loaded";
+          let observer;
+          let timer;
+          const listsLoaded = new Promise(resolve => {
+            observer = resolve;
+            timer = setTimeout(() => {
+              console.warn("setPrefs: timed out waiting for the lists to load");
+              resolve();
+            }, 20000);
+          });
+          Services.obs.addObserver(observer, topic);
+          try {
+            Preferences.set(newPrefs);
+            await new Promise(resolve =>
+              Services.tm.dispatchToMainThread(resolve)
+            );
+            if (
+              Services.prefs.getBoolPref(
+                "privacy.trackingprotection.content.protection.enabled",
+                false
+              )
+            ) {
+              await listsLoaded;
+            }
+          } finally {
+            clearTimeout(timer);
+            Services.obs.removeObserver(observer, topic);
+          }
           return oldPrefs;
         },
 
@@ -205,6 +240,24 @@ this.test = class extends ExtensionAPI {
               resolution,
             }
           );
+        },
+
+        async waitForTopLevelRemoteAccessibleDoc(tabId, url) {
+          const { browser } = context.extension.tabManager.get(tabId);
+          const accService = Cc[
+            "@mozilla.org/accessibilityService;1"
+          ].getService(Ci.nsIAccessibilityService);
+          for (;;) {
+            const doc = accService.getAccessibleFor(browser)?.firstChild;
+            if (
+              doc instanceof Ci.nsIAccessibleDocument &&
+              doc.URL == url &&
+              doc.childCount > 0
+            ) {
+              return doc.childCount;
+            }
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
         },
 
         async getActive(tabId) {

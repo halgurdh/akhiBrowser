@@ -15,9 +15,8 @@ For each platform we keep a changelog file that keep track of each update
 with the Task ID. That offers us the ability to get a profile from a specific
 date in the past.
 
-Artifacts are staying in TaskCluster for 3 months, and then they are removed,
-so the oldest profile we can get is 3 months old. Profiles are being updated
-continuously, so even after 3 months they are still getting "older".
+In CI, profiles are created with --force-new, so each one is built from a
+fresh profile and is not updated from the previous one.
 
 When Firefox changes its version, profiles from the previous version
 should work as expected. Each profile tarball comes with a metadata file
@@ -25,20 +24,20 @@ that keep track of the Firefox version that was used and the profile age.
 """
 
 import os
-import tempfile
 import shutil
+import tempfile
+from pathlib import Path
 
 from arsenic import get_session
 from arsenic.browsers import Firefox
 
-from condprof.util import fresh_profile, logger, obfuscate_file, obfuscate, get_version
-from condprof.helpers import close_extra_windows
-from condprof.scenarii import scenarii
-from condprof.client import get_profile, ProfileNotFoundError
 from condprof.archiver import Archiver
+from condprof.client import ProfileNotFoundError, get_profile
 from condprof.customization import get_customization
+from condprof.helpers import close_extra_windows
 from condprof.metadata import Metadata
-
+from condprof.scenarii import scenarii
+from condprof.util import fresh_profile, logger, obfuscate, obfuscate_file
 
 START, INIT_GECKODRIVER, START_SESSION, START_SCENARIO = range(4)
 
@@ -70,16 +69,14 @@ class ProfileCreator:
         # archive dir is not provided
         if not self.archive:
             if os.environ.get("MOZ_UPLOAD_DIR"):
-                self.tmp_dir = os.path.join(
-                    os.environ.get("MOZ_UPLOAD_DIR"), "condprof"
-                )
+                self.tmp_dir = str(Path(os.environ.get("MOZ_UPLOAD_DIR"), "condprof"))
                 os.makedirs(self.tmp_dir, exist_ok=True)
             else:
                 self.tmp_dir = tempfile.mkdtemp()
 
     def _log_filename(self, name):
         filename = f"{name}-{self.scenario}-{self.customization_data['name']}.log"
-        return os.path.join(self.archive or self.tmp_dir, filename)
+        return str(Path(self.archive or self.tmp_dir, filename))
 
     async def run(self, headless=True):
         logger.info(f"Building {self.scenario} x {self.customization_data['name']}")
@@ -119,17 +116,16 @@ class ProfileCreator:
         for name in names:
             # The following removes files from the profile before archival. An
             # alternative is to exclude the file in the _filter of create_archive.
-            shutil.rmtree(os.path.join(self.env.profile, "cache"), ignore_errors=True)
-            shutil.rmtree(os.path.join(self.env.profile, "cache2"), ignore_errors=True)
+            shutil.rmtree(Path(self.env.profile, "cache"), ignore_errors=True)
+            shutil.rmtree(Path(self.env.profile, "cache2"), ignore_errors=True)
 
             archiver = Archiver(self.scenario, self.env.profile, self.archive)
             # the archive name is of the form
             # profile[-vXYZ.x]-<platform>-<scenario>-<customization>.tgz
             name = name % metadata
-            archive_name = os.path.join(self.archive, name)
-            dir = os.path.dirname(archive_name)
-            if not os.path.exists(dir):
-                os.makedirs(dir)
+            archive_name = str(Path(self.archive, name))
+            dir = str(Path(archive_name).parent)
+            Path(dir).mkdir(parents=True, exist_ok=True)
             archiver.create_archive(archive_name)
             logger.info(f"Archive created at {archive_name}")
             statinfo = os.stat(archive_name)
@@ -141,7 +137,7 @@ class ProfileCreator:
             for prefix, prefixed_logs in logs.items():
                 for log in prefixed_logs:
                     content = obfuscate(log["content"])[1]
-                    with open(os.path.join(dir, prefix + "-" + log["name"]), "wb") as f:
+                    with open(Path(dir, prefix + "-" + log["name"]), "wb") as f:
                         f.write(content.encode("utf-8"))
 
         if metadata.get("result", 0) != 0:
@@ -212,7 +208,7 @@ class ProfileCreator:
         finally:
             self.env.stop_browser()
             for logfile in (adb_logs, geckodriver_logs):
-                if os.path.exists(logfile):
+                if Path(logfile).exists():
                     obfuscate_file(logfile)
         self.env.collect_profile()
 

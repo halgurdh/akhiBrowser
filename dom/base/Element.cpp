@@ -55,6 +55,7 @@
 #include "mozilla/RefPtr.h"
 #include "mozilla/ReflowOutput.h"
 #include "mozilla/RelativeTo.h"
+#include "mozilla/RestyleManager.h"
 #include "mozilla/ScrollContainerFrame.h"
 #include "mozilla/ScrollState.h"
 #include "mozilla/ScrollTypes.h"
@@ -1593,10 +1594,10 @@ already_AddRefed<ShadowRoot> Element::AttachShadowWithoutNameChecks(
     dispatcher->PostDOMEvent();
   }
 
-  const LinkedList<AbstractRange>* ranges =
-      GetExistingClosestCommonInclusiveAncestorRanges();
-  if (ranges) {
-    for (const AbstractRange* range : *ranges) {
+  const ClosestCommonInclusiveAncestorSelectionData* data =
+      GetExistingClosestCommonInclusiveAncestorSelectionData();
+  if (data) {
+    for (const AbstractRange* range : data->mRanges) {
       if (range->MayCrossShadowBoundary()) {
         MOZ_ASSERT(range->IsRange());
         CrossShadowBoundaryRange* crossBoundaryRange =
@@ -3101,7 +3102,7 @@ nsresult Element::BindToTree(BindContext& aContext, nsINode& aParent) {
     if (HasID()) {
       AddToIdTable(DoGetID());
     }
-    HandleShadowDOMRelatedInsertionSteps(hadParent);
+    HandleShadowDOMRelatedInsertionSteps(hadParent, aContext.IsMove());
   }
 
   // https://html.spec.whatwg.org/#dom-trees
@@ -4646,12 +4647,13 @@ void Element::List(FILE* out, int32_t aIndent, const nsCString& aPrefix) const {
   fprintf(out, " styleflags=[%08x]",
           static_cast<unsigned int>(GetStyleFlags()));
   if (IsClosestCommonInclusiveAncestorForRangeInSelection()) {
-    const LinkedList<AbstractRange>* ranges =
-        GetExistingClosestCommonInclusiveAncestorRanges();
+    const ClosestCommonInclusiveAncestorSelectionData* data =
+        GetExistingClosestCommonInclusiveAncestorSelectionData();
     int32_t count = 0;
-    if (ranges) {
+    if (data) {
       // Can't use range-based iteration on a const LinkedList, unfortunately.
-      for (const AbstractRange* r = ranges->getFirst(); r; r = r->getNext()) {
+      for (const AbstractRange* r = data->mRanges.getFirst(); r;
+           r = r->getNext()) {
         ++count;
       }
     }
@@ -6187,6 +6189,14 @@ void Element::GetCustomInterface(nsGetterAddRefs<T> aResult) {
 
 void Element::SetSavedScrollState(UniquePtr<ScrollState> aState) {
   ExtendedDOMSlots()->mSavedScrollState = std::move(aState);
+}
+
+void Element::ClearServoDataIfParentIsUnstyled(
+    const Element* aFlattenedTreeParent) {
+  if (!aFlattenedTreeParent || !aFlattenedTreeParent->HasServoData() ||
+      Servo_Element_IsDisplayNone(aFlattenedTreeParent)) {
+    RestyleManager::ClearServoDataFromSubtree(this);
+  }
 }
 
 void Element::ClearServoData(Document* aDoc) {

@@ -13,7 +13,6 @@ certificate-viewer-error-title = Something went wrong.
 
 certificate-viewer-algorithm = Algorithm
 certificate-viewer-certificate-authority = Certificate Authority
-certificate-viewer-cipher-suite = Cipher Suite
 certificate-viewer-common-name = Common Name
 certificate-viewer-email-address = Email Address
 # Variables:
@@ -28,8 +27,6 @@ certificate-viewer-dns-name = DNS Name
 certificate-viewer-ip-address = IP Address
 certificate-viewer-other-name = Other Name
 certificate-viewer-exponent = Exponent
-certificate-viewer-id = ID
-certificate-viewer-key-exchange-group = Key Exchange Group
 certificate-viewer-key-id = Key ID
 certificate-viewer-key-size = Key Size
 # Inc. means Incorporated, e.g GitHub is incorporated in Delaware
@@ -52,11 +49,9 @@ certificate-viewer-not-before = Not Before
 certificate-viewer-organization = Organization
 certificate-viewer-organizational-unit = Organizational Unit
 certificate-viewer-policy = Policy
-certificate-viewer-protocol = Protocol
 certificate-viewer-public-value = Public Value
 certificate-viewer-purposes = Purposes
 certificate-viewer-qualifier = Qualifier
-certificate-viewer-qualifiers = Qualifiers
 certificate-viewer-required = Required
 certificate-viewer-unsupported = &lt;unsupported&gt;
 # Inc. means Incorporated, e.g GitHub is incorporated in Delaware
@@ -66,11 +61,27 @@ certificate-viewer-sha-1 = SHA-1
 certificate-viewer-sha-256 = SHA-256
 certificate-viewer-serial-number = Serial Number
 certificate-viewer-signature-algorithm = Signature Algorithm
-certificate-viewer-signature-scheme = Signature Scheme
 certificate-viewer-timestamp = Timestamp
 certificate-viewer-value = Value
 certificate-viewer-version = Version
 certificate-viewer-business-category = Business Category
+certificate-viewer-street-address = Street Address
+certificate-viewer-postal-code = Postal Code
+certificate-viewer-user-id = User ID
+# A component of an internet domain name, e.g. "example" or "com" in "example.com".
+certificate-viewer-domain-component = Domain Component
+# The title of a person within their organization, e.g. "Manager".
+certificate-viewer-title = Title
+# The initials of a person's name.
+certificate-viewer-initials = Initials
+certificate-viewer-pseudonym = Pseudonym
+certificate-viewer-description = Description
+# URI (Uniform Resource Identifier) is a technical term, usually not translated.
+certificate-viewer-uri = URI
+# A name in an X.500 directory, used as an alternative name of the certificate subject.
+certificate-viewer-directory-name = Directory Name
+# An object identifier (OID) registered as an alternative name of the certificate subject.
+certificate-viewer-registered-id = Registered ID
 certificate-viewer-subject-name = Subject Name
 certificate-viewer-issuer-name = Issuer Name
 certificate-viewer-validity = Validity

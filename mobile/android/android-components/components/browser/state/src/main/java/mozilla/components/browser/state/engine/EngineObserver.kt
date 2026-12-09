@@ -31,6 +31,7 @@ import mozilla.components.concept.engine.HitResult
 import mozilla.components.concept.engine.content.blocking.Tracker
 import mozilla.components.concept.engine.history.HistoryItem
 import mozilla.components.concept.engine.manifest.WebAppManifest
+import mozilla.components.concept.engine.media.PictureInPictureVideoDetails
 import mozilla.components.concept.engine.media.RecordingDevice
 import mozilla.components.concept.engine.mediasession.MediaSession
 import mozilla.components.concept.engine.permission.PermissionRequest
@@ -150,6 +151,7 @@ internal class EngineObserver(
             dispatchAsync(ContentAction.ClearFindResultsAction(tabId))
             dispatchAsync(ContentAction.UpdateRefreshCanceledStateAction(tabId, false))
             dispatchAsync(TrackingProtectionAction.ClearTrackersAction(tabId))
+            dispatchAsync(PictureInPictureAction.UpdateAvailabilityAction(tabId, false))
         }
     }
 
@@ -260,8 +262,8 @@ internal class EngineObserver(
         )
     }
 
-    override fun onEnterPictureInPicture(session: EngineSession) {
-        dispatchAsync(PictureInPictureAction.EnterAction(tabId, session))
+    override fun onEnterPictureInPicture(session: EngineSession, videoDetails: PictureInPictureVideoDetails) {
+        dispatchAsync(PictureInPictureAction.EnterAction(tabId, session, videoDetails))
     }
 
     override fun onPictureInPictureRequestFinished() {
@@ -270,6 +272,14 @@ internal class EngineObserver(
 
     override fun onExitPictureInPicture() {
         dispatchAsync(PictureInPictureAction.ExitAction(tabId))
+    }
+
+    override fun onPictureInPictureAvailable() {
+        dispatchAsync(PictureInPictureAction.UpdateAvailabilityAction(tabId, true))
+    }
+
+    override fun onPictureInPictureResized(videoDetails: PictureInPictureVideoDetails) {
+        dispatchAsync(PictureInPictureAction.UpdateDetailsAction(tabId, videoDetails))
     }
 
     override fun onFullScreenChange(enabled: Boolean) {

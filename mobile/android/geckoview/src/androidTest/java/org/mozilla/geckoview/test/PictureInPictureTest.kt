@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.not
 import org.hamcrest.Matchers.nullValue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -99,6 +100,8 @@ class PictureInPictureTest : BaseSessionTest() {
         mainSession.loadTestPath(VIDEO_WEBM_PATH)
         mainSession.waitForPageStop()
         mainSession.playVideo()
+        val expectedWidth = (mainSession.evaluateJS("document.querySelector('video').videoWidth") as Double).toInt()
+        val expectedHeight = (mainSession.evaluateJS("document.querySelector('video').videoHeight") as Double).toInt()
 
         sessionRule.delegateDuringNextWait(
             object : PictureInPictureController.SessionPictureInPicture.Delegate {
@@ -106,6 +109,7 @@ class PictureInPictureTest : BaseSessionTest() {
                 override fun onEnterPictureInPicture(
                     session: GeckoSession,
                     placementToken: String,
+                    videoDetails: PictureInPictureController.VideoDetails,
                 ) {
                     assertThat(
                         "Should be notified for the requesting session",
@@ -117,6 +121,8 @@ class PictureInPictureTest : BaseSessionTest() {
                         placementToken.isNotEmpty(),
                         equalTo(true),
                     )
+                    assertThat("The video width should be provided", videoDetails.videoWidth, equalTo(expectedWidth))
+                    assertThat("The video height should be provided", videoDetails.videoHeight, equalTo(expectedHeight))
                 }
             }
         )
@@ -132,6 +138,120 @@ class PictureInPictureTest : BaseSessionTest() {
 
     @WithDisplay(width = 100, height = 100)
     @Test
+    fun eligibleVideoNotifiesDelegateOnce() {
+        sessionRule.delegateUntilTestEnd(
+            object : PictureInPictureController.SessionPictureInPicture.Delegate {
+                @AssertCalled(count = 1)
+                override fun onPictureInPictureAvailable(session: GeckoSession) {
+                    assertThat("Should be notified for the video's session", session, equalTo(mainSession))
+                }
+            }
+        )
+
+        mainSession.loadTestPath(VIDEO_WEBM_PATH)
+        mainSession.waitForPageStop()
+        mainSession
+            .evaluatePromiseJS(
+                """
+                new Promise(r => {
+                    const video = document.querySelector("video");
+                    video.readyState >= 1 ? r() : video.addEventListener("loadedmetadata", r, { once: true });
+                })
+                """
+                    .trimIndent()
+            )
+            .value
+        mainSession.waitForRoundTrip()
+    }
+
+    @WithDisplay(width = 100, height = 100)
+    @Test
+    fun eligibleVideoInShadowRootNotifiesDelegate() {
+        mainSession.loadTestPath(HELLO_HTML_PATH)
+        mainSession.waitForPageStop()
+
+        sessionRule.delegateDuringNextWait(
+            object : PictureInPictureController.SessionPictureInPicture.Delegate {
+                @AssertCalled(count = 1)
+                override fun onPictureInPictureAvailable(session: GeckoSession) {
+                    assertThat("Should be notified for the video's session", session, equalTo(mainSession))
+                }
+            }
+        )
+
+        mainSession.evaluateJS(
+            """
+            const host = document.createElement("div");
+            document.body.appendChild(host);
+            const video = document.createElement("video");
+            video.src = "videos/gizmo.webm";
+            host.attachShadow({ mode: "closed" }).appendChild(video);
+            """
+                .trimIndent()
+        )
+        mainSession.waitUntilCalled(
+            PictureInPictureController.SessionPictureInPicture.Delegate::class,
+            "onPictureInPictureAvailable",
+        )
+    }
+
+    @WithDisplay(width = 100, height = 100)
+    @Test
+    fun tooSmallVideoDoesNotNotifyDelegate() {
+        mainSession.loadTestPath(HELLO_HTML_PATH)
+        mainSession.waitForPageStop()
+
+        sessionRule.delegateUntilTestEnd(
+            object : PictureInPictureController.SessionPictureInPicture.Delegate {
+                @AssertCalled(false)
+                override fun onPictureInPictureAvailable(session: GeckoSession) {
+                    fail("A video smaller than the minimum size must not be reported as eligible")
+                }
+            }
+        )
+
+        mainSession
+            .evaluatePromiseJS(
+                """
+                new Promise(r => {
+                    const video = document.createElement("video");
+                    video.style.width = "100px";
+                    video.style.height = "100px";
+                    video.addEventListener("loadedmetadata", r, { once: true });
+                    video.src = "videos/gizmo.webm";
+                    document.body.appendChild(video);
+                })
+                """
+                    .trimIndent()
+            )
+            .value
+        mainSession.waitForRoundTrip()
+    }
+
+    @WithDisplay(width = 100, height = 100)
+    @Test
+    fun audioDoesNotNotifyDelegate() {
+        sessionRule.delegateUntilTestEnd(
+            object : PictureInPictureController.SessionPictureInPicture.Delegate {
+                @AssertCalled(false)
+                override fun onPictureInPictureAvailable(session: GeckoSession) {
+                    fail("Audio must not be reported as an eligible video")
+                }
+            }
+        )
+
+        mainSession.loadTestPath(AUDIO_SESSION_TYPE_PLAYBACK_PATH)
+        mainSession.waitForPageStop()
+        mainSession
+            .evaluatePromiseJS(
+                "new Promise(r => audio.paused ? audio.addEventListener('playing', r, { once: true }) : r())"
+            )
+            .value
+        mainSession.waitForRoundTrip()
+    }
+
+    @WithDisplay(width = 100, height = 100)
+    @Test
     fun requestPictureInPictureWithoutPlayingVideoIsNoOp() {
         mainSession.loadTestPath(VIDEO_WEBM_PATH)
         mainSession.waitForPageStop()
@@ -142,6 +262,7 @@ class PictureInPictureTest : BaseSessionTest() {
                 override fun onEnterPictureInPicture(
                     session: GeckoSession,
                     placementToken: String,
+                    videoDetails: PictureInPictureController.VideoDetails,
                 ) {
                     fail("A paused at start video must not enter picture-in-picture")
                 }
@@ -241,6 +362,7 @@ class PictureInPictureTest : BaseSessionTest() {
                 override fun onEnterPictureInPicture(
                     session: GeckoSession,
                     placementToken: String,
+                    videoDetails: PictureInPictureController.VideoDetails,
                 ) {
                     assertThat(
                         "Should be notified for the requesting session",
@@ -486,6 +608,35 @@ class PictureInPictureTest : BaseSessionTest() {
 
     @WithDisplay(width = 100, height = 100)
     @Test
+    fun resizingTheVideoInTheWindowNotifiesDelegate() {
+        val delegate = registerDelegate()
+        val source = startPictureInPicture(delegate).source
+        val originalWidth = source.videoDimension("videoWidth")
+        val originalHeight = source.videoDimension("videoHeight")
+
+        source.evaluateJS("document.querySelector('video').src = 'videos/short.mp4'")
+        source.playVideo()
+        val resizedWidth = source.videoDimension("videoWidth")
+        val resizedHeight = source.videoDimension("videoHeight")
+        assertThat(
+            "The replacement video must have another size for this test to mean anything",
+            resizedWidth to resizedHeight,
+            not(equalTo(originalWidth to originalHeight)),
+        )
+
+        UiThreadUtils.waitForCondition(
+            { delegate.resizedDetails.isNotEmpty() },
+            sessionRule.env.defaultTimeoutMillis,
+        )
+        val details = delegate.resizedDetails.last()
+        assertThat("The new video width should be provided", details.videoWidth, equalTo(resizedWidth))
+        assertThat("The new video height should be provided", details.videoHeight, equalTo(resizedHeight))
+
+        sessionRule.waitForResult(source.sessionPictureInPicture.exit())
+    }
+
+    @WithDisplay(width = 100, height = 100)
+    @Test
     fun aRequestFromAnotherTabReplacesTheOpenWindow() {
         val delegate = registerDelegate()
 
@@ -641,10 +792,12 @@ class PictureInPictureTest : BaseSessionTest() {
         var enterCount = 0
         var exitCount = 0
         var placementToken = ""
+        val resizedDetails = mutableListOf<PictureInPictureController.VideoDetails>()
 
         override fun onEnterPictureInPicture(
             session: GeckoSession,
             placementToken: String,
+            videoDetails: PictureInPictureController.VideoDetails,
         ) {
             this.placementToken = placementToken
             enterCount++
@@ -652,6 +805,13 @@ class PictureInPictureTest : BaseSessionTest() {
 
         override fun onExitPictureInPicture(session: GeckoSession) {
             exitCount++
+        }
+
+        override fun onPictureInPictureResized(
+            session: GeckoSession,
+            videoDetails: PictureInPictureController.VideoDetails,
+        ) {
+            resizedDetails.add(videoDetails)
         }
     }
 
@@ -735,6 +895,9 @@ class PictureInPictureTest : BaseSessionTest() {
         this.evaluateJS("document.querySelector('video').loop = true; document.querySelector('video').play()")
         playing.value
     }
+
+    private fun GeckoSession.videoDimension(name: String) =
+        (evaluateJS("document.querySelector('video').$name") as Double).toInt()
 
     private fun GeckoSession.pauseVideo() {
         val paused =

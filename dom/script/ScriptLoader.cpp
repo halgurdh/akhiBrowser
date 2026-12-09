@@ -498,7 +498,7 @@ nsContentPolicyType ScriptLoadRequestToContentPolicyType(
   if (aRequest->GetScriptLoadContext()->IsPreload()) {
     if (aRequest->IsModuleRequest()) {
       switch (aRequest->AsModuleRequest()->mModuleType) {
-        case JS::ModuleType::JavaScript:
+        case JS::ModuleType::JavaScriptOrWasm:
           return nsIContentPolicy::TYPE_INTERNAL_MODULE_PRELOAD;
         case JS::ModuleType::JSON:
           return nsIContentPolicy::TYPE_INTERNAL_JSON_PRELOAD;
@@ -520,7 +520,7 @@ nsContentPolicyType ScriptLoadRequestToContentPolicyType(
       case JS::ModuleType::Unknown:
       case JS::ModuleType::Bytes:
         MOZ_CRASH("Unexpected module type");
-      case JS::ModuleType::JavaScript:
+      case JS::ModuleType::JavaScriptOrWasm:
         return nsIContentPolicy::TYPE_INTERNAL_MODULE;
       case JS::ModuleType::JSON:
         return nsIContentPolicy::TYPE_JSON;
@@ -1676,7 +1676,26 @@ bool ScriptLoader::ProcessExternalScript(nsIScriptElement* aElement,
     LOG(("ScriptLoadRequest (%p): Created request for external script",
          request.get()));
 
-    nsresult rv = StartLoad(request);
+    // A module that is already fetching or fetched is reused from the module
+    // map without opening a channel, so check the content policy here, as is
+    // done when a preload is used above.
+    nsresult rv = NS_OK;
+    if (request->IsModuleRequest() &&
+        mModuleLoader->ModuleMapContainsRequestURL(
+            request->AsModuleRequest())) {
+      rv = CheckContentPolicy(aElement, nonce, request, request->FetchOptions(),
+                              request->URI());
+      if (NS_FAILED(rv)) {
+        LOG(("ScriptLoader (%p): content policy check failed for module map",
+             this));
+      }
+    }
+
+    if (NS_SUCCEEDED(rv)) {
+      rv = StartLoad(request);
+    }
+
+    // rv is from either the content policy check or StartLoad.
     if (NS_FAILED(rv)) {
       ReportErrorToConsole(request, rv);
       // The script never loads, so nothing else unblocks rendering for it.
@@ -2112,6 +2131,17 @@ ScriptLoadRequest* ScriptLoader::LookupPreloadRequest(
   }
 #endif
 
+  const bool canTrustPreloadIntegrity =
+      aSRIMetadata.CanTrustBeDelegatedTo(request->mIntegrity);
+
+  // Don't cancel link preload requests, we want to deliver onload according
+  // the result of the load, cancellation would unexpectedly lead to error
+  // notification. Leave them registered as preloads.
+  if (request->GetScriptLoadContext()->IsLinkPreloadScript() &&
+      !canTrustPreloadIntegrity) {
+    return nullptr;
+  }
+
   // Found preloaded request. Note that a script-inserted script can steal a
   // preload!
   request->GetScriptLoadContext()->SetIsLoadRequest(aElement);
@@ -2159,13 +2189,9 @@ ScriptLoadRequest* ScriptLoader::LookupPreloadRequest(
     return nullptr;
   }
 
-  if (!aSRIMetadata.CanTrustBeDelegatedTo(request->mIntegrity)) {
-    // Don't cancel link preload requests, we want to deliver onload according
-    // the result of the load, cancellation would unexpectedly lead to error
-    // notification.
-    if (!request->GetScriptLoadContext()->IsLinkPreloadScript()) {
-      request->Cancel();
-    }
+  if (!canTrustPreloadIntegrity) {
+    MOZ_ASSERT(!request->GetScriptLoadContext()->IsLinkPreloadScript());
+    request->Cancel();
     return nullptr;
   }
 
@@ -5701,16 +5727,17 @@ void ScriptLoader::PreloadURI(
 
   ScriptKind scriptKind = ScriptKind::eClassic;
 
-  static const char kASCIIWhitespace[] = "\t\n\f\r ";
-
-  nsAutoString type(aType);
-  type.Trim(kASCIIWhitespace);
-  if (type.LowerCaseEqualsASCII("module")) {
+  if (aType.LowerCaseEqualsASCII("module")) {
     scriptKind = ScriptKind::eModule;
   }
 
+  // https://html.spec.whatwg.org/#prepare-the-script-element
+  // Only the JavaScript MIME type check ignores leading and trailing ASCII
+  // whitespace. See step 11.
+  nsAutoString trimmedType(aType);
+  trimmedType.Trim("\t\n\f\r ");
   if (scriptKind == ScriptKind::eClassic && !aType.IsEmpty() &&
-      !nsContentUtils::IsJavascriptMIMEType(aType)) {
+      !nsContentUtils::IsJavascriptMIMEType(trimmedType)) {
     // Unknown type.  Don't load it.
     return;
   }

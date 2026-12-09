@@ -25,7 +25,6 @@ import mozilla.components.browser.state.search.SearchAccessPoint
 import mozilla.components.browser.state.search.SearchEngine
 import mozilla.components.browser.state.selector.findTab
 import mozilla.components.browser.state.store.BrowserStore
-import mozilla.components.compose.browser.toolbar.store.BrowserEditToolbarAction
 import mozilla.components.compose.browser.toolbar.store.BrowserEditToolbarAction.SearchQueryUpdated
 import mozilla.components.compose.browser.toolbar.store.BrowserToolbarStore
 import mozilla.components.compose.browser.toolbar.ui.BrowserToolbarQuery
@@ -41,9 +40,10 @@ import mozilla.components.lib.state.Middleware
 import mozilla.components.lib.state.State
 import mozilla.components.lib.state.Store
 import mozilla.components.lib.state.ext.flow
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import mozilla.components.support.utils.ClipboardHandler
 import mozilla.telemetry.glean.private.NoExtras
+import org.mozilla.fenix.GleanMetrics.Awesomebar
 import org.mozilla.fenix.GleanMetrics.BookmarksManagement
 import org.mozilla.fenix.GleanMetrics.Events
 import org.mozilla.fenix.GleanMetrics.History
@@ -56,7 +56,7 @@ import org.mozilla.fenix.components.AppStore
 import org.mozilla.fenix.components.NimbusComponents
 import org.mozilla.fenix.components.UseCases
 import org.mozilla.fenix.components.appstate.AppAction.SearchAction.SearchEngineSelected
-import org.mozilla.fenix.components.appstate.AppAction.URLCopiedToClipboard
+import org.mozilla.fenix.components.appstate.AppAction.UrlCopiedToClipboard
 import org.mozilla.fenix.components.metrics.MetricsUtils
 import org.mozilla.fenix.components.metrics.toSearchAccessPoint
 import org.mozilla.fenix.components.search.BOOKMARKS_SEARCH_ENGINE_ID
@@ -195,18 +195,18 @@ class FenixSearchMiddleware(
                     }
                 }
                 browserStore.dispatch(AwesomeBarAction.SuggestionClicked(suggestion))
-                toolbarStore.dispatch(BrowserEditToolbarAction.SearchQueryUpdated(BrowserToolbarQuery("")))
+                toolbarStore.dispatch(SearchQueryUpdated(BrowserToolbarQuery("")))
                 suggestion.onSuggestionClicked?.invoke()
             }
 
             is SuggestionSelected -> {
                 action.suggestion.editSuggestion?.let {
                     toolbarStore.dispatch(
-                        BrowserEditToolbarAction.SearchQueryUpdated(
+                        SearchQueryUpdated(
                             query =
                                 BrowserToolbarQuery(
                                     if (action.suggestion.flags.any { flag -> flag in URL_SUGGESTION_FLAGS }) {
-                                        URLStringUtils.toLosslessEditableUrl(it)
+                                        UrlStringUtils.toLosslessEditableUrl(it)
                                     } else {
                                         it
                                     }
@@ -214,6 +214,8 @@ class FenixSearchMiddleware(
                             isQueryPrefilled = true,
                         )
                     )
+
+                    Awesomebar.suggestionAutocompleted.record()
                 }
             }
 
@@ -610,7 +612,7 @@ class FenixSearchMiddleware(
         // and only show our snackbar when Android will not show an indication by default.
         // See https://developer.android.com/develop/ui/views/touch-and-input/copy-paste#duplicate-notifications).
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
-            appStore.dispatch(URLCopiedToClipboard)
+            appStore.dispatch(UrlCopiedToClipboard)
         }
     }
 
@@ -619,7 +621,7 @@ class FenixSearchMiddleware(
         val searchTerms = session.content.searchTerms
         val currentInput =
             when (searchTerms.isEmpty()) {
-                true -> session.getUrl()?.let(URLStringUtils::toLosslessEditableUrl)
+                true -> session.getUrl()?.let(UrlStringUtils::toLosslessEditableUrl)
                 else -> searchTerms
             }
 

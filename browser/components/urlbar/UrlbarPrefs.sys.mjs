@@ -33,6 +33,9 @@ const PREF_URLBAR_BRANCH = "browser.urlbar.";
 // names and Nimbus feature names are both kept as keys in UrlbarPref's map. For
 // a list of Nimbus features, see toolkit/components/nimbus/FeatureManifest.yaml.
 const PREF_URLBAR_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
+  // Feature gate for the <moz-urlbar> on about:privatebrowsing.
+  ["aboutprivatebrowsing.featureGate", false],
+
   // Whether we announce to screen readers when tab-to-search results are
   // inserted.
   ["accessibility.tabToSearch.announceResults", true],
@@ -203,7 +206,7 @@ const PREF_URLBAR_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
   // fills only the space left after the other (non-semantic) result groups, so
   // semantic results never evict them. When false, semantic results share the
   // general group with plain history results.
-  ["suggest.semanticHistory.separateGroup", false],
+  ["suggest.semanticHistory.separateGroup", true],
 
   // Whether a semantic history search starting with an origin or URL, like
   // "example.com some topic" or "example.com/some-topic", only searches pages
@@ -483,8 +486,7 @@ const PREF_URLBAR_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
   ["searchEmailAddresses", false],
 
   // Whether the search button declines to be the target of the toolbar tab
-  // stop in front of the input. The shipping default is set in firefox.js,
-  // where it's enabled on Nightly only.
+  // stop in front of the input.
   ["searchModeSwitcher.skipTabStop", false],
 
   // Feature gate pref for search restrict keywords being shown in the urlbar.
@@ -656,7 +658,7 @@ const PREF_URLBAR_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
   ["deduplication.enabled", true],
 
   // semanticHistory search query minLength threshold to be enabled.
-  ["suggest.semanticHistory.minLength", 5],
+  ["suggest.semanticHistory.minLength", 8],
 
   // When using switch to tabs, if set to true this will move the tab into the
   // active window.
@@ -806,7 +808,6 @@ const PREF_OTHER_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
   ["browser.search.suggest.enabled.private", false],
   ["browser.search.widget.new", true],
   ["browser.settings-redesign.enabled", true],
-  ["browser.smartwindow.agent.enabled", false],
   ["browser.smartwindow.smartbarMentions.logLevel", "Error"],
   ["keyword.enabled", true],
   ["privacy.query_stripping.strip_on_share.enabled", true],
@@ -1374,7 +1375,8 @@ class Preferences {
         );
       }
       case "searchbar":
-      case "newtab_searchbar": {
+      case "newtab_searchbar":
+      case "private_newtab_searchbar": {
         // This is a temporary placeholder until searchbar gets its own config.
         return this.#getOrCacheResultGroups(key, () =>
           makeDefaultResultGroups({

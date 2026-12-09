@@ -1,13 +1,8 @@
+# Smart Window first run and onboarding tests.
 [DEFAULT]
-prefs = [
-  # firstrun.js skips the multi-stage onboarding's 1s screen transitions.
-  "ui.prefersReducedMotion=1",
-  # The Smart Window new tab page sends model requests, which must stay local.
-  "browser.smartwindow.endpoint=http://localhost:0/v1",
-]
 support-files = [
   "head.js",
-  "!/browser/components/aiwindow/ui/test/browser/head.js",
+  "../head-common.js",
 ]
 
 ["browser_firstrun_multistage.js"]
@@ -15,3 +10,9 @@ support-files = [
 ["browser_firstrun_single_page.js"]
 
 ["browser_firstrun_window.js"]
+
+["browser_smartwindow_onboarding.js"]
+support-files = [
+  "test_smartwindow_onboarding_page.html",
+  "test_smartwindow_onboarding.mjs",
+]

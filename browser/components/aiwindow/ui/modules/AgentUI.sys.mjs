@@ -36,6 +36,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs",
   MonitorUIUtils:
     "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs",
+  SmartWindowAvailability:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowAvailability.sys.mjs",
   IntervalSchedule:
     "moz-src:///browser/components/aiwindow/models/agents/Schedule.sys.mjs",
   DailySchedule:
@@ -80,7 +82,6 @@ export const AGENT_UPDATE_TYPES = Object.freeze({
 
 // Default cadence for a newly created monitor
 const DEFAULT_MONITOR_CHECK_MINUTES = 60;
-const PREF_AGENT_ENABLED = "browser.smartwindow.agent.enabled";
 // Address of the tasks page, passed to chat messages as the $url variable.
 const TASKS_PAGE_URL = "about:smartwindowtasks";
 // Schedule frequencies the card offers, each with its own chat confirmation.
@@ -115,11 +116,6 @@ const MONITOR_OUTCOME_DESCRIPTIONS = Object.freeze({
 
 // Most entries kept in a monitor's log. The "created" entry is always kept.
 const MAX_MONITOR_LOG_ENTRIES = 10;
-
-const MONITOR_STATUS_L10N_IDS = Object.freeze({
-  watching: "smartwindow-agent-monitor-status-watching",
-  paused: "smartwindow-agent-monitor-status-paused",
-});
 
 /**
  * Handles interactive updates from agent cards embedded in chat
@@ -941,14 +937,11 @@ export class AgentUI {
    * Builds a card status chip for a monitor state
    *
    * @param {"watching"|"paused"} kind
-   * @returns {{ label: string, kind: string }}
+   * @returns {{ kind: string }}
    * @private
    */
   static #statusForKind(kind) {
-    return {
-      label: lazy.l10n.formatValueSync(MONITOR_STATUS_L10N_IDS[kind]),
-      kind,
-    };
+    return { kind };
   }
 
   /**
@@ -1048,10 +1041,7 @@ export class AgentUI {
     window,
     isFullPage = false,
   }) {
-    if (
-      !lazy.MonitorUIUtils.isMonitorRegionSupported() ||
-      !Services.prefs.getBoolPref(PREF_AGENT_ENABLED, false)
-    ) {
+    if (!lazy.SmartWindowAvailability.isAvailable("agent")) {
       return false;
     }
 

@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,8 +51,7 @@ import mozilla.components.compose.base.menu.MenuItem
 import mozilla.components.compose.base.text.Text
 import mozilla.components.compose.base.utils.inComposePreview
 import mozilla.components.support.ktx.kotlin.trimmed
-import mozilla.components.support.ktx.util.URLStringUtils
-import mozilla.components.ui.colors.PhotonColors
+import mozilla.components.support.ktx.util.UrlStringUtils
 import org.mozilla.fenix.components.components
 import org.mozilla.fenix.compose.Image
 import org.mozilla.fenix.compose.TabThumbnail
@@ -154,7 +152,7 @@ private fun RecentTabItem(
 
             Spacer(modifier = Modifier.width(FirefoxTheme.layout.space.static100))
 
-            val displayUrl = URLStringUtils.toLosslessDisplayUrl(tab.state.content.url).trimmed()
+            val displayUrl = UrlStringUtils.toLosslessDisplayUrl(tab.state.content.url).trimmed()
 
             Column(
                 modifier = Modifier.fillMaxWidth().wrapContentHeight(),
@@ -309,16 +307,7 @@ private fun RecentTabIcon(
  */
 @Composable
 private fun PlaceHolderTabIcon(modifier: Modifier) {
-    Box(
-        modifier =
-            modifier.background(
-                color =
-                    when (isSystemInDarkTheme()) {
-                        true -> PhotonColors.DarkGrey60
-                        false -> PhotonColors.LightGrey30
-                    }
-            )
-    )
+    Box(modifier = modifier.background(color = MaterialTheme.colorScheme.surfaceContainerHighest))
 }
 
 @PreviewLightDark

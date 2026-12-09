@@ -34,9 +34,7 @@
 #include "mozilla/ReflowInput.h"
 #include "mozilla/RestyleManager.h"
 #include "mozilla/ResultExtensions.h"
-#include "mozilla/SVGClipPathFrame.h"
 #include "mozilla/SVGIntegrationUtils.h"
-#include "mozilla/SVGMaskFrame.h"
 #include "mozilla/SVGObserverUtils.h"
 #include "mozilla/SVGTextFrame.h"
 #include "mozilla/SVGUtils.h"
@@ -133,7 +131,6 @@
 
 #include "ActiveLayerTracker.h"
 #include "mozilla/AsyncEventDispatcher.h"
-#include "mozilla/CSSClipPathInstance.h"
 #include "mozilla/EffectCompositor.h"
 #include "mozilla/EffectSet.h"
 #include "mozilla/EventListenerManager.h"
@@ -855,8 +852,8 @@ static void UpdateGeneratedContentTextIfNeeded(
     MOZ_ASSERT(child,
                "Mismatch between content items and generated content nodes?");
     if (isString && item != oldItems[i]) {
-      MOZ_ASSERT(child->IsText(),
-                 "A non-empty string item should map to a text node");
+      MOZ_RELEASE_ASSERT(child->IsText(),
+                         "A non-empty string item should map to a text node");
       child->AsText()->SetText(
           NS_ConvertUTF8toUTF16(item.AsString().AsString()),
           /* aNotify = */ true);
@@ -974,8 +971,9 @@ void nsIFrame::HandlePrimaryFrameStyleChange(ComputedStyle* aOldStyle) {
                   oldDisp->mPosition == StylePositionProperty::Sticky))
               : disp->mPosition == StylePositionProperty::Sticky;
   if (handleStickyChange &&
-      !HasAnyStateBits(NS_FRAME_IS_NONDISPLAY | NS_FRAME_SVG_LAYOUT)) {
-    if (auto* ssc = StickyScrollContainer::GetOrCreateForFrame(this)) {
+      StickyScrollContainer::CanBeStickyPositioned(this)) {
+    if (auto* ssc = StickyScrollContainer::GetOrCreateForFrame(
+            this, StickyScrollContainer::IncludeFixedPosCB::Yes)) {
       if (IsStickyPositioned()) {
         ssc->AddFrame(this);
       } else {
@@ -1000,7 +998,8 @@ void nsIFrame::Destroy(DestroyContext& aContext) {
       this, SVGObserverUtils::InvalidationFlag::FrameBeingDestroyed);
 
   if (IsStickyPositioned()) {
-    if (auto* ssc = StickyScrollContainer::GetForFrame(this)) {
+    if (auto* ssc = StickyScrollContainer::GetForFrame(
+            this, StickyScrollContainer::IncludeFixedPosCB::Yes)) {
       ssc->RemoveFrame(this);
     }
   }
@@ -1660,7 +1659,7 @@ nsMargin nsIFrame::GetUsedBorder() const {
   }
 
   const nsStyleDisplay* disp = StyleDisplay();
-  if (IsThemed(disp)) {
+  if (IsThemed()) {
     // Theme methods don't use const-ness.
     auto* mutable_this = const_cast<nsIFrame*>(this);
     nsPresContext* pc = PresContext();
@@ -1682,7 +1681,7 @@ nsMargin nsIFrame::GetUsedPadding() const {
   }
 
   const nsStyleDisplay* disp = StyleDisplay();
-  if (IsThemed(disp)) {
+  if (IsThemed()) {
     // Theme methods don't use const-ness.
     nsIFrame* mutable_this = const_cast<nsIFrame*>(this);
     nsPresContext* pc = PresContext();
@@ -1815,10 +1814,8 @@ bool nsIFrame::HasAnimationOfTransform() const {
          nsLayoutUtils::HasAnimationOfTransformAndMotionPath(this);
 }
 
-bool nsIFrame::ChildrenHavePerspective(
-    const nsStyleDisplay* aStyleDisplay) const {
-  MOZ_ASSERT(aStyleDisplay == StyleDisplay());
-  return aStyleDisplay->HasPerspective(this);
+bool nsIFrame::ChildrenHavePerspective() const {
+  return StyleDisplay()->HasPerspective(this);
 }
 
 bool nsIFrame::HasAnimationOfOpacity(EffectSet* aEffectSet) const {
@@ -1830,12 +1827,10 @@ bool nsIFrame::HasAnimationOfOpacity(EffectSet* aEffectSet) const {
 }
 
 bool nsIFrame::HasOpacityInternal(float aThreshold,
-                                  const nsStyleDisplay* aStyleDisplay,
-                                  const nsStyleEffects* aStyleEffects,
                                   EffectSet* aEffectSet) const {
   MOZ_ASSERT(0.0 <= aThreshold && aThreshold <= 1.0, "Invalid argument");
-  if (aStyleEffects->mOpacity < aThreshold ||
-      aStyleDisplay->mWillChange.bits & StyleWillChangeBits::OPACITY) {
+  if (StyleEffects()->mOpacity < aThreshold ||
+      StyleDisplay()->mWillChange.bits & StyleWillChangeBits::OPACITY) {
     return true;
   }
 
@@ -1848,13 +1843,11 @@ bool nsIFrame::HasOpacityInternal(float aThreshold,
 
 bool nsIFrame::DoGetParentSVGTransforms(gfx::Matrix*) const { return false; }
 
-bool nsIFrame::Extend3DContext(const nsStyleDisplay* aStyleDisplay,
-                               const nsStyleEffects* aStyleEffects,
-                               mozilla::EffectSet* aEffectSetForOpacity) const {
+bool nsIFrame::Extend3DContext(mozilla::EffectSet* aEffectSetForOpacity) const {
   if (!HasAnyStateBits(NS_FRAME_MAY_BE_TRANSFORMED)) {
     return false;
   }
-  const nsStyleDisplay* disp = StyleDisplayWithOptionalParam(aStyleDisplay);
+  const nsStyleDisplay* disp = StyleDisplay();
   if (disp->mTransformStyle != StyleTransformStyle::Preserve3d ||
       !SupportsCSSTransforms()) {
     return false;
@@ -1866,13 +1859,13 @@ bool nsIFrame::Extend3DContext(const nsStyleDisplay* aStyleDisplay,
     return false;
   }
 
-  const nsStyleEffects* effects = StyleEffectsWithOptionalParam(aStyleEffects);
-  if (HasOpacity(disp, effects, aEffectSetForOpacity)) {
+  const nsStyleEffects* effects = StyleEffects();
+  if (HasOpacity(aEffectSetForOpacity)) {
     return false;
   }
 
-  return ShouldApplyOverflowClipping(disp).isEmpty() &&
-         !GetClipPropClipRect(disp, effects, GetSize()) &&
+  return ShouldApplyOverflowClipping().isEmpty() &&
+         !GetClipPropClipRect(GetSize()) &&
          !SVGIntegrationUtils::UsingEffectsForFrame(this) &&
          !effects->HasMixBlendMode() &&
          !ForcesStackingContextForViewTransition() &&
@@ -2684,8 +2677,8 @@ void nsIFrame::DisplayOutlineUnconditional(nsDisplayListBuilder* aBuilder,
   // focus indicators.
   if (outline.mOutlineStyle.IsAuto()) {
     auto* disp = StyleDisplay();
-    if (IsThemed(disp) && PresContext()->Theme()->ThemeDrawsFocusForWidget(
-                              this, disp->EffectiveAppearance())) {
+    if (IsThemed() && PresContext()->Theme()->ThemeDrawsFocusForWidget(
+                          this, disp->EffectiveAppearance())) {
       return;
     }
   }
@@ -2832,15 +2825,15 @@ inline static bool IsSVGContentWithCSSClip(const nsIFrame* aFrame) {
                                                   nsGkAtoms::foreignObject);
 }
 
-Maybe<nsRect> nsIFrame::GetClipPropClipRect(const nsStyleDisplay* aDisp,
-                                            const nsStyleEffects* aEffects,
-                                            const nsSize& aSize) const {
-  if (aEffects->mClip.IsAuto() ||
-      !(aDisp->IsAbsolutelyPositioned(this) || IsSVGContentWithCSSClip(this))) {
+Maybe<nsRect> nsIFrame::GetClipPropClipRect(const nsSize& aSize) const {
+  const nsStyleEffects* effects = StyleEffects();
+  if (effects->mClip.IsAuto() ||
+      !(StyleDisplay()->IsAbsolutelyPositioned(this) ||
+        IsSVGContentWithCSSClip(this))) {
     return Nothing();
   }
 
-  auto& clipRect = aEffects->mClip.AsRect();
+  auto& clipRect = effects->mClip.AsRect();
   nsRect rect = clipRect.ToLayoutRect();
   if (MOZ_LIKELY(StyleBorder()->mBoxDecorationBreak ==
                  StyleBoxDecorationBreak::Slice)) {
@@ -2916,7 +2909,7 @@ bool nsIFrame::ComputeOverflowClipRectRelativeToSelf(
   // We allow 'clip' to apply to any kind of frame. This is required by
   // comboboxes which make their display text (an inline frame) have clipping.
   MOZ_ASSERT(!aClipAxes.isEmpty());
-  MOZ_ASSERT(ShouldApplyOverflowClipping(StyleDisplay()) == aClipAxes);
+  MOZ_ASSERT(ShouldApplyOverflowClipping() == aClipAxes);
   auto boxMargin = OverflowClipMargin(aClipAxes, /* aAllowNegative = */ true);
   boxMargin.ApplySkipSides(GetSkipSides() | ToSkipSides(aClipAxes));
   aOutInset = -boxMargin;
@@ -3133,127 +3126,6 @@ static bool HitTestsCapturedElementsAtLivePosition(nsPresContext* aPc) {
   }
 }
 
-// Try to compute a clip rect to bound the contents of the mask item
-// that will be built for |aMaskedFrame|. If we're not able to compute
-// one, return an empty Maybe.
-// The returned clip rect, if there is one, is relative to |aMaskedFrame|.
-// Bug 1958124: If this is inlined in
-// nsIFrame::BuildDisplayListForStackingContext on Win32, its variables enlarge
-// that function's stack frame, which is on a deeply recursive path that is
-// already up against the stack limit. Only masked frames reach this code, so
-// never inlining it on Win32 costs us nothing.
-#if defined(XP_WIN) && !defined(_WIN64)
-MOZ_NEVER_INLINE
-#endif
-static Maybe<nsRect> ComputeClipForMaskItem(
-    nsDisplayListBuilder* aBuilder, nsIFrame* aMaskedFrame,
-    const SVGUtils::MaskUsage& aMaskUsage) {
-  const nsStyleSVGReset* svgReset = aMaskedFrame->StyleSVGReset();
-
-  nsPoint offsetToUserSpace =
-      nsLayoutUtils::ComputeOffsetToUserSpace(aBuilder, aMaskedFrame);
-  int32_t devPixelRatio = aMaskedFrame->PresContext()->AppUnitsPerDevPixel();
-  gfxPoint devPixelOffsetToUserSpace =
-      nsLayoutUtils::PointToGfxPoint(offsetToUserSpace, devPixelRatio);
-  CSSToLayoutDeviceScale cssToDevScale =
-      aMaskedFrame->PresContext()->CSSToDevPixelScale();
-
-  nsPoint toReferenceFrame;
-  aBuilder->FindReferenceFrameFor(aMaskedFrame, &toReferenceFrame);
-
-  Maybe<gfxRect> combinedClip;
-  if (aMaskUsage.ShouldApplyBasicShapeOrPath()) {
-    Maybe<Rect> result =
-        CSSClipPathInstance::GetBoundingRectForBasicShapeOrPathClip(
-            aMaskedFrame, svgReset->mClipPath);
-    if (result) {
-      combinedClip = Some(ThebesRect(*result));
-    }
-  } else if (aMaskUsage.ShouldApplyClipPath()) {
-    nsIFrame* firstFrame =
-        nsLayoutUtils::FirstContinuationOrIBSplitSibling(aMaskedFrame);
-    SVGClipPathFrame* clipPathFrame = nullptr;
-    SVGObserverUtils::GetAndObserveClipPath(firstFrame, &clipPathFrame);
-    MOZ_ASSERT(clipPathFrame, "ShouldApplyClipPath needs a clip path");
-    gfxRect result = clipPathFrame
-                         ->GetBBoxForClipPathFrame(
-                             clipPathFrame->GetClipPathTransform(aMaskedFrame))
-                         .ToThebesRect();
-    combinedClip = Some(
-        ThebesRect((CSSRect::FromUnknownRect(ToRect(result)) * cssToDevScale)
-                       .ToUnknownRect()));
-    // The clip path is in the user space of the first continuation, which is
-    // where SVGIntegrationUtils paints it too.
-    if (firstFrame != aMaskedFrame) {
-      devPixelOffsetToUserSpace = nsLayoutUtils::PointToGfxPoint(
-          nsLayoutUtils::ComputeOffsetToUserSpace(aBuilder, firstFrame),
-          devPixelRatio);
-    }
-  } else {
-    // The code for this case is adapted from ComputeMaskGeometry().
-
-    nsRect borderArea(toReferenceFrame, aMaskedFrame->GetSize());
-    borderArea -= offsetToUserSpace;
-
-    // Use an infinite dirty rect to pass into nsCSSRendering::
-    // GetImageLayerClip() because we don't have an actual dirty rect to
-    // pass in. This is fine because the only time GetImageLayerClip() will
-    // not intersect the incoming dirty rect with something is in the "NoClip"
-    // case, and we handle that specially.
-    nsRect dirtyRect(nscoord_MIN / 2, nscoord_MIN / 2, nscoord_MAX,
-                     nscoord_MAX);
-
-    nsIFrame* firstFrame =
-        nsLayoutUtils::FirstContinuationOrIBSplitSibling(aMaskedFrame);
-    nsTArray<SVGMaskFrame*> maskFrames;
-    // XXX check return value?
-    SVGObserverUtils::GetAndObserveMasks(firstFrame, &maskFrames);
-
-    for (uint32_t i = 0; i < maskFrames.Length(); ++i) {
-      gfxRect clipArea;
-      if (maskFrames[i]) {
-        clipArea = maskFrames[i]->GetMaskArea(aMaskedFrame);
-        clipArea = ThebesRect(
-            (CSSRect::FromUnknownRect(ToRect(clipArea)) * cssToDevScale)
-                .ToUnknownRect());
-      } else {
-        const auto& layer = svgReset->mMask.mLayers[i];
-        if (layer.mClip == StyleBackgroundClip::NoClip) {
-          return Nothing();
-        }
-
-        nsCSSRendering::ImageLayerClipState clipState;
-        nsCSSRendering::GetImageLayerClip(
-            layer, aMaskedFrame, *aMaskedFrame->StyleBorder(), borderArea,
-            dirtyRect, false /* aWillPaintBorder */, devPixelRatio, &clipState);
-        clipArea = clipState.mDirtyRectInDevPx;
-      }
-      combinedClip = UnionMaybeRects(combinedClip, Some(clipArea));
-    }
-  }
-  if (combinedClip) {
-    // Convert to user space.
-    *combinedClip += devPixelOffsetToUserSpace;
-
-    // Round the clip out. In FrameLayerBuilder we round clips to nearest
-    // pixels, and if we have a really thin clip here, that can cause the
-    // clip to become empty if we didn't round out here.
-    // The rounding happens in coordinates that are relative to the reference
-    // frame, which matches what FrameLayerBuilder does.
-    combinedClip->RoundOut();
-
-    // Convert to app units.
-    nsRect result =
-        nsLayoutUtils::RoundGfxRectToAppRect(*combinedClip, devPixelRatio);
-
-    // The resulting clip is relative to the reference frame, but the caller
-    // expects it to be relative to the masked frame, so adjust it.
-    result -= toReferenceFrame;
-    return Some(result);
-  }
-  return Nothing();
-}
-
 struct AutoCheckBuilder {
   explicit AutoCheckBuilder(nsDisplayListBuilder* aBuilder)
       : mBuilder(aBuilder) {
@@ -3383,14 +3255,12 @@ void nsIFrame::BuildDisplayListForStackingContext(
   // restore our mechanism to do that (changed in bug 1482403), and we'd
   // need to invalidate the frame if the value that would be return from
   // NeedsActiveLayer was to change, which we don't currently do.
-  const bool useOpacity =
-      HasVisualOpacity(disp, effects, effectSetForOpacity) &&
-      !SVGUtils::CanOptimizeOpacity(this);
+  const bool useOpacity = HasVisualOpacity(effectSetForOpacity) &&
+                          !SVGUtils::CanOptimizeOpacity(this);
 
   const bool isTransformed = IsTransformed();
   const bool hasPerspective = isTransformed && HasPerspective();
-  const bool extend3DContext =
-      Extend3DContext(disp, effects, effectSetForOpacity);
+  const bool extend3DContext = Extend3DContext(effectSetForOpacity);
   const bool combines3DTransformWithAncestors =
       (extend3DContext || isTransformed) && Combines3DTransformWithAncestors();
 
@@ -3612,7 +3482,7 @@ void nsIFrame::BuildDisplayListForStackingContext(
 
   nsDisplayListBuilder::AutoContainerASRTracker contASRTracker(aBuilder);
 
-  auto cssClip = GetClipPropClipRect(disp, effects, GetSize());
+  auto cssClip = GetClipPropClipRect(GetSize());
   auto ApplyClipProp = [&](DisplayListClipState::AutoSaveRestore& aClipState) {
     if (!cssClip) {
       return;
@@ -3713,7 +3583,14 @@ void nsIFrame::BuildDisplayListForStackingContext(
     // Filters are a containing block for fixed and absolute descendants,
     // so the masked content cannot move with an ancestor ASR.
     if (usingMask && !usingFilter) {
-      clipForMask = ComputeClipForMaskItem(aBuilder, this, maskUsage);
+      nsIFrame* firstFrame =
+          nsLayoutUtils::FirstContinuationOrIBSplitSibling(this);
+      const nsPoint toReferenceFrame =
+          aBuilder->GetCurrentFrameOffsetToReferenceFrame();
+      clipForMask = SVGUtils::ComputeClipForMaskItem(
+          this, toReferenceFrame, maskUsage,
+          firstFrame == this ? toReferenceFrame
+                             : aBuilder->ToReferenceFrame(firstFrame));
       if (clipForMask) {
         aBuilder->IntersectDirtyRect(*clipForMask);
         aBuilder->IntersectVisibleRect(*clipForMask);
@@ -4499,9 +4376,7 @@ void nsIFrame::BuildDisplayListForChild(nsDisplayListBuilder* aBuilder,
   }
 
   nsIFrame* parent = childOrOutOfFlow->GetParent();
-  const auto* parentDisplay = parent->StyleDisplay();
-  const auto overflowClipAxes =
-      parent->ShouldApplyOverflowClipping(parentDisplay);
+  const auto overflowClipAxes = parent->ShouldApplyOverflowClipping();
 
   const bool isPaintingToWindow = aBuilder->IsPaintingToWindow();
   const bool doingShortcut =
@@ -4634,7 +4509,7 @@ void nsIFrame::BuildDisplayListForChild(nsDisplayListBuilder* aBuilder,
   const bool isPositioned = disp->IsPositionedStyle();
   const bool isStackingContext =
       aFlags.contains(DisplayChildFlag::ForceStackingContext) ||
-      child->IsStackingContext(disp, effects);
+      child->IsStackingContext();
 
   if (pseudoStackingContext || isStackingContext || isPositioned ||
       placeholder || (!isSVG && disp->IsFloating(child)) ||
@@ -4668,7 +4543,7 @@ void nsIFrame::BuildDisplayListForChild(nsDisplayListBuilder* aBuilder,
 #endif
     const ActiveScrolledRoot* asr =
         savedOutOfFlowData->mContainingBlockActiveScrolledRoot;
-    if (child->IsAbsolutelyPositioned(disp)) {
+    if (child->IsAbsolutelyPositioned()) {
       asr = DisplayPortUtils::GetASRForAbsPosFrame(child, asr, aBuilder);
     }
 
@@ -4737,8 +4612,7 @@ void nsIFrame::BuildDisplayListForChild(nsDisplayListBuilder* aBuilder,
       builtContainerItem = false;
     }
   } else {
-    Maybe<nsRect> clipPropClip =
-        child->GetClipPropClipRect(disp, effects, child->GetSize());
+    Maybe<nsRect> clipPropClip = child->GetClipPropClipRect(child->GetSize());
     if (clipPropClip) {
       aBuilder->IntersectVisibleRect(*clipPropClip);
       aBuilder->IntersectDirtyRect(*clipPropClip);
@@ -6789,7 +6663,7 @@ void nsIFrame::InlineMinISizeData::DefaultAddInlineMinISize(nsIFrame* aFrame,
   }
   mTrailingWhitespace = 0;
   mSkipWhitespace = false;
-  mCurrentLine += aISize;
+  AddToCurrentLineSize(aISize);
   mAtStartOfLine = false;
   if (mayBreak) {
     OptionallyBreak();
@@ -6797,7 +6671,7 @@ void nsIFrame::InlineMinISizeData::DefaultAddInlineMinISize(nsIFrame* aFrame,
 }
 
 void nsIFrame::InlinePrefISizeData::DefaultAddInlinePrefISize(nscoord aISize) {
-  mCurrentLine = NSCoordSaturatingAdd(mCurrentLine, aISize);
+  AddToCurrentLineSize(aISize);
   mTrailingWhitespace = 0;
   mSkipWhitespace = false;
   mLineIsEmpty = false;
@@ -6977,7 +6851,7 @@ static nsIFrame::IntrinsicSizeOffsetData IntrinsicSizeOffsets(
   }
 
   const nsStyleDisplay* disp = aFrame->StyleDisplay();
-  if (aFrame->IsThemed(disp)) {
+  if (aFrame->IsThemed()) {
     nsPresContext* presContext = aFrame->PresContext();
 
     LayoutDeviceIntMargin border = presContext->Theme()->GetWidgetBorder(
@@ -7446,7 +7320,7 @@ nsIFrame::SizeComputationResult nsIFrame::ComputeSize(
     }
   }
 
-  if (IsThemed(disp)) {
+  if (IsThemed()) {
     nsPresContext* pc = PresContext();
     const LayoutDeviceIntSize widget = pc->Theme()->GetMinimumWidgetSize(
         pc, this, disp->EffectiveAppearance());
@@ -8304,16 +8178,16 @@ nsPoint nsIFrame::GetOffsetToIgnoringScrolling(const nsIFrame* aOther) const {
   });
 }
 
-nsPoint nsIFrame::GetOffsetToIgnoringScrollingAndSticky(
+nsPoint nsIFrame::GetOffsetToIgnoringScrollingAndScrollAffecting(
     const nsIFrame* aOther) const {
   return OffsetCalculator(this, aOther, [](const nsIFrame* aFrame) {
-    return aFrame->GetPositionIgnoringScrollingAndSticky();
+    return aFrame->GetPositionIgnoringScrollingAndScrollAffecting();
   });
 }
 
 nsPoint nsIFrame::GetScrollOffsetTo(const nsIFrame* aOther) const {
   return OffsetCalculator(this, aOther, [](const nsIFrame* aFrame) {
-    return aFrame->GetPositionIgnoringScrollingAndSticky() -
+    return aFrame->GetPositionIgnoringScrollingAndScrollAffecting() -
            aFrame->GetPosition();
   });
 }
@@ -8443,7 +8317,7 @@ Matrix4x4Flagged nsIFrame::GetTransformMatrix(
 
   auto GetPositionMaybeIgnoringScrolling = [aFlags](const nsIFrame* aFrame) {
     return aFlags.contains(TransformMatrixFlag::IgnoreScrolling)
-               ? aFrame->GetPositionIgnoringScrollingAndSticky()
+               ? aFrame->GetPositionIgnoringScrollingAndScrollAffecting()
                : aFrame->GetPosition();
   };
 
@@ -8932,12 +8806,39 @@ nsPoint nsIFrame::GetPositionIgnoringScrolling() const {
                      : GetPosition();
 }
 
-nsPoint nsIFrame::GetPositionIgnoringScrollingAndSticky() const {
+// Return the position of a frame, ignoring any offset by anchor positioning
+// scroll compensation [1].
+// [1]: https://drafts.csswg.org/css-anchor-position-1/#compensate-for-scroll
+static Maybe<nsPoint> GetPositionIgnoringAnchorPositioning(
+    const nsIFrame* aFrame) {
+  const auto* references =
+      AnchorPositioningUtils::GetAnchorReferenceData(aFrame);
+  if (!references) {
+    return Nothing{};
+  }
+  if (references->CompensatingForScrollAxes().isEmpty()) {
+    return Nothing{};
+  }
+  // Position of the frame is already scroll compensated, so roll it back.
+  const auto position =
+      aFrame->GetPosition() + references->AppliedScrollShift();
+  return Some(position);
+}
+
+nsPoint nsIFrame::GetPositionIgnoringScrollingAndScrollAffecting() const {
   if (IsStickyPositioned()) {
+    // If this frame is sticky positioned, return the position as if its scroll
+    // container were at its initial scroll position. That is, the returned
+    // position doesn't change as its scroll container scrolls.
     if (const auto* ssc = StickyScrollContainer::GetForFrame(this)) {
       return GetNormalPosition() +
              ssc->ComputeTranslationIgnoringScrolling(this);
     }
+  }
+  if (const auto p = GetPositionIgnoringAnchorPositioning(this)) {
+    // A positioned frame must be absolutely positioned, so a sticky
+    // positioned frame can't simultaneously be affected by this.
+    return *p;
   }
   return GetPositionIgnoringScrolling();
 }
@@ -9256,10 +9157,7 @@ bool nsIFrame::IsBlockContainer() const {
   return !IsLineParticipant() && !IsBlockWrapper() && !IsTableRowFrame();
 }
 
-nsIFrame* nsIFrame::GetContainingBlock(
-    uint32_t aFlags, const nsStyleDisplay* aStyleDisplay) const {
-  MOZ_ASSERT(aStyleDisplay == StyleDisplay());
-
+nsIFrame* nsIFrame::GetContainingBlock(uint32_t aFlags) const {
   // Keep this in sync with MightBeContainingBlockFor in ReflowInput.cpp.
 
   if (!GetParent()) {
@@ -9269,7 +9167,7 @@ nsIFrame* nsIFrame::GetContainingBlock(
   // still be in-flow.  So we have to check to make sure that the frame
   // is really out-of-flow too.
   nsIFrame* f;
-  if (IsAbsolutelyPositioned(aStyleDisplay)) {
+  if (IsAbsolutelyPositioned()) {
     f = GetParent();  // the parent is always the containing block
   } else {
     f = GetNearestBlockContainer(GetParent());
@@ -11250,7 +11148,6 @@ static nsRect ComputeOutlineInnerRect(
       return u;
     }
   }
-  const nsStyleDisplay* disp = aFrame->StyleDisplay();
   LayoutFrameType fType = aFrame->Type();
   if (fType == LayoutFrameType::ScrollContainer ||
       fType == LayoutFrameType::ListControl ||
@@ -11258,16 +11155,14 @@ static nsRect ComputeOutlineInnerRect(
     return u;
   }
 
-  auto overflowClipAxes = aFrame->ShouldApplyOverflowClipping(disp);
+  auto overflowClipAxes = aFrame->ShouldApplyOverflowClipping();
   auto overflowClipMargin = aFrame->OverflowClipMargin(
       overflowClipAxes, /* aAllowNegative = */ false);
   if (overflowClipAxes == kPhysicalAxesBoth && overflowClipMargin.IsAllZero()) {
     return u;
   }
 
-  const nsStyleEffects* effects = aFrame->StyleEffects();
-  Maybe<nsRect> clipPropClipRect =
-      aFrame->GetClipPropClipRect(disp, effects, bounds.Size());
+  Maybe<nsRect> clipPropClipRect = aFrame->GetClipPropClipRect(bounds.Size());
 
   // Iterate over all children except pop-up, absolutely-positioned,
   // float, and overflow ones.
@@ -11420,12 +11315,10 @@ static void ComputeAndIncludeOutlineArea(nsIFrame* aFrame,
 }
 
 bool nsIFrame::FinishAndStoreOverflow(OverflowAreas& aOverflowAreas,
-                                      nsSize aNewSize,
-                                      const nsStyleDisplay* aStyleDisplay) {
+                                      nsSize aNewSize) {
   MOZ_ASSERT(FrameMaintainsOverflow(),
              "Don't call - overflow rects not maintained on these SVG frames");
 
-  const nsStyleDisplay* disp = StyleDisplayWithOptionalParam(aStyleDisplay);
   bool hasTransform = IsTransformed();
 
   nsRect bounds(nsPoint(), aNewSize);
@@ -11468,7 +11361,7 @@ bool nsIFrame::FinishAndStoreOverflow(OverflowAreas& aOverflowAreas,
   // changed.
   SetSize(aNewSize, false);
 
-  if (sizeChanged && ChildrenHavePerspective(disp) &&
+  if (sizeChanged && ChildrenHavePerspective() &&
       RecomputePerspectiveChildrenOverflow(this)) {
     aOverflowAreas.SetAllTo(bounds);
     DebugOnly<bool> ok = ComputeCustomOverflow(aOverflowAreas);
@@ -11478,7 +11371,7 @@ bool nsIFrame::FinishAndStoreOverflow(OverflowAreas& aOverflowAreas,
     UnionChildOverflow(aOverflowAreas);
   }
 
-  const auto overflowClipAxes = ShouldApplyOverflowClipping(disp);
+  const auto overflowClipAxes = ShouldApplyOverflowClipping();
 
   // This is now called FinishAndStoreOverflow() instead of
   // StoreOverflow() because frame-generic ways of adding overflow
@@ -11542,8 +11435,7 @@ bool nsIFrame::FinishAndStoreOverflow(OverflowAreas& aOverflowAreas,
       ComputeEffectsRect(this, aOverflowAreas.InkOverflow(), aNewSize);
 
   // Absolute position clipping
-  const nsStyleEffects* effects = StyleEffects();
-  Maybe<nsRect> clipPropClipRect = GetClipPropClipRect(disp, effects, aNewSize);
+  Maybe<nsRect> clipPropClipRect = GetClipPropClipRect(aNewSize);
   if (clipPropClipRect) {
     for (const auto otype : AllOverflowTypes()) {
       nsRect& o = aOverflowAreas.Overflow(otype);
@@ -11583,7 +11475,7 @@ bool nsIFrame::FinishAndStoreOverflow(OverflowAreas& aOverflowAreas,
        * the code above set their overflow area to empty. Manually collect these
        * overflow areas now.
        */
-      if (Extend3DContext(disp, effects)) {
+      if (Extend3DContext()) {
         ComputePreserve3DChildrenOverflow(aOverflowAreas);
       }
     }
@@ -12402,18 +12294,19 @@ void nsIFrame::SetParent(nsContainerFrame* aParent) {
   }
 }
 
-bool nsIFrame::IsStackingContext(const nsStyleDisplay* aStyleDisplay,
-                                 const nsStyleEffects* aStyleEffects) {
+bool nsIFrame::IsStackingContext() {
+  const nsStyleDisplay* disp = StyleDisplay();
+  const nsStyleEffects* effects = StyleEffects();
   // Properties that influence the output of this function should be handled in
   // change_bits_for_longhand as well.
-  if (HasOpacity(aStyleDisplay, aStyleEffects, nullptr)) {
+  if (HasOpacity()) {
     return true;
   }
   if (IsTransformed()) {
     return true;
   }
-  auto willChange = aStyleDisplay->mWillChange.bits;
-  if (aStyleDisplay->IsContainPaint() || aStyleDisplay->IsContainLayout() ||
+  auto willChange = disp->mWillChange.bits;
+  if (disp->IsContainPaint() || disp->IsContainLayout() ||
       willChange & StyleWillChangeBits::CONTAIN) {
     if (SupportsContainLayoutAndPaint()) {
       return true;
@@ -12426,7 +12319,7 @@ bool nsIFrame::IsStackingContext(const nsStyleDisplay* aStyleDisplay,
 
   // strictly speaking, 'perspective' doesn't require visual atomicity,
   // but the spec says it acts like the rest of these
-  if (aStyleDisplay->HasPerspectiveStyle() ||
+  if (disp->HasPerspectiveStyle() ||
       willChange & StyleWillChangeBits::PERSPECTIVE) {
     if (SupportsCSSTransforms()) {
       return true;
@@ -12441,15 +12334,11 @@ bool nsIFrame::IsStackingContext(const nsStyleDisplay* aStyleDisplay,
   // Elements captured in a view transition during a view transition or whose
   // view-transition-name computed value is not none (at any time) form a s
   // https://drafts.csswg.org/css-view-transitions-1/#named-and-transitioning
-  return aStyleEffects->mMixBlendMode != StyleBlend::Normal ||
+  return effects->mMixBlendMode != StyleBlend::Normal ||
          SVGIntegrationUtils::UsingEffectsForFrame(this) ||
-         aStyleDisplay->IsPositionForcingStackingContext() ||
-         aStyleDisplay->mIsolation != StyleIsolation::Auto ||
+         disp->IsPositionForcingStackingContext() ||
+         disp->mIsolation != StyleIsolation::Auto ||
          willChange & StyleWillChangeBits::STACKING_CONTEXT_UNCONDITIONAL;
-}
-
-bool nsIFrame::IsStackingContext() {
-  return IsStackingContext(StyleDisplay(), StyleEffects());
 }
 
 static bool IsFrameRectScrolledOutOfView(const nsIFrame* aTarget,
@@ -12834,24 +12723,22 @@ void nsIFrame::UpdateVisibleDescendantsState() {
   }
 }
 
-PhysicalAxes nsIFrame::ShouldApplyOverflowClipping(
-    const nsStyleDisplay* aDisp) const {
-  MOZ_ASSERT(aDisp == StyleDisplay(), "Wrong display struct");
-
+PhysicalAxes nsIFrame::ShouldApplyOverflowClipping() const {
   if (IsScrollContainerOrSubclass()) {
     // Scrollers deal with overflow on their own.
     return {};
   }
 
+  const nsStyleDisplay* disp = StyleDisplay();
   // 'contain:paint', which we handle as 'overflow:clip' here. 'contain:paint'
   // should prevent all means of escaping that clipping (e.g. because it forms a
   // fixed-pos containing block).
-  if (aDisp->IsContainPaint() && SupportsContainLayoutAndPaint()) {
+  if (disp->IsContainPaint() && SupportsContainLayoutAndPaint()) {
     return kPhysicalAxesBoth;
   }
 
   // and overflow: scrollable that we should interpret as clip
-  if (aDisp->IsScrollableOverflow()) {
+  if (disp->IsScrollableOverflow()) {
     // REVIEW: these are the frame types that set up clipping.
     LayoutFrameType type = Type();
     switch (type) {
@@ -12875,8 +12762,8 @@ PhysicalAxes nsIFrame::ShouldApplyOverflowClipping(
         // computed-value time, see bug 1918789) interoperable css2-era
         // behavior. We might be able to change this, but not today.
         // See layout/reftests/table-overflow/bug785684-x.html
-        return aDisp->mOverflowX == StyleOverflow::Hidden &&
-                       aDisp->mOverflowY == StyleOverflow::Hidden
+        return disp->mOverflowX == StyleOverflow::Hidden &&
+                       disp->mOverflowY == StyleOverflow::Hidden
                    ? kPhysicalAxesBoth
                    : PhysicalAxes();
       case LayoutFrameType::TextInput:
@@ -12890,18 +12777,18 @@ PhysicalAxes nsIFrame::ShouldApplyOverflowClipping(
     }
   }
 
-  if (aDisp->mOverflowX == StyleOverflow::Clip ||
-      aDisp->mOverflowY == StyleOverflow::Clip) {
+  if (disp->mOverflowX == StyleOverflow::Clip ||
+      disp->mOverflowY == StyleOverflow::Clip) {
     // FIXME: we could use GetViewportScrollStylesOverrideElement() here instead
     // if that worked correctly in a print context. (see bug 1654667)
     const auto* element = Element::FromNodeOrNull(GetContent());
     if (!element ||
         !PresContext()->ElementWouldPropagateScrollStyles(*element)) {
       PhysicalAxes axes;
-      if (aDisp->mOverflowX == StyleOverflow::Clip) {
+      if (disp->mOverflowX == StyleOverflow::Clip) {
         axes += PhysicalAxis::Horizontal;
       }
-      if (aDisp->mOverflowY == StyleOverflow::Clip) {
+      if (disp->mOverflowY == StyleOverflow::Clip) {
         axes += PhysicalAxis::Vertical;
       }
       return axes;
@@ -12960,18 +12847,15 @@ bool nsIFrame::HasUnreflowedContainerQueryAncestor() const {
 }
 
 bool nsIFrame::ShouldBreakBefore(const BreakType aBreakType) const {
-  const auto* display = StyleDisplay();
-  return ShouldBreakBetween(display, display->mBreakBefore, aBreakType) &&
+  return ShouldBreakBetween(StyleDisplay()->mBreakBefore, aBreakType) &&
          !GetPrevInFlow();
 }
 
 bool nsIFrame::ShouldBreakAfter(const BreakType aBreakType) const {
-  const auto* display = StyleDisplay();
-  return ShouldBreakBetween(display, display->mBreakAfter, aBreakType);
+  return ShouldBreakBetween(StyleDisplay()->mBreakAfter, aBreakType);
 }
 
-bool nsIFrame::ShouldBreakBetween(const nsStyleDisplay* aDisplay,
-                                  const StyleBreakBetween aBreakBetween,
+bool nsIFrame::ShouldBreakBetween(const StyleBreakBetween aBreakBetween,
                                   const BreakType aBreakType) const {
   const bool shouldBreakBetween = [&] {
     switch (aBreakBetween) {
@@ -12992,7 +12876,7 @@ bool nsIFrame::ShouldBreakBetween(const nsStyleDisplay* aDisplay,
   if (!shouldBreakBetween) {
     return false;
   }
-  if (IsAbsolutelyPositioned(aDisplay)) {
+  if (IsAbsolutelyPositioned()) {
     // 'break-before' and 'break-after' properties does not apply to
     // absolutely-positioned boxes.
     return false;

@@ -40,6 +40,7 @@ ChromeUtils.defineESModuleGetters(this, {
     "moz-src:///browser/components/downloads/DownloadsCommon.sys.mjs",
   E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
   ExtensionsUI: "resource:///modules/ExtensionsUI.sys.mjs",
+  FullZoom: "moz-src:///browser/components/tabbrowser/FullZoom.sys.mjs",
   HomePage: "resource:///modules/HomePage.sys.mjs",
   LightweightThemeConsumer:
     "resource://gre/modules/LightweightThemeConsumer.sys.mjs",
@@ -48,15 +49,11 @@ ChromeUtils.defineESModuleGetters(this, {
   MigrationUtils:
     "moz-src:///browser/components/migration/MigrationUtils.sys.mjs",
   NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
-  NewTabPagePreloading:
-    "moz-src:///browser/components/tabbrowser/NewTabPagePreloading.sys.mjs",
-  NewTabUtils: "resource://gre/modules/NewTabUtils.sys.mjs",
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   nsContextMenu: "chrome://browser/content/nsContextMenu.sys.mjs",
   OpenSearchManager:
     "moz-src:///browser/components/search/OpenSearchManager.sys.mjs",
   PageActions: "resource:///modules/PageActions.sys.mjs",
-  PageThumbs: "resource://gre/modules/PageThumbs.sys.mjs",
   PanelMultiView:
     "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
   PanelView:
@@ -80,7 +77,8 @@ ChromeUtils.defineESModuleGetters(this, {
   Referrals: "moz-src:///browser/components/referrals/Referrals.sys.mjs",
   ResetPBMPanel:
     "moz-src:///browser/components/privatebrowsing/ResetPBMPanel.sys.mjs",
-  SafeBrowsing: "resource://gre/modules/SafeBrowsing.sys.mjs",
+  SafeBrowsing:
+    "moz-src:///toolkit/components/url-classifier/SafeBrowsing.sys.mjs",
   Sanitizer: "resource:///modules/Sanitizer.sys.mjs",
   ScreenshotsUtils:
     "moz-src:///browser/components/screenshots/ScreenshotsUtils.sys.mjs",
@@ -176,11 +174,6 @@ XPCOMUtils.defineLazyScriptGetter(
 );
 XPCOMUtils.defineLazyScriptGetter(
   this,
-  "FullZoom",
-  "chrome://browser/content/tabbrowser/browser-fullZoom.js"
-);
-XPCOMUtils.defineLazyScriptGetter(
-  this,
   "PanelUI",
   "chrome://browser/content/customizableui/panelUI.js"
 );
@@ -198,11 +191,6 @@ XPCOMUtils.defineLazyScriptGetter(
     "gXPInstallObserver",
   ],
   "chrome://browser/content/browser-addons.js"
-);
-XPCOMUtils.defineLazyScriptGetter(
-  this,
-  ["CustomizationHandler", "AutoHideMenubar"],
-  "chrome://browser/content/browser-customization.js"
 );
 XPCOMUtils.defineLazyScriptGetter(
   this,
@@ -256,11 +244,6 @@ XPCOMUtils.defineLazyScriptGetter(
 );
 XPCOMUtils.defineLazyScriptGetter(
   this,
-  "gBrowserThumbnails",
-  "chrome://browser/content/browser-thumbnails.js"
-);
-XPCOMUtils.defineLazyScriptGetter(
-  this,
   [
     "DownloadsPanel",
     "DownloadsOverlayLoader",
@@ -308,11 +291,12 @@ XPCOMUtils.defineLazyScriptGetter(
   "gPageStyleMenu",
   "chrome://browser/content/browser-pagestyle.js"
 );
-XPCOMUtils.defineLazyScriptGetter(
-  this,
-  "gProfiles",
-  "chrome://browser/content/browser-profiles.js"
-);
+ChromeUtils.defineLazyGetter(this, "gProfiles", () => {
+  let { BrowserProfiles } = ChromeUtils.importESModule(
+    "moz-src:///browser/components/profiles/BrowserProfiles.sys.mjs"
+  );
+  return BrowserProfiles.forWindow(window);
+});
 
 // lazy service getters
 
@@ -463,7 +447,7 @@ ChromeUtils.defineLazyGetter(this, "PopupNotifications", () => {
       return (
         (urlBarEdited && gURLBar.focused) ||
         (gURLBar.getAttribute("pageproxystate") != "valid" &&
-          gBrowser.selectedBrowser._awaitingSetURI) ||
+          gBrowser.selectedBrowser.awaitingSetURI) ||
         shouldSuppressPopupNotifications()
       );
     };
@@ -548,6 +532,13 @@ ChromeUtils.defineLazyGetter(this, "Win7Features", () => {
       }
     },
   };
+});
+
+ChromeUtils.defineLazyGetter(this, "CustomizationHandler", () => {
+  let { CustomizationHandler: Handler } = ChromeUtils.importESModule(
+    "moz-src:///browser/components/customizableui/BrowserCustomization.sys.mjs"
+  );
+  return new Handler(window);
 });
 
 ChromeUtils.defineLazyGetter(this, "gRestoreLastSessionObserver", () => {
@@ -2663,7 +2654,11 @@ var XULBrowserWindow = {
     _aTotalProgress
   ) {
     if (FullZoom.updateBackgroundTabs) {
-      FullZoom.onLocationChange(gBrowser.currentURI, true);
+      FullZoom.onLocationChange(
+        gBrowser.currentURI,
+        true,
+        gBrowser.selectedBrowser
+      );
     }
 
     // Docshell should normally take care of hiding the tooltip, but we need to do it
@@ -3289,15 +3284,11 @@ var gUIDensity = {
   handleEvent(event) {
     if (event.type == "resize") {
       // Window size only affects the resolved density through auto-compact,
-      // which applies only under nova when the user hasn't explicitly chosen a
-      // uidensity value. When it can't apply, a resize can't change the
-      // density, so skip update() entirely: this listener runs on every resize
-      // event, and doing per-resize work there regressed tresize (bug
-      // 2049353).
-      if (
-        !this.novaEnabled ||
-        Services.prefs.prefHasUserValue(this.uiDensityPref)
-      ) {
+      // which applies only when the user hasn't explicitly chosen a uidensity
+      // value. When it can't apply, a resize can't change the density, so skip
+      // update() entirely: this listener runs on every resize event, and doing
+      // per-resize work there regressed tresize (bug 2049353).
+      if (Services.prefs.prefHasUserValue(this.uiDensityPref)) {
         return;
       }
       this.update();
@@ -3417,16 +3408,13 @@ var gUIDensity = {
 
   getCurrentDensity() {
     // Automatically override the uidensity to touch in tablet mode. This
-    // happens when the density is automatic (the nova "Automatic" option, i.e.
-    // no explicit uidensity value) regardless of the browser.touchmode.auto
-    // pref, or when browser.touchmode.auto is set and the configured density is
-    // normal. The pref is the standard density's "use touch spacing for tablet
-    // mode" checkbox, so it must not override an explicit compact or touch
-    // choice.
+    // happens when the density is automatic (i.e. no explicit uidensity value)
+    // regardless of the browser.touchmode.auto pref, or when
+    // browser.touchmode.auto is set and the configured density is normal. The
+    // pref is the standard density's "use touch spacing for tablet mode"
+    // checkbox, so it must not override an explicit compact or touch choice.
     if (this._inTabletMode()) {
-      const isAutomatic =
-        this.novaEnabled &&
-        !Services.prefs.prefHasUserValue(this.uiDensityPref);
+      const isAutomatic = !Services.prefs.prefHasUserValue(this.uiDensityPref);
       const normalWithAutoTouch =
         Services.prefs.getIntPref(this.uiDensityPref) == this.MODE_NORMAL &&
         Services.prefs.getBoolPref(this.autoTouchModePref);
@@ -3434,10 +3422,9 @@ var gUIDensity = {
         return { mode: this.MODE_TOUCH, overridden: true };
       }
     }
-    // Under nova, auto-compact in small windows, but only when the user
-    // hasn't explicitly chosen a uidensity value.
+    // Auto-compact in small windows, but only when the user hasn't explicitly
+    // chosen a uidensity value.
     if (
-      this.novaEnabled &&
       !Services.prefs.prefHasUserValue(this.uiDensityPref) &&
       this._shouldAutoCompact()
     ) {
@@ -3513,13 +3500,6 @@ var gUIDensity = {
   },
 };
 
-XPCOMUtils.defineLazyPreferenceGetter(
-  gUIDensity,
-  "novaEnabled",
-  "browser.nova.enabled",
-  false
-);
-
 const DynamicShortcutTooltip = {
   nodeToTooltipMap: {
     "bookmarks-menu-button": "bookmarksMenuButton.tooltip",
@@ -3564,36 +3544,39 @@ const DynamicShortcutTooltip = {
   },
 
   getText(nodeId) {
-    if (!this.cache.has(nodeId) && nodeId in this.nodeToTooltipMap) {
-      let strId = this.nodeToTooltipMap[nodeId];
-      let args = [];
-      let shouldCache = true;
-      if (nodeId in this.nodeToShortcutMap) {
-        let shortcutId = this.nodeToShortcutMap[nodeId];
-        let shortcut = document.getElementById(shortcutId);
-        if (shortcut) {
-          let prettyShortcut = ShortcutUtils.prettifyShortcut(shortcut);
-          args.push(prettyShortcut);
-          if (!prettyShortcut) {
-            shouldCache = false;
-          }
-        }
-      }
-      let string = gNavigatorBundle.getFormattedString(strId, args);
-      if (shouldCache) {
-        this.cache.set(nodeId, string);
-      }
-      return string;
+    if (!(nodeId in this.nodeToTooltipMap)) {
+      return "";
     }
-    return this.cache.get(nodeId);
+    let args = [];
+    if (nodeId in this.nodeToShortcutMap) {
+      let shortcut = document.getElementById(this.nodeToShortcutMap[nodeId]);
+      if (shortcut) {
+        if (!ShortcutUtils.hasShortcut(shortcut)) {
+          // These tooltips all show the shortcut, so a node whose key has none
+          // uses its own name instead.
+          let node = document.getElementById(nodeId);
+          return (
+            node.getAttribute("aria-label") || node.getAttribute("label") || ""
+          );
+        }
+        args.push(ShortcutUtils.prettifyShortcut(shortcut));
+      }
+    }
+    return gNavigatorBundle.getFormattedString(
+      this.nodeToTooltipMap[nodeId],
+      args
+    );
   },
 
+  /**
+   * @param {XULPopupElement} aTooltip
+   * @returns {boolean} Whether there is text to show.
+   */
   updateText(aTooltip) {
-    let nodeId = aTooltip.triggerNode.id;
-    aTooltip.setAttribute("label", this.getText(nodeId));
+    let text = this.getText(aTooltip.triggerNode.id);
+    aTooltip.setAttribute("label", text);
+    return !!text;
   },
-
-  cache: new Map(),
 };
 
 /*
@@ -5109,6 +5092,11 @@ var ConfirmationHint = {
       MozXULElement.insertFTLIfNeeded("browser/ipProtection.ftl");
     }
 
+    // Smart Window digest strings are still in preview.
+    if (messageId === "confirmation-hint-digest-updated") {
+      MozXULElement.insertFTLIfNeeded("preview/aiWindow.ftl");
+    }
+
     document.l10n.setAttributes(this._message, messageId, l10nArgs);
     if (descriptionId) {
       document.l10n.setAttributes(this._description, descriptionId);
@@ -5125,10 +5113,10 @@ var ConfirmationHint = {
       this._panel.classList.add("with-checkmark");
     }
 
-    // The timeout value used here allows the panel to stay open for
-    // 3s after the text transition (duration=120ms) has finished.
-    // If there is a description, we show for 6s after the text transition.
-    this._duration = showDescription ? 6000 : 3000;
+    // The panel stays open for the visible duration after the text transition
+    // has finished, or twice as long if there is a description.
+    let visibleDuration = this.getMotionDuration("duration-visible");
+    this._duration = showDescription ? visibleDuration * 2 : visibleDuration;
 
     if (this._panel.state == "open") {
       // A hint is already showing: openPopup below would be a no-op and no
@@ -5167,9 +5155,29 @@ var ConfirmationHint = {
    */
   _startAutoHideTimer() {
     this._animationBox.setAttribute("animate", "true");
-    this._timerID = setTimeout(() => {
-      this._panel.hidePopup(true);
-    }, this._duration + 120);
+    this._timerID = setTimeout(
+      () => {
+        this._panel.hidePopup(true);
+      },
+      this._duration + this.getMotionDuration("duration-enter")
+    );
+  },
+
+  /**
+   * Returns the value in milliseconds of a --confirmation-hint-motion-* token.
+   *
+   * @param {string} name
+   *        The token name without the --confirmation-hint-motion- prefix.
+   * @returns {number}
+   */
+  getMotionDuration(name) {
+    return (
+      parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue(
+          `--confirmation-hint-motion-${name}`
+        )
+      ) || 0
+    );
   },
 
   _reset() {

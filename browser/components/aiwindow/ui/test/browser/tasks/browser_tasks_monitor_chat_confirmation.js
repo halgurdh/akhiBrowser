@@ -3,24 +3,13 @@
 
 "use strict";
 
-/* import-globals-from ../head_monitor_chat.js */
-Services.scriptloader.loadSubScript(
-  new URL("../head_monitor_chat.js", getRootDirectory(gTestPath)).href,
-  this
-);
-
 add_setup(setupMonitorButton);
 
 describe("Watch task confirmation in chat", () => {
-  let chat;
+  const chat = useWatchableChat();
 
   beforeEach(async () => {
-    chat = await openWatchableChat();
     await runWatchCommand(chat, "new posts");
-  });
-
-  afterEach(async () => {
-    await chat.cleanup();
   });
 
   it("confirms the daily schedule picked on the card", async () => {

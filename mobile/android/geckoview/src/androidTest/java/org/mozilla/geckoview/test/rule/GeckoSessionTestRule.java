@@ -7,15 +7,16 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.fail;
 
+import android.annotation.SuppressLint;
 import android.app.Instrumentation;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Point;
 import android.graphics.SurfaceTexture;
-import android.location.Criteria;
 import android.location.Location;
 import android.location.LocationManager;
+import android.location.provider.ProviderProperties;
 import android.os.SystemClock;
 import android.util.Log;
 import android.util.Pair;
@@ -364,10 +365,10 @@ public class GeckoSessionTestRule implements TestRule {
     void invoke(T delegate) throws Throwable;
   }
 
-  /*
-   * If the value here is true, content crashes will be ignored. If false, the test will
-   * be failed immediately if a content crash occurs. This is also the case when
-   * {@link IgnoreCrash} is not present.
+  /**
+   * If the value here is true, content crashes will be ignored. If false, the test will be failed
+   * immediately if a content crash occurs. This is also the case when {@link IgnoreCrash} is not
+   * present.
    */
   @Target(ElementType.METHOD)
   @Retention(RetentionPolicy.RUNTIME)
@@ -672,6 +673,11 @@ public class GeckoSessionTestRule implements TestRule {
      * restorePrefs() use the harness default timeout, not a test's {@link TimeoutMillis}.
      */
     public void setPrefs(final @NonNull Map<String, ?> prefs) {
+      setPrefs(prefs, false);
+    }
+
+    public void setPrefs(
+        final @NonNull Map<String, ?> prefs, final boolean waitForContentClassifier) {
       mOldPrefs =
           (JSONObject)
               webExtensionApiCall(
@@ -695,6 +701,7 @@ public class GeckoSessionTestRule implements TestRule {
 
                     args.put("oldPrefs", existingPrefs);
                     args.put("newPrefs", newPrefs);
+                    args.put("waitForContentClassifier", waitForContentClassifier);
                   },
                   env.getDefaultTimeoutMillis());
     }
@@ -2312,6 +2319,8 @@ public class GeckoSessionTestRule implements TestRule {
     }
 
     /** Adds a mock location provider that can have locations manually set. */
+    // Same values as the Criteria constants that releases before API 31 take.
+    @SuppressLint("InlinedApi")
     @SuppressWarnings("deprecation")
     private void addMockLocationProvider() {
       // Ensures that only one location provider with this name exists
@@ -2325,8 +2334,8 @@ public class GeckoSessionTestRule implements TestRule {
           false,
           false,
           false,
-          Criteria.POWER_LOW,
-          Criteria.ACCURACY_FINE);
+          ProviderProperties.POWER_USAGE_LOW,
+          ProviderProperties.ACCURACY_FINE);
       locationManager.setTestProviderEnabled(mockProviderName, true);
       isActiveTestProvider = true;
     }
@@ -2398,6 +2407,8 @@ public class GeckoSessionTestRule implements TestRule {
      * Posts the set location to the system location manager. If @{@link #doContinuallyPost} is
      * true, the location will be posted every 2s by an executor, otherwise will post once.
      */
+    // A steady rate is deliberate: the mock provider must keep reporting a location every 2s.
+    @SuppressLint("DiscouragedApi")
     public void postLocation() {
       if (!isActiveTestProvider) {
         throw new IllegalStateException("The mock test provider is not active.");
@@ -2629,6 +2640,26 @@ public class GeckoSessionTestRule implements TestRule {
         args -> {
           args.put("pid", pid);
         });
+  }
+
+  /**
+   * Wait until the parent process has the accessible of the session's top-level remote document,
+   * for the given URL and with at least one child.
+   *
+   * @param session Session whose document to wait for.
+   * @param url URL of the document.
+   * @return The child count of the document accessible.
+   */
+  public int waitForTopLevelRemoteAccessibleDoc(
+      final @NonNull GeckoSession session, final @NonNull String url) {
+    return ((Number)
+            webExtensionApiCall(
+                session,
+                "WaitForTopLevelRemoteAccessibleDoc",
+                args -> {
+                  args.put("url", url);
+                }))
+        .intValue();
   }
 
   public boolean getActive(final @NonNull GeckoSession session) {
@@ -3139,6 +3170,16 @@ public class GeckoSessionTestRule implements TestRule {
    */
   public void setPrefsUntilTestEnd(final @NonNull Map<String, ?> prefs) {
     mTestScopeDelegates.setPrefs(prefs);
+  }
+
+  /**
+   * Like {@link #setPrefsUntilTestEnd}, and also waits until the ContentClassifier has rebuilt its
+   * engines for the new prefs. Does not wait when content protection is disabled.
+   *
+   * @param prefs Map of pref names to values.
+   */
+  public void setPrefsUntilTestEndAndWaitForContentClassifier(final @NonNull Map<String, ?> prefs) {
+    mTestScopeDelegates.setPrefs(prefs, true);
   }
 
   /**

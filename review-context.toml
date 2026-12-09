@@ -157,7 +157,7 @@ load = [
 
 [[rules]]
 name = "Android"
-description = "Android conventions and principles"
+description = "Guidance for reviewing code in Android modules"
 when = { any_file = { include = [
   "mobile/android/**",
 ], ext = [
@@ -167,7 +167,7 @@ when = { any_file = { include = [
   ".yaml",
 ] } }
 load = [
-  { type = "file", path = ".agents/skills/android/SKILL.md" },
+  { type = "file", path = "mobile/android/docs/review/code-review.md" },
 ]
 
 # Media: Triggered when a patch touches dom/media source code.
@@ -225,4 +225,23 @@ when = { any_file = { include = [
 ] } }
 load = [
   { type = "file", path = ".claude/skills/perftest-review/references/checklist.md" },
+]
+
+# Taskgraph: transforms, kinds and taskgraph config. Scripts, docker images and tests are excluded.
+[[rules]]
+name = "Taskgraph"
+description = "Review guidance for gecko_taskgraph and android_taskgraph transforms, kind YAML and taskgraph config."
+when = { any_file = { include = [
+  "taskcluster/**",
+], exclude = [
+  "taskcluster/scripts/**",
+  "taskcluster/docker/**",
+  "taskcluster/test/**",
+  "taskcluster/**/test/**",
+], ext = [
+  ".py",
+  ".yml",
+] } }
+load = [
+  { type = "file", path = ".claude/skills/taskgraph-review/SKILL.md" },
 ]

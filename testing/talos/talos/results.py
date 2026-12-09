@@ -13,6 +13,7 @@ import csv
 import json
 import os
 import re
+from pathlib import Path
 
 from talos import filter, output, utils
 
@@ -49,9 +50,7 @@ class TalosResults:
             try:
                 _output = output.GraphserverOutput(self)
                 results = _output()
-                _output.output(
-                    "file://" + os.path.join(os.getcwd(), "results.out"), results
-                )
+                _output.output(f"file://{Path(os.getcwd(), 'results.out')}", results)
             except Exception:
                 pass
             fail_msg = str(e).replace("\n", "\nRETURN:")
@@ -80,7 +79,7 @@ class TestResults:
     def add(self, results, counter_results=None):
         """
         accumulate one cycle of results
-        - results : TalosResults instance or path to browser log
+        - results : raw browser log output (string) for one cycle
         - counter_results : counters accumulated for this cycle
         """
 
@@ -115,10 +114,10 @@ class Results:
     def filter(self, testname, filters):
         """
         filter the results set;
-        applies each of the filters in order to the results data
-        filters should be callables that take a list
+        applies the ignore* filters first, then the other filters
+        filters are filter.Filter objects (see filter.prepare)
         the last filter should return a scalar (float or int)
-        returns a list of [[data, page], ...]
+        returns a list of [[{"filtered": value, "value": value}, page], ...]
         """
         retval = []
         for result in self.results:
@@ -179,7 +178,8 @@ class TsResults(Results):
         self.results = []
         index = 0
 
-        # Case where one test iteration may report multiple event values i.e. ts_paint
+        # Legacy case where one test iteration reports multiple event values as
+        # JSON (firstpaint/userready); no current test does this
         if string.startswith("{"):
             jsonResult = json.loads(string)
             result = {"runs": {}}
@@ -224,7 +224,7 @@ class PageloaderResults(Results):
 
     def __init__(self, string, counter_results=None, format_pagename=True):
         """
-        - string : string of relevent part of browser dump
+        - string : string of relevant part of browser dump
         - counter_results : counter results dictionary
         """
 
@@ -324,7 +324,10 @@ class BrowserLogResults:
         global_counters=None,
     ):
         """
-        - shutdown : whether to record shutdown results or not
+        - results_raw : raw browser log output (string)
+        - format_pagename : whether to shorten page URLs to page names
+        - counter_results : counters accumulated for this cycle
+        - global_counters : xperf counters, accumulated across cycles
         """
 
         self.counter_results = counter_results
@@ -457,7 +460,7 @@ class BrowserLogResults:
             return
 
         filename = "etl_output_thread_stats.csv"
-        if not os.path.exists(filename):
+        if not Path(filename).exists():
             raise utils.TalosError(
                 f"Error: we are looking for xperf results file {filename},"
                 " and didn't find it"
@@ -490,7 +493,7 @@ class BrowserLogResults:
 
         if set(mainthread_counters).intersection(counter_results.keys()):
             filename = "etl_output.csv"
-            if not os.path.exists(filename):
+            if not Path(filename).exists():
                 raise utils.TalosError(
                     "Error: we are looking for xperf results file"
                     f" {filename}, and didn't find it"
@@ -530,8 +533,8 @@ class BrowserLogResults:
 
         # we want to measure mtio on xperf runs.
         # this will be shoved into the xperf results as we ignore those
-        SCRIPT_DIR = os.path.abspath(os.path.realpath(os.path.dirname(__file__)))
-        filename = os.path.join(SCRIPT_DIR, "mainthread_io.json")
+        SCRIPT_DIR = os.path.realpath(Path(__file__).parent)
+        filename = Path(SCRIPT_DIR, "mainthread_io.json")
         try:
             contents = open(filename).read()
             counter_results.setdefault("mainthreadio", []).append(contents)

@@ -4,7 +4,6 @@
 
 """output formats for Talos"""
 
-# NOTE: we have a circular dependency with output.py when we import results
 import simplejson as json
 from mozlog import get_proxy_logger
 
@@ -248,7 +247,7 @@ class Output:
 
     @classmethod
     def JS_Metric(cls, val_list):
-        """v8 benchmark score"""
+        """kraken benchmark score: sum of the subtest values"""
         results = [i for i, j in val_list]
         return sum(results)
 

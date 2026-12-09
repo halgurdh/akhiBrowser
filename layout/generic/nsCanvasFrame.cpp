@@ -60,7 +60,8 @@ nsresult nsCanvasFrame::CreateAnonymousContent(
   Document* doc = mContent->OwnerDoc();
 
   // Create a default tooltip element for system privileged documents.
-  if (XRE_IsParentProcess() && doc->NodePrincipal()->IsSystemPrincipal()) {
+  if (XRE_IsParentProcess() && doc->NodePrincipal()->IsSystemPrincipal() &&
+      !doc->IsStaticDocument()) {
     nsNodeInfoManager* nodeInfoManager = doc->NodeInfoManager();
     RefPtr<NodeInfo> nodeInfo = nodeInfoManager->GetNodeInfo(
         nsGkAtoms::tooltip, nullptr, kNameSpaceID_XUL, nsINode::ELEMENT_NODE);
@@ -435,6 +436,8 @@ void nsCanvasFrame::Reflow(nsPresContext* aPresContext,
     }
   }
 
+  const nsSize oldSize = GetSize();
+
   // Set our size up front, since some parts of reflow depend on it
   // being already set.  Note that the computed height may be
   // unconstrained; that's ok.  Consumers should watch out for that.
@@ -593,7 +596,7 @@ void nsCanvasFrame::Reflow(nsPresContext* aPresContext,
   }
 
   FinishReflowWithAbsoluteFrames(aPresContext, aDesiredSize, aReflowInput,
-                                 aStatus);
+                                 aStatus, Some(oldSize));
 
   NS_FRAME_TRACE_REFLOW_OUT("nsCanvasFrame::Reflow", aStatus);
 }

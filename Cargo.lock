@@ -57,9 +57,9 @@ dependencies = [
 
 [[package]]
 name = "aho-corasick"
-version = "1.1.0"
+version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f2135563fb5c609d2b2b87c1e8ce7bc41b0b45430fa9661f457981503dd5bf0"
+checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
 dependencies = [
  "memchr",
 ]
@@ -344,7 +344,7 @@ dependencies = [
 [[package]]
 name = "audioipc2"
 version = "0.6.0"
-source = "git+https://github.com/mozilla/audioipc?rev=ef46a7bd05032d1577208ff048d444cc7412c7b8#ef46a7bd05032d1577208ff048d444cc7412c7b8"
+source = "git+https://github.com/mozilla/audioipc?rev=4cdfa4137f26f1fe4f61985bc2b4636aafac930d#4cdfa4137f26f1fe4f61985bc2b4636aafac930d"
 dependencies = [
  "arrayvec",
  "ashmem",
@@ -370,7 +370,7 @@ dependencies = [
 [[package]]
 name = "audioipc2-client"
 version = "0.6.0"
-source = "git+https://github.com/mozilla/audioipc?rev=ef46a7bd05032d1577208ff048d444cc7412c7b8#ef46a7bd05032d1577208ff048d444cc7412c7b8"
+source = "git+https://github.com/mozilla/audioipc?rev=4cdfa4137f26f1fe4f61985bc2b4636aafac930d#4cdfa4137f26f1fe4f61985bc2b4636aafac930d"
 dependencies = [
  "audio_thread_priority",
  "audioipc2",
@@ -381,7 +381,7 @@ dependencies = [
 [[package]]
 name = "audioipc2-server"
 version = "0.6.0"
-source = "git+https://github.com/mozilla/audioipc?rev=ef46a7bd05032d1577208ff048d444cc7412c7b8#ef46a7bd05032d1577208ff048d444cc7412c7b8"
+source = "git+https://github.com/mozilla/audioipc?rev=4cdfa4137f26f1fe4f61985bc2b4636aafac930d#4cdfa4137f26f1fe4f61985bc2b4636aafac930d"
 dependencies = [
  "audio_thread_priority",
  "audioipc2",
@@ -631,6 +631,7 @@ dependencies = [
  "comedy",
  "guid_win",
  "lazy_static",
+ "log",
  "rand",
  "regex",
  "tempfile",
@@ -709,9 +710,9 @@ dependencies = [
 
 [[package]]
 name = "breakpad-symbols"
-version = "0.26.1"
+version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b544545512b213899840bb26f72cd13f9fb4c3de3dd5f8dc7219688f54aebe9"
+checksum = "2dae6ece2d0e62389d1b24953ee54da7e385cf56653324304afd6c89c4bc73b5"
 dependencies = [
  "async-trait",
  "cachemap2",
@@ -1236,7 +1237,7 @@ dependencies = [
 [[package]]
 name = "coreaudio-sys-utils"
 version = "0.1.0"
-source = "git+https://github.com/mozilla/cubeb-coreaudio-rs?rev=fea0321b47deec3d28a025336f379949d07b9945#fea0321b47deec3d28a025336f379949d07b9945"
+source = "git+https://github.com/mozilla/cubeb-coreaudio-rs?rev=927f495c2d28c43e4712bc2116003b468571e4aa#927f495c2d28c43e4712bc2116003b468571e4aa"
 dependencies = [
  "core-foundation-sys",
  "coreaudio-sys",
@@ -1292,7 +1293,8 @@ dependencies = [
 [[package]]
 name = "crash-context"
 version = "0.8.0"
-source = "git+https://github.com/rust-minidump/minidump-writer.git?rev=d5ec275ce1276947f09f205a581fe2b3cf90178f#d5ec275ce1276947f09f205a581fe2b3cf90178f"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3748e166981fa3ba9dc54ff950ad0ed5ca4aab4b73eae21d9f539659fe806e28"
 dependencies = [
  "cfg-if",
  "libc",
@@ -1308,7 +1310,7 @@ dependencies = [
  "mach2 0.6.0",
  "minidump-writer",
  "nix",
- "num-derive",
+ "num-derive 0.4.2",
  "num-traits",
  "rust_minidump_writer_linux",
  "windows-sys",
@@ -1327,7 +1329,7 @@ dependencies = [
  "mozannotation_server",
  "mozbuild",
  "nix",
- "num-derive",
+ "num-derive 0.4.2",
  "num-traits",
  "process_reader",
  "thiserror 2.0.12",
@@ -1559,27 +1561,27 @@ dependencies = [
 
 [[package]]
 name = "cubeb"
-version = "0.34.1"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31d8153c17a350ad13e7fbda5a13f6cd7160e41727c904c321b8fd44483710fc"
+checksum = "7a3864c2b842a9518f5ce26d5be4174bc8ea47abf49e0eec4c8c674ac9a95025"
 dependencies = [
  "cubeb-core",
 ]
 
 [[package]]
 name = "cubeb-backend"
-version = "0.34.1"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a4142b6c7b9cc47f0b5f6b8c4d0f07a1b4083460a748e4a10da5f68514409c9"
+checksum = "184d265d739a11a8a1f5dee5d1f43fe34d1fa61766a1a637773863e7f9a9bdee"
 dependencies = [
  "cubeb-core",
 ]
 
 [[package]]
 name = "cubeb-core"
-version = "0.34.1"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4a73f927bd4fa1a316b1364e7b09b3e240de7b66414a2da9a5d025b37e8ca5e"
+checksum = "7eb2da58ba31c93967271d309da2d7d79b22ff1f9dfb9803ac617217c8b07618"
 dependencies = [
  "bitflags 1.999.999",
  "cc",
@@ -1589,7 +1591,7 @@ dependencies = [
 [[package]]
 name = "cubeb-coreaudio"
 version = "0.1.0"
-source = "git+https://github.com/mozilla/cubeb-coreaudio-rs?rev=fea0321b47deec3d28a025336f379949d07b9945#fea0321b47deec3d28a025336f379949d07b9945"
+source = "git+https://github.com/mozilla/cubeb-coreaudio-rs?rev=927f495c2d28c43e4712bc2116003b468571e4aa#927f495c2d28c43e4712bc2116003b468571e4aa"
 dependencies = [
  "audio-mixer",
  "bitflags 2.10.0",
@@ -1599,6 +1601,7 @@ dependencies = [
  "libc",
  "mach2 0.4.999",
  "num-traits",
+ "objc2-av-foundation",
  "ringbuf",
  "triple_buffer",
  "whatsys",
@@ -1607,7 +1610,7 @@ dependencies = [
 [[package]]
 name = "cubeb-pulse"
 version = "0.5.0"
-source = "git+https://github.com/mozilla/cubeb-pulse-rs?rev=43e6ffe0dcaace8e02093abc738fb80cc93db8db#43e6ffe0dcaace8e02093abc738fb80cc93db8db"
+source = "git+https://github.com/mozilla/cubeb-pulse-rs?rev=2d9188726b7abeff324f94b659e5abc1051be537#2d9188726b7abeff324f94b659e5abc1051be537"
 dependencies = [
  "cubeb-backend",
  "pulse",
@@ -1618,9 +1621,9 @@ dependencies = [
 
 [[package]]
 name = "cubeb-sys"
-version = "0.34.1"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab47a6096fa88b4235602514a44441b855d6803bcb9a5987480a4ca18722d078"
+checksum = "7a4a35e3d82be21965b7bff55f7b271f1129d1e4bfd4c1fd42d08b890bd18363"
 dependencies = [
  "cmake",
  "pkg-config",
@@ -2179,11 +2182,9 @@ dependencies = [
  "backtrace",
  "env_logger",
  "error-support-macros",
- "glean",
- "glean-build",
- "glean-sym",
  "lazy_static",
  "log",
+ "metrics-support",
  "parking_lot",
  "tracing-subscriber",
  "tracing-support",
@@ -2632,9 +2633,9 @@ checksum = "28dd6caf6059519a65843af8fe2a3ae298b14b80179855aeb4adc2c1934ee619"
 
 [[package]]
 name = "framehop"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78a7d65f75e837647bf8b1594ad3b559a929ee9a58d956d9f46999749957b6b9"
+checksum = "6f54fe4785e899d4d6f43793b151c63c5647240fc630b005509d2614a939f693"
 dependencies = [
  "arrayvec",
  "cfg-if",
@@ -2950,11 +2951,10 @@ dependencies = [
 
 [[package]]
 name = "gimli"
-version = "0.32.3"
+version = "0.33.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
+checksum = "0bf7f043f89559805f8c7cacc432749b2fa0d0a0a9ee46ce47164ed5ba7f126c"
 dependencies = [
- "fallible-iterator",
  "stable_deref_trait",
 ]
 
@@ -3129,6 +3129,7 @@ dependencies = [
  "fxcontainers",
  "init_rust_components",
  "logins",
+ "metrics-support",
  "mozilla-central-workspace-hack",
  "rc_crypto",
  "relevancy",
@@ -3272,14 +3273,14 @@ dependencies = [
 name = "goblin"
 version = "0.8.999"
 dependencies = [
- "goblin 0.9.2",
+ "goblin 0.10.7",
 ]
 
 [[package]]
 name = "goblin"
-version = "0.9.2"
+version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53ab3f32d1d77146981dea5d6b1e8fe31eedcb7013e5e00d6ccd1259a4b4d923"
+checksum = "17582616a7718cca54cec18e534a76c7c4aec11a8b9a85695712f262fd15a4c8"
 dependencies = [
  "log",
  "plain",
@@ -4180,7 +4181,7 @@ dependencies = [
  "jxl_macros",
  "jxl_simd",
  "jxl_transforms",
- "num-derive",
+ "num-derive 0.4.2",
  "num-traits",
  "thiserror 2.0.12",
 ]
@@ -4575,6 +4576,7 @@ dependencies = [
  "interrupt-support",
  "jwcrypto",
  "lazy_static",
+ "metrics-support",
  "nss-as",
  "parking_lot",
  "rusqlite 0.37.0",
@@ -4806,6 +4808,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrics-support"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glean",
+ "glean-build",
+ "glean-sym",
+]
+
+[[package]]
 name = "midir"
 version = "0.10.3"
 source = "git+https://github.com/mozilla/midir.git?rev=54759f681f3b523e120d047adec2bb1a97152017#54759f681f3b523e120d047adec2bb1a97152017"
@@ -4857,16 +4869,16 @@ dependencies = [
 
 [[package]]
 name = "minidump"
-version = "0.26.1"
+version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a902ca21d9772a66d3d1b050b3436dcadb192694be01409e0219902dcf4bc1e8"
+checksum = "a03516f742a87e757019a3019707b38900663397d63cdb0442721c5dbd29ed6b"
 dependencies = [
  "debugid",
  "encoding_rs",
  "memmap2",
  "minidump-common",
  "num-traits",
- "procfs-core 0.17.999",
+ "procfs-core",
  "prost",
  "range-map",
  "scroll",
@@ -4895,13 +4907,13 @@ dependencies = [
 
 [[package]]
 name = "minidump-common"
-version = "0.26.1"
+version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e16d10087ae9e375bad7a40e8ef5504bc08e808ccc6019067ff9de42a84570f"
+checksum = "c8e6411f30cf59f8a4815820a9b5d0c38962a719f5c43f80f5afbb71e791af16"
 dependencies = [
  "bitflags 2.10.0",
  "debugid",
- "num-derive",
+ "num-derive 0.5.999",
  "num-traits",
  "range-map",
  "scroll",
@@ -4910,9 +4922,9 @@ dependencies = [
 
 [[package]]
 name = "minidump-unwind"
-version = "0.26.1"
+version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4aa8b7212f59c525f93c62457c54f9f9ac550316ee0e41f129b4b19165d5acd1"
+checksum = "4a98fe0ffc82b1f29b0f9510fceb345b90f87820cb7923b06a74280abee4a45f"
 dependencies = [
  "async-trait",
  "breakpad-symbols",
@@ -4928,8 +4940,9 @@ dependencies = [
 
 [[package]]
 name = "minidump-writer"
-version = "0.13.0"
-source = "git+https://github.com/rust-minidump/minidump-writer.git?rev=d5ec275ce1276947f09f205a581fe2b3cf90178f#d5ec275ce1276947f09f205a581fe2b3cf90178f"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad9b7869846828f227170c73c786a7d460f3f87566bfa52327a7be1acce65104"
 dependencies = [
  "bitflags 2.10.0",
  "byteorder",
@@ -4937,7 +4950,7 @@ dependencies = [
  "crash-context",
  "error-graph",
  "failspot",
- "goblin 0.9.2",
+ "goblin 0.10.7",
  "libc",
  "log",
  "mach2 0.6.0",
@@ -4945,7 +4958,7 @@ dependencies = [
  "minidump-common",
  "plain",
  "process-backend",
- "procfs-core 0.18.0",
+ "procfs-core",
  "scroll",
  "serde",
  "serde_json",
@@ -5460,8 +5473,8 @@ dependencies = [
 
 [[package]]
 name = "mtu"
-version = "0.4.1"
-source = "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1"
+version = "0.5.0"
+source = "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380"
 dependencies = [
  "cfg_aliases",
  "libc",
@@ -5481,8 +5494,6 @@ dependencies = [
 [[package]]
 name = "multiversion-macros"
 version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b093064383341eb3271f42e381cb8f10a01459478446953953c75d24bd339fc0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5505,7 +5516,7 @@ checksum = "a2983372caf4480544083767bf2d27defafe32af49ab4df3a0b7fc90793a3664"
 [[package]]
 name = "naga"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -5531,7 +5542,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "bytemuck",
  "hashbrown 0.17.1",
@@ -5542,8 +5553,8 @@ dependencies = [
 
 [[package]]
 name = "neqo-bin"
-version = "0.36.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1"
+version = "0.37.0"
+source = "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380"
 dependencies = [
  "cfg_aliases",
  "clap",
@@ -5570,8 +5581,8 @@ dependencies = [
 
 [[package]]
 name = "neqo-common"
-version = "0.36.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1"
+version = "0.37.0"
+source = "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380"
 dependencies = [
  "enum-map",
  "libc",
@@ -5588,8 +5599,8 @@ dependencies = [
 
 [[package]]
 name = "neqo-http3"
-version = "0.36.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1"
+version = "0.37.0"
+source = "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380"
 dependencies = [
  "enumset",
  "http",
@@ -5607,8 +5618,8 @@ dependencies = [
 
 [[package]]
 name = "neqo-qpack"
-version = "0.36.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1"
+version = "0.37.0"
+source = "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380"
 dependencies = [
  "neqo-common",
  "neqo-transport",
@@ -5619,8 +5630,8 @@ dependencies = [
 
 [[package]]
 name = "neqo-transport"
-version = "0.36.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1"
+version = "0.37.0"
+source = "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380"
 dependencies = [
  "enum-map",
  "enumset",
@@ -5640,8 +5651,8 @@ dependencies = [
 
 [[package]]
 name = "neqo-udp"
-version = "0.36.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1"
+version = "0.37.0"
+source = "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380"
 dependencies = [
  "cfg_aliases",
  "libc",
@@ -5830,10 +5841,10 @@ dependencies = [
 
 [[package]]
 name = "nss-rs"
-version = "0.16.2"
-source = "git+https://github.com/mozilla/nss-rs#bb8ed19e82679e613a636f530d15ddc823f1b040"
+version = "0.16.4"
+source = "git+https://github.com/mozilla/nss-rs#13b5a97c7c4a37761104d0bf26b12fc6e164b80f"
 dependencies = [
- "bindgen 0.72.999",
+ "bindgen 0.73.1",
  "derive_more",
  "enum-map",
  "log",
@@ -5843,7 +5854,7 @@ dependencies = [
  "serde_derive",
  "strum",
  "thiserror 2.0.12",
- "toml 0.9.999",
+ "toml 1.1.5+spec-1.1.0",
  "windows",
  "zeroize",
 ]
@@ -5906,6 +5917,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-derive"
+version = "0.5.999"
+dependencies = [
+ "num-derive 0.4.2",
+]
+
+[[package]]
 name = "num-integer"
 version = "0.1.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5949,6 +5967,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
 dependencies = [
  "objc2-encode",
+]
+
+[[package]]
+name = "objc2-av-foundation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0"
+dependencies = [
+ "bitflags 2.10.0",
+ "objc2",
+ "objc2-foundation",
 ]
 
 [[package]]
@@ -6031,9 +6060,9 @@ dependencies = [
 
 [[package]]
 name = "object"
-version = "0.36.4"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "084f1a5821ac4c651660a94a7153d27ac9d8a53736203f58b31945ded098070a"
+checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
 dependencies = [
  "memchr",
 ]
@@ -6361,13 +6390,12 @@ dependencies = [
  "dogear",
  "error-support",
  "glean",
- "glean-build",
- "glean-sym",
  "icu_casemap",
  "idna",
  "interrupt-support",
  "lazy_static",
  "memchr",
+ "metrics-support",
  "parking_lot",
  "percent-encoding",
  "rusqlite 0.37.0",
@@ -6529,8 +6557,9 @@ dependencies = [
 
 [[package]]
 name = "process-backend"
-version = "0.1.0"
-source = "git+https://github.com/rust-minidump/minidump-writer.git?rev=d5ec275ce1276947f09f205a581fe2b3cf90178f#d5ec275ce1276947f09f205a581fe2b3cf90178f"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78fe6baaed512146d05698a616c4ca10d3b8a057654a07ce723f76bf2367bd14"
 dependencies = [
  "libc",
  "postcard",
@@ -6542,7 +6571,8 @@ dependencies = [
 [[package]]
 name = "process-reader"
 version = "0.1.0"
-source = "git+https://github.com/rust-minidump/minidump-writer.git?rev=d5ec275ce1276947f09f205a581fe2b3cf90178f#d5ec275ce1276947f09f205a581fe2b3cf90178f"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3024e1803f4b8c40cca8c1955243410354cb4d67f053af9210147416a7265535"
 dependencies = [
  "libc",
  "serde",
@@ -6552,7 +6582,7 @@ dependencies = [
 name = "process_reader"
 version = "0.1.0"
 dependencies = [
- "goblin 0.9.2",
+ "goblin 0.10.7",
  "libc",
  "log",
  "mach2 0.6.0",
@@ -6572,13 +6602,6 @@ dependencies = [
  "nserror",
  "winapi",
  "xpcom",
-]
-
-[[package]]
-name = "procfs-core"
-version = "0.17.999"
-dependencies = [
- "procfs-core 0.18.0",
 ]
 
 [[package]]
@@ -6628,9 +6651,9 @@ dependencies = [
 
 [[package]]
 name = "prost"
-version = "0.13.5"
+version = "0.14.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2796faa41db3ec313a31f7624d9286acf277b52de526150b7e69f3debf891ee5"
+checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
 dependencies = [
  "bytes",
  "prost-derive",
@@ -6638,12 +6661,12 @@ dependencies = [
 
 [[package]]
 name = "prost-derive"
-version = "0.13.5"
+version = "0.14.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a56d757972c98b346a9b766e3f02746cde6dd1cd1d1d563472929fdd74bec4d"
+checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.14.999",
+ "itertools 0.15.0",
  "proc-macro2",
  "quote",
  "syn",
@@ -6652,7 +6675,7 @@ dependencies = [
 [[package]]
 name = "pulse"
 version = "0.3.0"
-source = "git+https://github.com/mozilla/cubeb-pulse-rs?rev=43e6ffe0dcaace8e02093abc738fb80cc93db8db#43e6ffe0dcaace8e02093abc738fb80cc93db8db"
+source = "git+https://github.com/mozilla/cubeb-pulse-rs?rev=2d9188726b7abeff324f94b659e5abc1051be537#2d9188726b7abeff324f94b659e5abc1051be537"
 dependencies = [
  "bitflags 2.10.0",
  "pulse-ffi",
@@ -6661,7 +6684,7 @@ dependencies = [
 [[package]]
 name = "pulse-ffi"
 version = "0.1.0"
-source = "git+https://github.com/mozilla/cubeb-pulse-rs?rev=43e6ffe0dcaace8e02093abc738fb80cc93db8db#43e6ffe0dcaace8e02093abc738fb80cc93db8db"
+source = "git+https://github.com/mozilla/cubeb-pulse-rs?rev=2d9188726b7abeff324f94b659e5abc1051be537#2d9188726b7abeff324f94b659e5abc1051be537"
 dependencies = [
  "libc",
 ]
@@ -6701,7 +6724,6 @@ dependencies = [
  "mozbuild",
  "mozilla-central-workspace-hack",
  "serde_json",
- "tempfile",
  "thiserror 2.0.12",
  "url",
  "windows-sys",
@@ -7298,18 +7320,18 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "scroll"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ab8598aa408498679922eff7fa985c25d58a90771bd6be794434c5277eab1a6"
+checksum = "c1257cd4248b4132760d6524d6dda4e053bc648c9070b960929bf50cfb1e7add"
 dependencies = [
  "scroll_derive",
 ]
 
 [[package]]
 name = "scroll_derive"
-version = "0.12.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f81c2fde025af7e69b1d1420531c8a8811ca898919db177141a85313b1cb932"
+checksum = "ed76efe62313ab6610570951494bdaa81568026e0318eaa55f167de70eeea67d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7345,7 +7367,6 @@ version = "0.26.0"
 dependencies = [
  "bitflags 2.10.0",
  "cssparser",
- "derive_more",
  "hashbrown 0.17.1",
  "log",
  "new_debug_unreachable",
@@ -7424,10 +7445,11 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.149"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
  "indexmap",
  "itoa",
  "memchr",
@@ -7859,7 +7881,7 @@ dependencies = [
  "mozbuild",
  "new_debug_unreachable",
  "nsstring",
- "num-derive",
+ "num-derive 0.4.2",
  "num-integer",
  "num-traits",
  "num_cpus",
@@ -8134,7 +8156,7 @@ checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
 [[package]]
 name = "test-fixture"
 version = "0.1.0"
-source = "git+https://github.com/mozilla/nss-rs#bb8ed19e82679e613a636f530d15ddc823f1b040"
+source = "git+https://github.com/mozilla/nss-rs#13b5a97c7c4a37761104d0bf26b12fc6e164b80f"
 dependencies = [
  "log",
  "nss-rs",
@@ -8328,13 +8350,6 @@ dependencies = [
 [[package]]
 name = "toml"
 version = "0.5.999"
-dependencies = [
- "toml 1.1.5+spec-1.1.0",
-]
-
-[[package]]
-name = "toml"
-version = "0.9.999"
 dependencies = [
  "toml 1.1.5+spec-1.1.0",
 ]
@@ -8759,8 +8774,6 @@ dependencies = [
 [[package]]
 name = "uniffi_internal_macros"
 version = "0.32.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f4bad017164375d99450d70495014810d15a84ba9da6ed14b9628b1424223ba"
 dependencies = [
  "anyhow",
  "indexmap",
@@ -9324,7 +9337,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -9360,7 +9373,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9368,7 +9381,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9376,7 +9389,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9384,7 +9397,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-remote"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "raw-window-handle",
  "serde",
@@ -9398,7 +9411,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-remote-types"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "bitflags 2.10.0",
  "hashbrown 0.17.1",
@@ -9410,7 +9423,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -9439,6 +9452,7 @@ dependencies = [
  "range-alloc",
  "raw-window-handle",
  "raw-window-metal",
+ "scopeguard",
  "smallvec",
  "static_assertions",
  "thiserror 2.0.12",
@@ -9452,7 +9466,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "naga",
  "wgpu-types",
@@ -9461,7 +9475,7 @@ dependencies = [
 [[package]]
 name = "wgpu-sync"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "cfg-if",
  "lock_api",
@@ -9472,7 +9486,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=4fe54b0207a2ec7e0d65af900b1218b3c1529699#4fe54b0207a2ec7e0d65af900b1218b3c1529699"
+source = "git+https://github.com/gfx-rs/wgpu?rev=bce463b5194ae1b28e05c1b7afc90af586df9210#bce463b5194ae1b28e05c1b7afc90af586df9210"
 dependencies = [
  "bitflags 2.10.0",
  "bytemuck",

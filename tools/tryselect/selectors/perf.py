@@ -5,7 +5,6 @@
 import copy
 import itertools
 import json
-import os
 import pathlib
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
@@ -16,7 +15,13 @@ from mozbuild.base import MozbuildObject
 from mozversioncontrol import get_repository_object
 
 from ..lando import get_lando_instance_id
-from ..push import generate_try_task_config, push_to_try
+from ..push import (
+    generate_try_task_config,
+    get_treeherder_repo,
+    get_try_remote,
+    push_to_try,
+    should_push_to_vcs,
+)
 from ..util.fzf import (
     FZF_NOT_FOUND,
     build_base_cmd,
@@ -36,8 +41,8 @@ from .perfselector.perfcomparators import get_comparator
 from .perfselector.perfpushinfo import PerfPushInfo
 from .perfselector.utils import LogProcessor
 
-here = os.path.abspath(os.path.dirname(__file__))
-build = MozbuildObject.from_environment(cwd=here)
+here = pathlib.Path(__file__).absolute().parent
+build = MozbuildObject.from_environment(cwd=str(here))
 vcs = get_repository_object(build.topsrcdir)
 
 cache_file = pathlib.Path(get_state_dir(), "try_perf_revision_cache.json")
@@ -47,22 +52,24 @@ PREVIEW_SCRIPT = pathlib.Path(
 
 PERFCOMPARE_BASE_URL = (
     "https://perf.compare/compare-results?"
-    "baseRev=%s&newRev=%s&baseRepo=try&newRepo=try&framework=%s"
+    "baseRev=%s&newRev=%s&baseRepo=%s&newRepo=%s&framework=%s"
 )
 PERFCOMPARE_BASE_URL_LANDO = (
     "https://perf.compare/compare-lando-results?"
     "landoInstance=%s&baseLando=%s&newLando=%s&baseRepo=try&newRepo=try&framework=%s"
 )
-TREEHERDER_TRY_BASE_URL = "https://treeherder.mozilla.org/jobs?repo=try&revision=%s"
+PERFCOMPARE_REPOS = {"try", "firefox-dev"}
+TREEHERDER_BASE_URL = "https://treeherder.mozilla.org/jobs?repo=%s&revision=%s"
 TREEHERDER_TRY_LANDO_BASE_URL = (
     "https://treeherder.mozilla.org/jobs?repo=try&landoInstance=%s&landoCommitID=%s"
 )
+TREEHERDER_ALERT_SUMMARY_URL = "https://treeherder.mozilla.org/perfherder/alerts?id=%s"
 TREEHERDER_ALERT_TASKS_URL = (
     "https://treeherder.mozilla.org/api/performance/alertsummary-tasks/?id=%s"
 )
 
-# Prevent users from running more than 300 tests at once. It's possible, but
-# it's more likely that a query is broken and is selecting far too much.
+# Prevent users from running more than this many tests at once. It's possible,
+# but it's more likely that a query is broken and is selecting far too much.
 MAX_PERF_TASKS = 600
 
 # Name of the base category with no variants applied to it
@@ -78,6 +85,12 @@ class InvalidCategoryException(Exception):
     pass
 
 
+class UnsupportedRepoException(Exception):
+    """Thrown when pushing to a repo that perf.compare doesn't support."""
+
+    pass
+
+
 class InvalidRegressionDetectorQuery(Exception):
     """Thrown when the detector query produces anything other than 1 task."""
 
@@ -89,7 +102,6 @@ class PerfParser(CompareParser):
     common_groups = ["push", "preset"]
     task_configs = [
         "artifact",
-        "browsertime",
         "build-car",
         "disable-pgo",
         "env",
@@ -888,7 +900,7 @@ class PerfParser(CompareParser):
                 # If this app has no restriction flag, it means we should select it
                 # as much as possible and not negate it. However, if specific apps were requested,
                 # we should allow the negation to proceed since a `negation` field
-                # was provided (checked above), assuming this app was requested.
+                # was provided (checked above), unless this app was requested.
                 requested_apps = kwargs.get("requested_apps", [])
                 if requested_apps and app.value in requested_apps:
                     # Apps were requested, and this was is included
@@ -980,7 +992,8 @@ class PerfParser(CompareParser):
     def set_categories_for_test(full_task_set_path, tests):
         """Parses the full task set to find all tasks that run this test.
 
-        Returns a new category for the test to replace our existing ones.
+        Replaces the existing categories with one category per test, and
+        returns the set of task labels that run any of the tests.
         """
         print("Searching for requested tests in the generated tasks...")
         with full_task_set_path.open() as f:
@@ -1062,7 +1075,7 @@ class PerfParser(CompareParser):
 
         :param selected_tasks list: The list of tasks selected by the user
         :param base_commit str: The base commit to search
-        :return: a tuple (base_revision_treeherder, date) if found, else (None, None))
+        :return: the cached base_revision_treeherder if found, else None
         """
         today = datetime.now()
         expired_date = (today - timedelta(weeks=2)).strftime("%Y-%m-%d")
@@ -1102,6 +1115,7 @@ class PerfParser(CompareParser):
                 # mechanism to avoid mixing them up
                 if (
                     push.get("lando", False) == (not push_to_vcs)
+                    and push.get("repo", "try") == PerfParser.push_info.repo
                     and set(selected_tasks) <= set(push["tasks"])
                     and push.get("lando_instance", "")
                     == PerfParser.determine_lando_instance(push_to_vcs)
@@ -1115,7 +1129,7 @@ class PerfParser(CompareParser):
 
         :param selected_tasks list: The list of tasks selected by the user
         :param base_commit str: The base commit to save
-        :param base_revision_treeherder str: The base revision of treeherder to save
+        :param push_to_vcs bool: True if the pushes bypass Lando.
         :return: None
         """
         today = datetime.now().strftime("%Y-%m-%d")
@@ -1128,6 +1142,7 @@ class PerfParser(CompareParser):
                 else PerfParser.push_info.base_revision
             ),
             "lando": not push_to_vcs,
+            "repo": PerfParser.push_info.repo,
             "lando_instance": (
                 PerfParser.push_info.lando_instance if not push_to_vcs else ""
             ),
@@ -1167,8 +1182,6 @@ class PerfParser(CompareParser):
             PerfParser.push_info.base_revision
             or PerfParser.push_info.base_lando_commit_id
         ):
-            # Reset updated since we no longer need to worry
-            # about failing while we're on a base commit
             env["PERF_BASE_REVISION"] = str(
                 PerfParser.push_info.base_lando_commit_id
                 or PerfParser.push_info.base_revision
@@ -1249,7 +1262,10 @@ class PerfParser(CompareParser):
             selected_categories_msg = f"{selected_categories_msg[:200]}...\n...{selected_categories_msg[200:]}"
         msg = f"Perf selections={selected_categories_msg} \nQueries={json.dumps(queries, indent=4)}"
         if alert_summary_id:
-            msg = f"Perf alert summary id={alert_summary_id}"
+            msg = (
+                f"Perf alert summary id={alert_summary_id}\n"
+                f"Alert summary: {TREEHERDER_ALERT_SUMMARY_URL % alert_summary_id}"
+            )
 
         new_commit_message = msg
         base_commit_message = msg
@@ -1345,7 +1361,7 @@ class PerfParser(CompareParser):
                     PerfParser.push_info.base_lando_commit_id = lando_commit_id
                 else:
                     with redirect_stdout(log_processor):
-                        push_to_try(
+                        push_data = push_to_try(
                             "perf-again",
                             f"{base_commit_message}",
                             metrics,
@@ -1360,7 +1376,9 @@ class PerfParser(CompareParser):
                             push_to_vcs=True,
                         )
 
-                    PerfParser.push_info.base_revision = log_processor.revision
+                    PerfParser.push_info.base_revision = (push_data or {}).get(
+                        "revision"
+                    ) or log_processor.revision
 
                 if use_cache:
                     PerfParser.save_revision_treeherder(
@@ -1403,7 +1421,7 @@ class PerfParser(CompareParser):
                 PerfParser.push_info.new_lando_commit_id = lando_commit_id
             else:
                 with redirect_stdout(log_processor):
-                    push_to_try(
+                    push_data = push_to_try(
                         "perf",
                         f"{new_commit_message}",
                         metrics,
@@ -1419,7 +1437,9 @@ class PerfParser(CompareParser):
                         push_to_vcs=True,
                     )
 
-                PerfParser.push_info.new_revision = log_processor.revision
+                PerfParser.push_info.new_revision = (push_data or {}).get(
+                    "revision"
+                ) or log_processor.revision
 
         finally:
             comparator_obj.teardown()
@@ -1678,6 +1698,17 @@ def run(**kwargs):
     # Make sure the categories are following
     # the rules we've setup
     PerfParser.run_category_checks()
+
+    remote = get_try_remote(not kwargs.get("dry_run", False))
+    kwargs["push_to_vcs"] = kwargs.get("push_to_vcs") or should_push_to_vcs(remote)
+    if kwargs["push_to_vcs"] and remote:
+        PerfParser.push_info.repo = get_treeherder_repo(remote)
+        if PerfParser.push_info.repo not in PERFCOMPARE_REPOS:
+            raise UnsupportedRepoException(
+                f"perf.compare doesn't support pushes to {remote}, use one of: "
+                f"{', '.join(sorted(PERFCOMPARE_REPOS))}"
+            )
+
     PerfParser.check_cached_revision([])
     PerfParser.run(
         profile=kwargs
@@ -1696,6 +1727,7 @@ def run(**kwargs):
 
     # Provide link to perfherder for comparisons now
     if not kwargs.get("single_run", False) and not kwargs.get("dry_run", False):
+        repo = PerfParser.push_info.repo
         perfcompare_url = (
             PERFCOMPARE_BASE_URL % PerfParser.push_info.get_perfcompare_settings()
         )
@@ -1715,9 +1747,13 @@ def run(**kwargs):
         print("*          2 commits/try-runs were created...         *")
         print("*******************************************************")
 
-        original_try_url = TREEHERDER_TRY_BASE_URL % PerfParser.push_info.base_revision
-        local_change_try_url = (
-            TREEHERDER_TRY_BASE_URL % PerfParser.push_info.new_revision
+        original_try_url = TREEHERDER_BASE_URL % (
+            repo,
+            PerfParser.push_info.base_revision,
+        )
+        local_change_try_url = TREEHERDER_BASE_URL % (
+            repo,
+            PerfParser.push_info.new_revision,
         )
         if not kwargs.get("push_to_vcs"):
             original_try_url = TREEHERDER_TRY_LANDO_BASE_URL % (

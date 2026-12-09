@@ -1630,7 +1630,7 @@ bool WarpBuilder::build_LoopHead(BytecodeLocation loc) {
   //
   //    LoopHead
   //    ...
-  //    JumpIfTrue/Goto to LoopHead
+  //    Goto to LoopHead
 
   if (hasTerminatedBlock()) {
     // The whole loop is unreachable.
@@ -1713,10 +1713,6 @@ bool WarpBuilder::buildTestOp(BytecodeLocation loc) {
     }
   }
 
-  if (loc.isBackedge()) {
-    return buildTestBackedge(loc);
-  }
-
   JSOp op = loc.getOp();
   BytecodeLocation target1 = loc.next();
   BytecodeLocation target2 = loc.getJumpTarget();
@@ -1763,40 +1759,6 @@ bool WarpBuilder::buildTestOp(BytecodeLocation loc) {
 
   setTerminatedBlock();
   return true;
-}
-
-bool WarpBuilder::buildTestBackedge(BytecodeLocation loc) {
-  MOZ_ASSERT(loc.is(JSOp::JumpIfTrue));
-  MOZ_ASSERT(loopDepth() > 0);
-
-  MDefinition* value = current->pop();
-
-  BytecodeLocation loopHead = loc.getJumpTarget();
-  MOZ_ASSERT(loopHead.is(JSOp::LoopHead));
-
-  BytecodeLocation successor = loc.next();
-
-  // We can finish the loop now. Use the loophead pc instead of the current pc
-  // because the stack depth at the start of that op matches the current stack
-  // depth (after popping our operand).
-  MBasicBlock* pred = current;
-  if (!startNewBlock(current, loopHead)) {
-    return false;
-  }
-
-  MTest* test = MTest::New(alloc(), value, /* ifTrue = */ current,
-                           /* ifFalse = */ nullptr);
-  pred->end(test);
-
-  if (const auto* typesSnapshot = getOpSnapshot<WarpPolymorphicTypes>(loc)) {
-    test->setObservedTypes(typesSnapshot->list());
-  }
-
-  if (!addPendingEdge(successor, pred, MTest::FalseBranchIndex)) {
-    return false;
-  }
-
-  return buildBackedge();
 }
 
 bool WarpBuilder::build_JumpIfFalse(BytecodeLocation loc) {
@@ -1989,6 +1951,11 @@ bool WarpBuilder::build_ToAsyncIter(BytecodeLocation loc) {
   current->add(ins);
   current->push(ins);
   return resumeAfter(ins, loc);
+}
+
+bool WarpBuilder::build_CloneObject(BytecodeLocation loc) {
+  MDefinition* val = current->pop();
+  return buildIC(loc, CacheKind::CloneObject, {val});
 }
 
 bool WarpBuilder::build_ToPropertyKey(BytecodeLocation loc) {
@@ -2726,13 +2693,18 @@ bool WarpBuilder::build_CheckThisReinit(BytecodeLocation loc) {
 bool WarpBuilder::build_Generator(BytecodeLocation loc) {
   MOZ_ASSERT(usesEnvironmentChain());
 
-  MDefinition* callee = getCallee();
   MDefinition* environmentChain = current->environmentChain();
-  MDefinition* argsObj = info().needsArgsObj() ? current->argumentsObject()
-                                               : constant(Int32Value(0));
 
-  MGenerator* generator =
-      MGenerator::New(alloc(), callee, environmentChain, argsObj);
+  MInstruction* generator;
+  if (script_->isModule()) {
+    MDefinition* module = constant(ObjectValue(*script_->module()));
+    generator = MModuleGenerator::New(alloc(), module, environmentChain);
+  } else {
+    MDefinition* callee = getCallee();
+    MDefinition* argsObj = info().needsArgsObj() ? current->argumentsObject()
+                                                 : constant(NullValue());
+    generator = MGenerator::New(alloc(), callee, environmentChain, argsObj);
+  }
 
   current->add(generator);
   current->push(generator);
@@ -4215,6 +4187,15 @@ bool WarpBuilder::buildIC(BytecodeLocation loc, CacheKind kind,
       current->push(ins);
       return resumeAfter(ins, loc);
     }
+    case CacheKind::CloneObject: {
+      // We don't currently support Ion ICs for CloneObject.
+      MOZ_ASSERT(numInputs == 1);
+      auto* ins = MCloneObject::New(alloc(), getInput(0),
+                                    GET_UINT8(loc.toRawBytecode()));
+      current->add(ins);
+      current->push(ins);
+      return resumeAfter(ins, loc);
+    }
     case CacheKind::LazyConstant:
     case CacheKind::ToBool:
     case CacheKind::Call:
@@ -4253,6 +4234,7 @@ bool WarpBuilder::buildBailoutForColdIC(BytecodeLocation loc, CacheKind kind) {
     case CacheKind::GetIterator:
     case CacheKind::NewArray:
     case CacheKind::NewObject:
+    case CacheKind::CloneObject:
     case CacheKind::Lambda:
       resultType = MIRType::Object;
       break;

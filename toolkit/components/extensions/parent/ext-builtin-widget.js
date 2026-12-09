@@ -61,6 +61,7 @@ this.builtinWidget = class extends ExtensionAPI {
     WidgetManager.register({
       id: extension.id,
       name: extension.name,
+      description: extension.manifest.description,
       src: options.page,
       sizes: options.sizes,
       defaultSize: options.default_size,
@@ -80,6 +81,18 @@ this.builtinWidget = class extends ExtensionAPI {
     }
     if (!isAppShutdown) {
       WidgetManager.unregister(extension.id);
+    }
+  }
+
+  /**
+   * Clears the widget prefs of an uninstalled extension.
+   *
+   * @param {string} id - the id of the uninstalled extension
+   */
+  static onUninstall(id) {
+    // Called for every uninstalled extension, not only widget extensions.
+    if (WidgetManager.hasWidgetPreferences(id)) {
+      WidgetManager.cleanupPrefs(id);
     }
   }
 };

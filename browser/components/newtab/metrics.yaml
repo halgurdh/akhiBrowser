@@ -15,7 +15,7 @@ newtab:
     type: string
     description: >
       The application's locale as of when newtab's TelemetryFeed was init.
-      Comes from `Services.local.appLocaleAsBCP47`.
+      Comes from `Services.local.appLocale`.
       Looks like `en-US`.
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1766887
@@ -634,6 +634,31 @@ newtab:
     expires: never
     extra_keys:
       newtab_visit_id: *newtab_visit_id
+    send_in_pings:
+      - newtab
+
+  widgets_custom_widgets_click:
+    type: event
+    description: >
+      Recorded when the user clicks one of the two buttons in the customize
+      panel's widgets subpanel that open the Custom Widgets sidebar.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2098992
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2098992
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - npypchenko@mozilla.com
+    expires: never
+    extra_keys:
+      newtab_visit_id: *newtab_visit_id
+      button:
+        type: string
+        description: >
+          The button clicked: create_widget is "Create a widget", shown when
+          the user has no custom widgets; manage_custom_widgets is "Manage
+          custom widgets", shown when they have at least one custom widget.
     send_in_pings:
       - newtab
 
@@ -1641,6 +1666,57 @@ newtab:
           Type of error encountered (e.g., load_error, network_error, timeout).
         type: string
       widget_variant: *widget_variant
+    send_in_pings:
+      - newtab
+
+  widgets_merino_result:
+    type: dual_labeled_counter
+    description: >
+      Merino requests from New Tab widgets, by request and result. Requests
+      that aren't sent, because the widget used its cache or has no endpoint,
+      aren't counted, and neither are requests replaced by a newer one.
+      Clients whose requests fail retry sooner, so compare the share of
+      clients with errors rather than raw counts.
+    dual_labels:
+      key:
+        description: >
+          Which request it was. `weather_location_search` is sent as the user
+          types, so one search can add several counts. `weather_geolocation`
+          looks up where the user is, and `weather_location_detect` turns that
+          into a city.
+        labels:
+          - weather_report
+          - weather_forecast
+          - weather_location_search
+          - weather_location_detect
+          - weather_geolocation
+          - picture_of_the_day
+          - framed_widgets
+      category:
+        description: >
+          How the request ended. `success` means the widget could use the
+          response and `no_suggestion` means it couldn't (empty, unreadable or
+          incomplete), which for `weather_location_search` includes no matches.
+          `network_error` is any other failure without a 4xx or 5xx status,
+          such as being offline.
+        labels:
+          - success
+          - no_suggestion
+          - timeout
+          - network_error
+          - http_4xx
+          - http_5xx
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2093851
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2093851
+    data_sensitivity:
+      - technical
+      - interaction
+    notification_emails:
+      - jbrown@mozilla.com
+      - sdowne@mozilla.com
+    expires: never
     send_in_pings:
       - newtab
 

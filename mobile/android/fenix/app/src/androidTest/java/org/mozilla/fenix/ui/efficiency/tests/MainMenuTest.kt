@@ -55,7 +55,6 @@ class MainMenuTest : BaseTest() {
         PromptAbuserDetector.validationsEnabled = true
     }
 
-    // Converted from legacy MainMenuTest.verifyTheBookmarksMainMenuItemTest
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3080137
     @SmokeTest
     @Test
@@ -126,11 +125,11 @@ class MainMenuTest : BaseTest() {
         on.browserPage
             .navigateToPage(testPage.url.toString())
             .mozClick(HomeSelectors.MAIN_MENU_BUTTON_UIAUTOMATOR)
-            .mozClick(MainMenuSelectors.BOOKMARK_THIS_PAGE_BUTTON)
+            .mozClick(BOOKMARK_THIS_PAGE_BUTTON)
             .mozClick(BrowserPageSelectors.SNACKBAR_ACTION_BUTTON)
         on.bookmarks
             .mozVerifyElementsByGroup(BookmarksSelectors.Group.EDIT_BOOKMARKS_VIEW)
-            .mozClick(BookmarksSelectors.DELETE_BOOKMARK_BUTTON)
+            .mozClick(DELETE_BOOKMARK_BUTTON)
         on.browserPage.mozClick(HomeSelectors.MAIN_MENU_BUTTON_UIAUTOMATOR)
         on.mainMenu.mozVerifyElementsByGroup(MainMenuSelectors.Group.BOOKMARK_ACTIONS)
     }
@@ -186,7 +185,7 @@ class MainMenuTest : BaseTest() {
         val pdfPage = mockWebServer.pdfFormAsset
 
         on.browserPage.navigateToPage(pdfPage.url.toString())
-        on.mainMenu.navigateToPage().mozVerifyElementIsNotEnabled(MainMenuSelectors.DESKTOP_SITE_BUTTON)
+        on.mainMenu.navigateToPage().mozVerifyElementIsNotEnabled(DESKTOP_SITE_BUTTON)
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3080139
@@ -380,7 +379,7 @@ class MainMenuTest : BaseTest() {
             .navigateToPage(firstWebPage.url.toString())
             .navigateToPage(nextWebPage.url.toString(), forceNavigation = true)
 
-        on.mainMenu.navigateToPage().mozLongClick(MainMenuSelectors.BACK_BUTTON)
+        on.mainMenu.navigateToPage().mozLongClick(BACK_BUTTON)
 
         on.tabHistory
             .mozVerify(TabHistorySelectors.TAB_HISTORY_LIST)
@@ -399,11 +398,11 @@ class MainMenuTest : BaseTest() {
             .navigateToPage(firstWebPage.url.toString())
             .navigateToPage(nextWebPage.url.toString(), forceNavigation = true)
 
-        on.mainMenu.navigateToPage().mozClick(MainMenuSelectors.BACK_BUTTON)
+        on.mainMenu.navigateToPage().mozClick(BACK_BUTTON)
 
         on.browserPage.navigateToPage()
 
-        on.mainMenu.navigateToPage().mozLongClick(MainMenuSelectors.FORWARD_BUTTON)
+        on.mainMenu.navigateToPage().mozLongClick(FORWARD_BUTTON)
         on.tabHistory
             .mozVerify(TabHistorySelectors.TAB_HISTORY_LIST)
             .mozVerify(TabHistorySelectors.TAB_HISTORY_ITEM(nextWebPage.url.toString()))
@@ -426,7 +425,6 @@ class MainMenuTest : BaseTest() {
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3080134
-    // Converted from legacy MainMenuTest.verifyTheExtensionsMainMenuListTest
     @SmokeTest
     @Test
     fun verifyTheExtensionsMainMenuListTest() {

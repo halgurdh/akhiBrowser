@@ -29,6 +29,7 @@ import org.mozilla.fenix.home.recentvisits.controller.RecentVisitsController
 import org.mozilla.fenix.home.search.HomeSearchController
 import org.mozilla.fenix.home.sessioncontrol.DefaultSessionControlController
 import org.mozilla.fenix.home.sessioncontrol.SessionControlInteractor
+import org.mozilla.fenix.home.sports.LiveMatchRefreshSource
 import org.mozilla.fenix.home.sports.SportsWidgetController
 import org.mozilla.fenix.home.termsofuse.PrivacyNoticeBannerController
 import org.mozilla.fenix.home.toolbar.ToolbarController
@@ -163,9 +164,35 @@ class SessionControlInteractorTest {
     }
 
     @Test
+    fun `WHEN onSportsWidgetShareClicked is called THEN handleSportsWidgetShareClicked is called`() {
+        interactor.onSportsWidgetShareClicked("FA Cup")
+        verify { sportsWidgetController.handleSportsWidgetShareClicked("FA Cup") }
+    }
+
+    @Test
     fun `WHEN onSportsWidgetRemoveClicked is called THEN handleSportsWidgetRemoved is called`() {
         interactor.onSportsWidgetRemoveClicked()
         verify { sportsWidgetController.handleSportsWidgetRemoved() }
+    }
+
+    @Test
+    fun `WHEN onSportsWidgetFullCalendarClicked is called THEN handleSportsWidgetFullCalendarClicked is called`() {
+        interactor.onSportsWidgetFullCalendarClicked()
+        verify { sportsWidgetController.handleSportsWidgetFullCalendarClicked() }
+    }
+
+    @Test
+    fun `WHEN onSportsWidgetShown is called THEN handleSportsWidgetShown is called`() {
+        interactor.onSportsWidgetShown()
+        verify { sportsWidgetController.handleSportsWidgetShown() }
+    }
+
+    @Test
+    fun `WHEN onSportsWidgetRefreshClicked is called THEN handleSportsWidgetRefreshClicked is called`() {
+        interactor.onSportsWidgetRefreshClicked(LiveMatchRefreshSource.LIVE_MATCH_CARD_ERROR_BUTTON)
+        verify {
+            sportsWidgetController.handleSportsWidgetRefreshClicked(LiveMatchRefreshSource.LIVE_MATCH_CARD_ERROR_BUTTON)
+        }
     }
 
     @Test
@@ -222,6 +249,15 @@ class SessionControlInteractorTest {
         val topSite: TopSite = mockk()
         interactor.onTopSiteLongClicked(topSite)
         verify { topSiteController.handleTopSiteLongClicked(topSite) }
+    }
+
+    @Test
+    fun `WHEN save top site is called THEN handle the save action in the controller`() {
+        val topSite = TopSite.Pinned(id = 1L, title = "Mozilla", url = "mozilla.org", createdAt = 0L)
+
+        interactor.onSaveTopSite(topSite = topSite, title = "Firefox", url = "firefox.com")
+
+        verify { topSiteController.handleSaveTopSite(topSite = topSite, title = "Firefox", url = "firefox.com") }
     }
 
     @Test

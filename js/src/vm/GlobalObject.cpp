@@ -186,12 +186,18 @@ bool GlobalObject::skipDeselectedConstructor(JSContext* cx, JSProtoKey key) {
 #ifdef ENABLE_WASM_TYPE_REFLECTIONS
     case JSProto_WasmFunction:
 #endif
-#ifdef ENABLE_WASM_JSPI
-    case JSProto_WasmSuspending:
-    case JSProto_SuspendError:
-#endif
     case JSProto_WasmException:
       return false;
+    case JSProto_WasmSuspending:
+    case JSProto_SuspendError:
+#ifdef ENABLE_WASM_JSPI
+      return false;
+#else
+      // With ENABLE_WASM_JSPI off, no existing caller passes these values in.
+      // But we can still get here via manually supplying them, since the enums
+      // exist. Safely skip, rather than crash in default case.
+      return true;
+#endif
 
 #ifdef JS_HAS_INTL_API
     case JSProto_Intl:
@@ -303,6 +309,12 @@ bool GlobalObject::resolveConstructor(JSContext* cx,
   // Class spec must have a constructor defined.
   if (!clasp->specDefined()) {
     return true;
+  }
+
+  // Interrupt handlers must not add properties to globals in the interrupted
+  // compartment.
+  if (clasp->specShouldDefineConstructor()) {
+    MOZ_RELEASE_ASSERT(!global->compartment()->handlingInterrupt());
   }
 
   bool isObjectOrFunction = key == JSProto_Function || key == JSProto_Object;
@@ -1055,6 +1067,7 @@ void GlobalObjectData::trace(JSTracer* trc, GlobalObject* global) {
   TraceEdge(trc, &boundFunctionShapeWithDefaultProto,
             "global-bound-function-shape");
   TraceEdge(trc, &regExpShapeWithDefaultProto, "global-regexp-shape");
+  TraceEdge(trc, &promiseShapeWithDefaultProto, "global-promise-shape");
 
   regExpRealm.trace(trc);
 

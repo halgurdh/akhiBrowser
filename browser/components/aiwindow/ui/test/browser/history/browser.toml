@@ -1,0 +1,16 @@
+# Smart Window history menu, commands, thumbnails and recent chats tests.
+[DEFAULT]
+support-files = [
+  "head.js",
+  "../head-common.js",
+]
+
+["browser_aiwindow_history_menu.js"]
+
+["browser_smartwindow_history_commands.js"]
+
+["browser_smartwindow_history_thumbnails.js"]
+
+["browser_smartwindow_history_thumbnails_telemetry.js"]
+
+["browser_smartwindow_recentchats.js"]

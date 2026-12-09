@@ -5,6 +5,7 @@
 package org.mozilla.fenix.helpers
 
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.runBlocking
 import mozilla.components.feature.sitepermissions.SitePermissionsRules
 import mozilla.components.lib.crash.store.CrashReportOption
@@ -48,6 +49,7 @@ class FeatureSettingsHelperDelegate : FeatureSettingsHelper {
             hasSeenShakeToSummarizeToolbarCfr = settings.shakeToSummarizeToolbarCfrShown,
             shouldUseExpandedToolbar = settings.shouldUseExpandedToolbar,
             isTabStripEnabled = settings.isTabStripEnabled,
+            isTabGroupsStripEnabled = settings.tabGroupsStripEnabled,
             nativeShareSheetEnabled = settings.nativeShareSheetEnabled,
             showVoiceSearchInDisplayToolbar = settings.showVoiceSearchInDisplayToolbar,
             isHomepageTrendingRecentSearchEnabled = settings.enableHomepageTrendingRecentSearch,
@@ -58,6 +60,8 @@ class FeatureSettingsHelperDelegate : FeatureSettingsHelper {
             isGoogleLensIntegrationUserEnabled = settings.googleLensIntegrationUserEnabled,
             isFxSuggestEnabled = settings.enableFxSuggest,
             showAddressBarInFocusMode = settings.showAddressBarInFocusMode,
+            isTrendingSearchSuggestionsEnabled = settings.trendingSearchSuggestionsEnabled,
+            shouldShowSearchSuggestionsInPrivate = settings.shouldShowSearchSuggestionsInPrivate,
             crashReportOption = settings.crashReportOption(),
         )
 
@@ -84,6 +88,7 @@ class FeatureSettingsHelperDelegate : FeatureSettingsHelper {
     override var hasSeenShakeToSummarizeToolbarCfr: Boolean by updatedFeatureFlags::hasSeenShakeToSummarizeToolbarCfr
     override var shouldUseExpandedToolbar: Boolean by updatedFeatureFlags::shouldUseExpandedToolbar
     override var isTabStripEnabled: Boolean by updatedFeatureFlags::isTabStripEnabled
+    override var isTabGroupsStripEnabled: Boolean by updatedFeatureFlags::isTabGroupsStripEnabled
     override var nativeShareSheetEnabled: Boolean by updatedFeatureFlags::nativeShareSheetEnabled
     override var showVoiceSearchInDisplayToolbar: Boolean by updatedFeatureFlags::showVoiceSearchInDisplayToolbar
     override var isHomepageTrendingRecentSearchEnabled: Boolean by
@@ -96,6 +101,9 @@ class FeatureSettingsHelperDelegate : FeatureSettingsHelper {
     override var isGoogleLensIntegrationUserEnabled: Boolean by updatedFeatureFlags::isGoogleLensIntegrationUserEnabled
     override var isFxSuggestEnabled: Boolean by updatedFeatureFlags::isFxSuggestEnabled
     override var showAddressBarInFocusMode: Boolean by updatedFeatureFlags::showAddressBarInFocusMode
+    override var isTrendingSearchSuggestionsEnabled: Boolean by updatedFeatureFlags::isTrendingSearchSuggestionsEnabled
+    override var shouldShowSearchSuggestionsInPrivate: Boolean by
+        updatedFeatureFlags::shouldShowSearchSuggestionsInPrivate
     override var crashReportOption: CrashReportOption by updatedFeatureFlags::crashReportOption
 
     override fun applyFlagUpdates() {
@@ -133,6 +141,7 @@ class FeatureSettingsHelperDelegate : FeatureSettingsHelper {
         settings.shakeToSummarizeToolbarCfrShown = featureFlags.hasSeenShakeToSummarizeToolbarCfr
         settings.shouldUseExpandedToolbar = featureFlags.shouldUseExpandedToolbar
         settings.isTabStripEnabled = featureFlags.isTabStripEnabled
+        settings.tabGroupsStripEnabled = featureFlags.isTabGroupsStripEnabled
         settings.nativeShareSheetEnabled = featureFlags.nativeShareSheetEnabled
         settings.showVoiceSearchInDisplayToolbar = featureFlags.showVoiceSearchInDisplayToolbar
         settings.enableHomepageTrendingRecentSearch = featureFlags.isHomepageTrendingRecentSearchEnabled
@@ -140,6 +149,8 @@ class FeatureSettingsHelperDelegate : FeatureSettingsHelper {
         settings.migrateCollectionsToTabGroupsEnabled = featureFlags.isCollectionsToTabGroupsMigrationEnabled
         settings.hideCollectionsUi = featureFlags.isCollectionsUiHidden
         settings.showAddressBarInFocusMode = featureFlags.showAddressBarInFocusMode
+        settings.trendingSearchSuggestionsEnabled = featureFlags.isTrendingSearchSuggestionsEnabled
+        settings.shouldShowSearchSuggestionsInPrivate = featureFlags.shouldShowSearchSuggestionsInPrivate
         settings.crashReportChoice = featureFlags.crashReportOption.label
         settings.googleLensIntegrationEnabled = featureFlags.isGoogleLensIntegrationEnabled
         settings.googleLensIntegrationUserEnabled = featureFlags.isGoogleLensIntegrationUserEnabled
@@ -168,6 +179,7 @@ private data class FeatureFlags(
     var hasSeenShakeToSummarizeToolbarCfr: Boolean,
     var shouldUseExpandedToolbar: Boolean,
     var isTabStripEnabled: Boolean,
+    var isTabGroupsStripEnabled: Boolean,
     var nativeShareSheetEnabled: Boolean,
     var showVoiceSearchInDisplayToolbar: Boolean,
     var isHomepageTrendingRecentSearchEnabled: Boolean,
@@ -175,6 +187,8 @@ private data class FeatureFlags(
     var isCollectionsToTabGroupsMigrationEnabled: Boolean,
     var isCollectionsUiHidden: Boolean,
     var showAddressBarInFocusMode: Boolean,
+    var isTrendingSearchSuggestionsEnabled: Boolean,
+    var shouldShowSearchSuggestionsInPrivate: Boolean,
     var crashReportOption: CrashReportOption,
     var isGoogleLensIntegrationEnabled: Boolean,
     var isGoogleLensIntegrationUserEnabled: Boolean,
@@ -199,40 +213,38 @@ private fun setETPPolicy(policy: ETPPolicy) {
         // The following two cases update ETP in the same way "setStrictETP" does.
         STANDARD -> {
             Log.i(TAG, "setETPPolicy: Trying to set ETP policy to: \"Standard\"")
-            settings.preferences
-                .edit()
-                .putBoolean(
+            settings.preferences.edit(commit = true) {
+                putBoolean(
                     appContext.getPreferenceKey(R.string.pref_key_tracking_protection_strict_default),
                     false,
                 )
-                .putBoolean(
+                putBoolean(
                     appContext.getPreferenceKey(R.string.pref_key_tracking_protection_custom_option),
                     false,
                 )
-                .putBoolean(
+                putBoolean(
                     appContext.getPreferenceKey(R.string.pref_key_tracking_protection_standard_option),
                     true,
                 )
-                .commit()
+            }
             Log.i(TAG, "setETPPolicy: ETP policy was set to: \"Standard\"")
         }
         CUSTOM -> {
             Log.i(TAG, "setETPPolicy: Trying to set ETP policy to: \"Custom\"")
-            settings.preferences
-                .edit()
-                .putBoolean(
+            settings.preferences.edit(commit = true) {
+                putBoolean(
                     appContext.getPreferenceKey(R.string.pref_key_tracking_protection_strict_default),
                     false,
                 )
-                .putBoolean(
+                putBoolean(
                     appContext.getPreferenceKey(R.string.pref_key_tracking_protection_standard_option),
                     true,
                 )
-                .putBoolean(
+                putBoolean(
                     appContext.getPreferenceKey(R.string.pref_key_tracking_protection_custom_option),
                     true,
                 )
-                .commit()
+            }
             Log.i(TAG, "setETPPolicy: ETP policy was set to: \"Custom\"")
         }
     }

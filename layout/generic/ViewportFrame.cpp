@@ -10,6 +10,7 @@
 #include "mozilla/ViewportFrame.h"
 
 #include "MobileViewportManager.h"
+#include "StickyScrollContainer.h"
 #include "mozilla/AbsoluteContainingBlock.h"
 #include "mozilla/ComputedStyleInlines.h"
 #include "mozilla/DisplayPortUtils.h"
@@ -51,6 +52,19 @@ NS_IMPL_FRAMEARENA_HELPERS(ViewportFrame)
 NS_QUERYFRAME_HEAD(ViewportFrame)
   NS_QUERYFRAME_ENTRY(ViewportFrame)
 NS_QUERYFRAME_TAIL_INHERITING(nsContainerFrame)
+
+ViewportFrame::ViewportFrame(ComputedStyle* aStyle, nsPresContext* aPresContext,
+                             ClassID aID)
+    : nsContainerFrame(aStyle, aPresContext, aID) {}
+
+ViewportFrame::~ViewportFrame() = default;
+
+StickyScrollContainer& ViewportFrame::EnsureStickyContainer() {
+  if (!mStickyContainer) {
+    mStickyContainer = std::make_unique<StickyScrollContainer>(this);
+  }
+  return *mStickyContainer;
+}
 
 void ViewportFrame::Init(nsIContent* aContent, nsContainerFrame* aParent,
                          nsIFrame* aPrevInFlow) {
@@ -149,6 +163,13 @@ static void BuildDisplayListForTopLayerFrame(nsDisplayListBuilder* aBuilder,
   nsDisplayListBuilder::AutoBuildingDisplayList buildingForChild(
       aBuilder, aFrame, visible, dirty);
 
+  // Like nsIFrame::BuildDisplayListForChild does for other frames, mark the
+  // top layer frame as visible since we're painting it.
+  if (aBuilder->IsPaintingToWindow() && aFrame->TrackingVisibility() &&
+      aFrame->IsVisibleForPainting()) {
+    aFrame->PresShell()->EnsureFrameInApproximatelyVisibleList(aFrame);
+  }
+
   nsDisplayList list;
   aFrame->BuildDisplayListForStackingContext(aBuilder, &list);
   aList->AppendToTop(&list);
@@ -224,12 +245,13 @@ nsDisplayWrapList* ViewportFrame::BuildDisplayListForContentTopLayer(
 
   nsTArray<dom::Element*> topLayer = doc->GetTopLayer();
   for (dom::Element* elem : topLayer) {
-    nsIFrame* frame = elem->GetPrimaryFrame();
+    nsIFrame* frame = GetTopLayerFrameFor(elem);
     if (!frame) {
       continue;
     }
     if (frame->IsHiddenByContentVisibilityOnAnyAncestor(
-            nsIFrame::IncludeContentVisibility::Hidden)) {
+            nsIFrame::IncludeContentVisibility::Hidden) ||
+        frame->HasAnyStateBits(NS_FRAME_POSITION_VISIBILITY_HIDDEN)) {
       continue;
     }
 
@@ -272,6 +294,24 @@ nsDisplayWrapList* ViewportFrame::BuildDisplayListForContentTopLayer(
                                topLayerList);
 }
 
+nsIFrame* ViewportFrame::GetTopLayerFrameFor(dom::Element* aElement) const {
+  nsIFrame* primary = aElement->GetPrimaryFrame();
+  if (!primary || !IsPageContentFrame()) [[likely]] {
+    return primary;
+  }
+  if (nsLayoutUtils::IsProperAncestorFrame(this, primary)) {
+    // This is needed for absolute frames.
+    return primary;
+  }
+  // When paginated, fixed-pos top layer frames get replicated on each page.
+  for (nsIFrame* f : GetChildList(FrameChildListID::Absolute)) {
+    if (f->GetContent() == aElement) {
+      return f;
+    }
+  }
+  return nullptr;
+}
+
 nsDisplayWrapList*
 ViewportFrame::BuildDisplayListForViewTransitionsAndNACTopLayer(
     nsDisplayListBuilder* aBuilder) {
@@ -293,7 +333,7 @@ ViewportFrame::BuildDisplayListForViewTransitionsAndNACTopLayer(
   }
 
   if (dom::Element* container = doc->GetCustomContentContainer()) {
-    if (nsIFrame* frame = container->GetPrimaryFrame()) {
+    if (nsIFrame* frame = GetTopLayerFrameFor(container)) {
       MOZ_ASSERT(frame->StyleDisplay()->mTopLayer != StyleTopLayer::None,
                  "ua.css should ensure this");
       MOZ_ASSERT(frame->HasAnyStateBits(NS_FRAME_OUT_OF_FLOW));
@@ -368,38 +408,22 @@ bool ViewportFrame::ShouldCoverScrollbars(const nsIFrame* aKidFrame) {
 }
 
 nsRect ViewportFrame::GetContainingBlockAdjustedForScrollbars(
-    const ReflowInput& aReflowInput, const nsIFrame* aKidFrame) const {
-  MOZ_ASSERT(aReflowInput.mFrame == this,
-             "Caller should pass ViewportFrame's ReflowInput!");
-  MOZ_ASSERT(aKidFrame->GetParent() == this,
+    const nsSize& aSize, const nsIFrame* aKidFrame) const {
+  MOZ_ASSERT(!aKidFrame || aKidFrame->GetParent() == this,
              "aKidFrame should be ViewportFrame's child!");
 
-  const WritingMode wm = aReflowInput.GetWritingMode();
-
-  LogicalSize computedSize = aReflowInput.ComputedSize();
-  const nsPoint& origin = [&]() {
-    if (ShouldCoverScrollbars(aKidFrame)) {
-      return nsPoint();
-    }
-    // Get our prinicpal child frame and see if we're scrollable
-    nsIFrame* kidFrame = mFrames.FirstChild();
-    if (ScrollContainerFrame* scrollContainerFrame = do_QueryFrame(kidFrame)) {
+  nsRect rect(nsPoint(), aSize);
+  if (!aKidFrame || !ShouldCoverScrollbars(aKidFrame)) {
+    // Get our principal child frame and see if we're scrollable.
+    if (ScrollContainerFrame* scrollContainerFrame =
+            do_QueryFrame(mFrames.FirstChild())) {
       // Note: In ReflowInput::CalculateHypotheticalPosition(), we exclude the
       // scrollbar or scrollbar-gutter area when computing the offset to
       // ViewportFrame. Ensure the code there remains in sync with the logic
       // here.
-      LogicalMargin scrollbars(wm,
-                               scrollContainerFrame->GetActualScrollbarSizes());
-      computedSize.ISize(wm) =
-          std::max(0, aReflowInput.ComputedISize() - scrollbars.IStartEnd(wm));
-      computedSize.BSize(wm) =
-          std::max(0, aReflowInput.ComputedBSize() - scrollbars.BStartEnd(wm));
-      return nsPoint(scrollbars.Left(wm), scrollbars.Top(wm));
+      rect.Deflate(scrollContainerFrame->GetActualScrollbarSizes());
     }
-    return nsPoint();
-  }();
-
-  nsRect rect(origin, computedSize.GetPhysicalSize(wm));
+  }
   rect.SizeTo(AdjustViewportSizeForFixedPosition(rect));
 
   return rect;
@@ -474,6 +498,11 @@ void ViewportFrame::Reflow(nsPresContext* aPresContext,
   aDesiredSize.SetSize(wm, maxSize);
   aDesiredSize.SetOverflowAreasToDesiredBounds();
 
+  // Set our size again, since our height might have been unconstrained when we
+  // set it above. Some parts of the fixed-pos reflow below depend on it being
+  // set.
+  SetSize(aDesiredSize.PhysicalSize());
+
   if (HasAbsolutelyPositionedChildren()) {
     // Make a copy of the reflow input and change the computed block size to
     // reflect the available space for the fixed items
@@ -506,6 +535,10 @@ void ViewportFrame::Reflow(nsPresContext* aPresContext,
                                          absposStatus, cb, flags,
                                          /* aOverflowAreas = */ nullptr);
     aStatus.MergeCompletionStatusFrom(absposStatus);
+
+    if (StickyScrollContainer* ssc = GetStickyContainer()) {
+      ssc->UpdatePositions(nsPoint(), this);
+    }
   }
 
   if (mFrames.NotEmpty()) {

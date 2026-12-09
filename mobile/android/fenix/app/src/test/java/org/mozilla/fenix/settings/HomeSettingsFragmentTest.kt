@@ -209,26 +209,7 @@ internal class HomeSettingsFragmentTest {
     }
 
     @Test
-    fun `GIVEN the Wrexham widget feature is disabled WHEN accessing settings THEN the Wrexham widget setting is not visible`() {
-        every { appSettings.enableHomepageWrexhamWidget } returns false
-
-        activateFragment()
-
-        assertFalse(getWrexhamWidgetPreference().isVisible)
-    }
-
-    @Test
-    fun `GIVEN the Wrexham widget feature is enabled WHEN accessing settings THEN the Wrexham widget setting is visible`() {
-        every { appSettings.enableHomepageWrexhamWidget } returns true
-
-        activateFragment()
-
-        assertTrue(getWrexhamWidgetPreference().isVisible)
-    }
-
-    @Test
     fun `GIVEN the Wrexham widget was shown WHEN accessing settings THEN the Wrexham widget setting is visible and checked`() {
-        every { appSettings.enableHomepageWrexhamWidget } returns true
         every { appSettings.showHomepageWrexhamWidget } returns true
 
         activateFragment()
@@ -239,14 +220,12 @@ internal class HomeSettingsFragmentTest {
 
     @Test
     fun `WHEN toggling the Wrexham widget setting THEN customize home preference_toggled is recorded with the wrexham_widget key and the widget visibility is dispatched`() {
-        every { appSettings.enableHomepageWrexhamWidget } returns true
-
         activateFragment()
 
         assertTrue(getWrexhamWidgetPreference().isVisible)
         assertFalse(getWrexhamWidgetPreference().isChecked)
 
-        getWrexhamWidgetPreference().performClick()
+        toggleWrexhamWidgetPreference()
 
         assertTrue(getWrexhamWidgetPreference().isVisible)
         assertTrue(getWrexhamWidgetPreference().isChecked)
@@ -262,7 +241,7 @@ internal class HomeSettingsFragmentTest {
         }
         verify { appStore.dispatch(AppAction.SportsWidgetAction.VisibilityChanged(isVisible = true)) }
 
-        getWrexhamWidgetPreference().performClick()
+        toggleWrexhamWidgetPreference()
 
         assertTrue(getWrexhamWidgetPreference().isVisible)
         assertFalse(getWrexhamWidgetPreference().isChecked)
@@ -323,6 +302,12 @@ internal class HomeSettingsFragmentTest {
         homeSettingsFragment.findPreference(
             homeSettingsFragment.getPreferenceKey(R.string.pref_key_show_homepage_weather_widget)
         )!!
+
+    private fun toggleWrexhamWidgetPreference() =
+        getWrexhamWidgetPreference().run {
+            val newValue = !isChecked
+            if (callChangeListener(newValue)) isChecked = newValue
+        }
 
     private fun getWrexhamWidgetPreference(): SwitchPreferenceCompat =
         homeSettingsFragment.findPreference(

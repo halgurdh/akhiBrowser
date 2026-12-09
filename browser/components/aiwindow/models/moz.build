@@ -15,6 +15,7 @@ DIRS += [
 
 BROWSER_CHROME_MANIFESTS += [
     "tests/browser/browser.toml",
+    "tests/browser/stores/browser.toml",
     "tests/browser_eval/eval.toml",
 ]
 
@@ -39,6 +40,7 @@ MOZ_SRC_FILES += [
     "SmartWindowLocation.sys.mjs",
     "SmartWindowNavigationInfo.sys.mjs",
     "TelemetryManager.sys.mjs",
+    "TelemetryQueue.sys.mjs",
     "TelemetryUtils.sys.mjs",
     "TitleGeneration.sys.mjs",
     "TokenStreamParser.sys.mjs",

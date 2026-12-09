@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.content.Intent
@@ -649,7 +647,7 @@ class SettingsRobot {
             Log.i(TAG, "openAutofillSubMenu: Waiting for $waitingTime ms for the \"Autofill\" button to exist")
             val autofillButton =
                 mDevice.wait(
-                    Until.findObject(By.textContains(getStringResource(R.string.preferences_autofill))),
+                    Until.findObject(textContains(getStringResource(R.string.preferences_autofill))),
                     waitingTime,
                 ) ?: throw AssertionError("Autofill settings button not found after $waitingTime ms")
             Log.i(TAG, "openAutofillSubMenu: Trying to click the \"Autofill\" button")
@@ -861,12 +859,13 @@ class SettingsRobot {
         }
 
         fun openExperimentsMenu(
-            interact: SettingsSubMenuExperimentsRobot.() -> Unit
+            composeTestRule: ComposeTestRule,
+            interact: SettingsSubMenuExperimentsRobot.() -> Unit,
         ): SettingsSubMenuExperimentsRobot.Transition {
             scrollToElementByText("Nimbus Experiments")
             onView(withText(getStringResource(R.string.preferences_nimbus_experiments))).click()
 
-            SettingsSubMenuExperimentsRobot().interact()
+            SettingsSubMenuExperimentsRobot(composeTestRule).interact()
             return SettingsSubMenuExperimentsRobot.Transition()
         }
 

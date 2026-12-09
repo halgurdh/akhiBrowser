@@ -698,6 +698,23 @@ class Settings(
             default = true,
         )
 
+    /**
+     * Whether the promotional banner for the menu customization feature can still be shown. Turned off when the user
+     * dismisses the banner or customizes the menu.
+     */
+    var shouldShowCustomizeMenuBanner by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_show_customize_menu_banner),
+            default = true,
+        )
+
+    /** How many times the menu was shown with the menu customization promotional banner. */
+    var customizeMenuBannerViewCount by
+        intPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_customize_menu_banner_view_count),
+            default = 0,
+        )
+
     var defaultSearchEngineName by
         stringPreference(
             appContext.getPreferenceKey(R.string.pref_key_search_engine),
@@ -1147,13 +1164,6 @@ class Settings(
             }
         }
     }
-
-    /** Indicates if the user has enabled the inactive tabs feature. */
-    var inactiveTabsAreEnabled by
-        booleanPreference(
-            appContext.getPreferenceKey(R.string.pref_key_inactive_tabs),
-            default = true,
-        )
 
     /** Indicates if the user has completed successfully first translation. */
     var showFirstTimeTranslation: Boolean by
@@ -2015,6 +2025,14 @@ class Settings(
         )
 
     /**
+     * Whether the engine can fill a saved login without the user selecting it, e.g. when the page loads. Always false
+     * on Android Automotive OS, where the user has to authenticate before a password is filled, so logins can only be
+     * filled from the select login prompt.
+     */
+    val shouldAutofillLoginsWithoutPrompt: Boolean
+        get() = shouldAutofillLogins && !appContext.isAndroidAutomotiveAvailable()
+
+    /**
      * In Bug 1853113, we changed the type of [searchWidgetInstalled] from int to boolean without changing the pref key,
      * now we have to migrate users that were using the previous type int to the new one boolean. The migration will
      * only happens if pref_key_search_widget_installed is detected.
@@ -2132,30 +2150,59 @@ class Settings(
                 },
         )
 
-    var openLinksInYoutube by
+    var openLinksInVideoSharing by
         stringPreference(
-            key = appContext.getPreferenceKey(R.string.pref_key_open_links_in_youtube),
-            default = appContext.getString(R.string.pref_key_open_links_in_youtube_never),
+            key = appContext.getPreferenceKey(R.string.pref_key_open_links_in_video_sharing),
+            default = appContext.getString(R.string.pref_key_open_links_in_video_sharing_never),
         )
 
-    /** Check to see if we should open a YouTube link in the YouTube app */
-    fun shouldOpenYoutubeInApp(): Boolean {
-        return when (openLinksInYoutube) {
-            appContext.getString(R.string.pref_key_open_links_in_youtube_always) -> true
-            appContext.getString(R.string.pref_key_open_links_in_youtube_ask) -> true
+    /** Check to see if we should open a video sharing site link in its app */
+    fun shouldOpenVideoSharingInApp(): Boolean {
+        return when (openLinksInVideoSharing) {
+            appContext.getString(R.string.pref_key_open_links_in_video_sharing_always) -> true
+            appContext.getString(R.string.pref_key_open_links_in_video_sharing_ask) -> true
             else -> false
         }
     }
 
-    /** Check to see if we need to prompt the user before opening a YouTube link in the YouTube app */
-    fun shouldPromptOpenYoutubeInApp(): Boolean {
-        return openLinksInYoutube == appContext.getString(R.string.pref_key_open_links_in_youtube_ask)
+    /** Check to see if we need to prompt the user before opening a video sharing site link in its app */
+    fun shouldPromptOpenVideoSharingInApp(): Boolean {
+        return openLinksInVideoSharing == appContext.getString(R.string.pref_key_open_links_in_video_sharing_ask)
     }
 
-    /** Whether the in-development open links in YouTube app preference is revealed via secret settings. */
-    var openLinksInYoutubeFeatureEnabled by
+    /** Whether the Open Links in Video Sharing has been migrated. */
+    @VisibleForTesting
+    internal var hasMigratedOpenLinksInVideoSharing by
         booleanPreference(
-            key = appContext.getPreferenceKey(R.string.pref_key_open_links_in_youtube_feature_enabled),
+            key = appContext.getPreferenceKey(R.string.pref_key_open_links_in_video_sharing_migrated),
+            default = false,
+        )
+
+    /**
+     * Seeds [openLinksInVideoSharing] from the global [openLinksInExternalApp] once the feature is enabled. Only the
+     * "always" choice carries over; any other value is left unset. Never overwrites a value the user already set.
+     *
+     * @param isVideoSharingFeatureEnabled Whether the video sharing browser-first feature is enabled.
+     */
+    fun migrateOpenLinksInVideoSharingIfNeeded(isVideoSharingFeatureEnabled: Boolean) {
+        if (!isVideoSharingFeatureEnabled) return
+        if (hasMigratedOpenLinksInVideoSharing) return
+
+        val videoSharingKey = appContext.getPreferenceKey(R.string.pref_key_open_links_in_video_sharing)
+        if (
+            !preferences.contains(videoSharingKey) &&
+                openLinksInExternalApp == appContext.getString(R.string.pref_key_open_links_in_apps_always)
+        ) {
+            openLinksInVideoSharing = appContext.getString(R.string.pref_key_open_links_in_video_sharing_always)
+        }
+
+        hasMigratedOpenLinksInVideoSharing = true
+    }
+
+    /** Whether the in-development open links in video sharing sites preference is revealed via secret settings. */
+    var openLinksInVideoSharingFeatureEnabled by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_open_links_in_video_sharing_feature_enabled),
             default = false,
         )
 
@@ -2759,13 +2806,6 @@ class Settings(
             default = true,
         )
 
-    /** Indicates if the Homepage Wrexham Widget is enabled. */
-    var enableHomepageWrexhamWidget by
-        booleanPreference(
-            key = appContext.getPreferenceKey(R.string.pref_key_enable_homepage_wrexham_widget),
-            default = { FxNimbus.features.homepageWrexhamWidget.value().enabled },
-        )
-
     /** Indicates if the Homepage Wrexham Widget should be visible on the homepage. */
     var showHomepageWrexhamWidget by
         booleanPreference(
@@ -3356,6 +3396,20 @@ class Settings(
             default = false,
         )
 
+    /** The value of [isDefaultBrowser], and every change of it. */
+    val isDefaultBrowserFlow: Flow<Boolean> = callbackFlow {
+        val key = appContext.getPreferenceKey(R.string.pref_key_default_browser)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == null || changedKey == key) {
+                trySend(isDefaultBrowser)
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        send(isDefaultBrowser)
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+        .distinctUntilChanged()
+
     /** Indicates if the sponsored tiles are suppressed. */
     var suppressSponsoredTopSitesEnabled by
         booleanPreference(
@@ -3385,13 +3439,6 @@ class Settings(
         booleanPreference(
             key = appContext.getPreferenceKey(R.string.pref_key_tab_manager_opening_animation),
             default = { DefaultTabManagementFeatureHelper.openingAnimationEnabled },
-        )
-
-    /** Whether the Tab Groups feature is enabled. */
-    var tabGroupsEnabled by
-        booleanPreference(
-            key = appContext.getPreferenceKey(R.string.pref_key_tab_groups),
-            default = true,
         )
 
     /** Whether drag and drop is enabled for the Tab Groups feature. */
@@ -3511,18 +3558,11 @@ class Settings(
             default = { FxNimbus.features.addressbarFocusMode.value().enabled },
         )
 
-    /** Whether entering the browser menu customization screen is allowed. */
+    /** Whether customizing the sections of the browser menu and their items is allowed. */
     var isMenuCustomizationScreenEnabled by
         booleanPreference(
             key = appContext.getPreferenceKey(R.string.pref_key_enable_menu_customization_screen),
-            default = { false },
-        )
-
-    /** Whether customizing the items of the browser menu Tools section is allowed. */
-    var isToolsMenuCustomizationEnabled by
-        booleanPreference(
-            key = appContext.getPreferenceKey(R.string.pref_key_enable_tools_menu_customization),
-            default = { false },
+            default = { FxNimbus.features.customizableMenu.value().enabled },
         )
 
     /** Indicates whether the app should automatically clean up downloaded files. */
@@ -3600,6 +3640,26 @@ class Settings(
             key = appContext.getPreferenceKey(R.string.pref_key_enable_qwac_ui),
             default = { FxNimbus.features.qwacUi.value().enabled },
         )
+
+    private var powerSavingModeAllowedPreference by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_power_saving_mode_allowed),
+            default = { FxNimbus.features.powerSavingMode.value().enabled },
+        )
+
+    /**
+     * Indicates if the user is allowed to use Power Saving Mode. Turning this off also turns off both
+     * [powerSavingModeAutoEnabled] and [powerSavingModeManuallyEnabled].
+     */
+    var powerSavingModeAllowed: Boolean
+        get() = powerSavingModeAllowedPreference
+        set(value) {
+            powerSavingModeAllowedPreference = value
+            if (!value) {
+                powerSavingModeAutoPreference = false
+                powerSavingModeManuallyPreference = false
+            }
+        }
 
     private var powerSavingModeAutoPreference by
         booleanPreference(

@@ -15,11 +15,11 @@ import mozilla.components.support.base.ext.areNotificationsEnabledSafe
 import mozilla.components.support.base.ext.isNotificationChannelEnabled
 import mozilla.components.support.utils.Browsers
 import org.json.JSONObject
-import org.mozilla.fenix.components.metrics.UTMParams.Companion.UTM_CAMPAIGN
-import org.mozilla.fenix.components.metrics.UTMParams.Companion.UTM_CONTENT
-import org.mozilla.fenix.components.metrics.UTMParams.Companion.UTM_MEDIUM
-import org.mozilla.fenix.components.metrics.UTMParams.Companion.UTM_SOURCE
-import org.mozilla.fenix.components.metrics.UTMParams.Companion.UTM_TERM
+import org.mozilla.fenix.components.metrics.UtmParams.Companion.UTM_CAMPAIGN
+import org.mozilla.fenix.components.metrics.UtmParams.Companion.UTM_CONTENT
+import org.mozilla.fenix.components.metrics.UtmParams.Companion.UTM_MEDIUM
+import org.mozilla.fenix.components.metrics.UtmParams.Companion.UTM_SOURCE
+import org.mozilla.fenix.components.metrics.UtmParams.Companion.UTM_TERM
 import org.mozilla.fenix.ext.components
 import org.mozilla.fenix.onboarding.MARKETING_CHANNEL_ID
 import org.mozilla.fenix.utils.isLargeScreenSize
@@ -93,7 +93,7 @@ object CustomAttributeProvider : JexlAttributeProvider {
                 "are_marketing_notifications_enabled" to
                     NotificationManagerCompat.from(context).isNotificationChannelEnabled(MARKETING_CHANNEL_ID),
                 "search_widget_is_installed" to settings.searchWidgetInstalled,
-                "android_version" to android.os.Build.VERSION.SDK_INT,
+                "android_version" to Build.VERSION.SDK_INT,
                 "is_fxa_signed_in" to settings.signedInFxaAccount,
                 "fxa_connected_devices" to
                     (context.components.backgroundServices.syncStore.state.constellationState?.otherDevices?.size ?: 0),

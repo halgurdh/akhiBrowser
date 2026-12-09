@@ -49,7 +49,7 @@ class ChromeTrace(RaptorProfiling):
         return self.raptor_config.get("extra_profiler_run", False)
 
     def output_trace(self):
-        """Collect and output Chrome Trace data for one pagecycle
+        """Collect and output Chrome Trace data for all cycles of the test
 
         Write the profiles into a set of folders formatted as:
         <TEST-NAME>-<TEST-RUN-TYPE>.
@@ -78,7 +78,7 @@ class ChromeTrace(RaptorProfiling):
         # a missing profile cannot force collision aliases on the others.
         existing_profiles = []
         for profile_info in profiles:
-            if not os.path.exists(profile_info["path"]):
+            if not Path(profile_info["path"]).exists():
                 if self._is_extra_profiler_run:
                     LOG.info("Trace not found on extra profiler run.")
                 else:

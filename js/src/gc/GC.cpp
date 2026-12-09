@@ -735,9 +735,14 @@ const char gc::ZealModeHelpText[] =
 "        during gray marking\n"
 "    26: (CheckHeapBeforeMinorGC) Check for invariant violations before every\n"
 "        minor GC\n"
-"    27: (ConcurrentMarkingDelays) Add a short sleep at select points in the\n"
+"    27: (ConcurrentMarkingMutatorDelays) Add a short sleep at points in the\n"
 "        mutator that could be risky under concurrent marking, to widen race\n"
-"        windows for testing\n";
+"        windows for testing\n"
+"    28: (ConcurrentMarkingMarkerDelays) Add a short sleep at points in the\n"
+"        marker that could be risky under concurrent marking, to widen race\n"
+"        windows for testing\n"
+"    29: (BufferRedzones) Add a poisoned redzone after small and medium sized\n"
+"        buffer allocations so that reads past the end of a buffer crash\n";
 // clang-format on
 
 // The set of zeal modes that yield at specific points in collection.
@@ -771,6 +776,7 @@ static constexpr EnumSet<ZealMode> ExclusiveZealModes =
 
 void GCRuntime::setZeal(uint8_t zeal, uint32_t frequency) {
   MOZ_ASSERT(zeal <= unsigned(ZealMode::Limit));
+  MOZ_ASSERT(CurrentThreadCanAccessRuntime(rt));
 
   if (verifyPreData) {
     VerifyBarriers(rt, PreBarrierVerifier);
@@ -1058,15 +1064,13 @@ bool GCRuntime::init(uint32_t maxbytes) {
     return false;
   }
 
-  {
-    AutoLockGCBgAlloc lock(this);
+  MOZ_ALWAYS_TRUE(tunables.setParameter(JSGC_MAX_BYTES, maxbytes));
 
-    MOZ_ALWAYS_TRUE(tunables.setParameter(JSGC_MAX_BYTES, maxbytes));
-
-    if (!nursery().init(lock)) {
-      return false;
-    }
+  if (!nursery().init()) {
+    return false;
   }
+  MOZ_ASSERT(!nursery().isEnabled());
+  MOZ_ASSERT(!storeBuffer().isEnabled());
 
 #ifdef JS_GC_ZEAL
   const char* zealSpec = getenv("JS_GC_ZEAL");
@@ -1483,7 +1487,7 @@ uint32_t GCRuntime::getParameter(JSGCParamKey key, const AutoLockGC& lock) {
     case JSGC_COMPACTING_ENABLED:
       return compactingEnabled;
     case JSGC_NURSERY_ENABLED:
-      return nursery().isEnabled();
+      return nurseryEnabled;
     case JSGC_PARALLEL_MARKING_ENABLED:
       return parallelMarkingEnabled;
     case JSGC_CONCURRENT_MARKING_ENABLED:
@@ -1538,13 +1542,27 @@ void GCRuntime::setIncrementalGCEnabled(bool enabled) {
 }
 
 void GCRuntime::setNurseryEnabled(bool enabled) {
+  nurseryEnabled = enabled;
+
   if (enabled) {
-    nursery().enable();
-  } else {
-    if (nursery().isEnabled()) {
-      minorGC(JS::GCReason::EVICT_NURSERY);
-      nursery().disable();
+    if (rt->numRealms != 0) {
+      // This will otherwise take effect when the first realm is created.
+      maybeEnableNursery();
     }
+    return;
+  }
+
+  if (nursery().isEnabled()) {
+    minorGC(JS::GCReason::EVICT_NURSERY);
+    nursery().disable();
+  }
+}
+
+void GCRuntime::maybeEnableNursery() {
+  if (!nursery().isEnabled() && nurseryEnabled &&
+      rt->mainContextFromOwnThread()->generationalDisabled == 0 &&
+      heapSize.bytes() < tunables.gcMaxBytes()) {
+    nursery().enable();
   }
 }
 
@@ -1631,13 +1649,7 @@ size_t GCRuntime::markingWorkerCount() const {
 
 #ifdef DEBUG
 
-void GCRuntime::assertNoMarkingWork() const {
-  for (const auto& marker : markers) {
-    MOZ_ASSERT(marker->isDrained());
-  }
-  MOZ_ASSERT(!hasDelayedMarking());
-  MOZ_ASSERT(!hasAnyDeferredWeakMaps());
-}
+void GCRuntime::assertNoMarkingWork() const { MOZ_ASSERT(!hasMarkingWork()); }
 
 void GCRuntime::assertNoMarkingWorkInSweepingZones() const {
   for (const auto& marker : markers) {
@@ -3401,6 +3413,9 @@ void GCRuntime::beginMarkPhase(AutoGCSession& session) {
     BufferAllocator::MaybeLock lock;
     for (GCZonesIter zone(this); !zone.done(); zone.next()) {
       MOZ_ASSERT(zone->cellsToAssertNotGray().empty());
+#ifdef JS_GC_CONCURRENT_MARKING
+      MOZ_ASSERT(zone->objectsToShrinkSlots().empty());
+#endif
 
       // In an incremental GC, clear the arena free lists to ensure that
       // subsequent allocations refill them and end up marking new cells black.
@@ -3705,7 +3720,7 @@ bool GCRuntime::hasMarkingWork() const {
     }
   }
 
-  return hasDelayedMarking();
+  return hasDelayedMarking() || hasAnyDeferredWeakMaps();
 }
 
 void GCRuntime::drainMarkStack() {
@@ -3955,6 +3970,9 @@ void GCRuntime::checkGCStateNotInUse() {
     MOZ_ASSERT(!zone->gcNextGraphNode);
     MOZ_ASSERT(!zone->gcNextGraphComponent);
     MOZ_ASSERT(zone->cellsToAssertNotGray().empty());
+#  ifdef JS_GC_CONCURRENT_MARKING
+    MOZ_ASSERT(zone->objectsToShrinkSlots().empty());
+#  endif
     zone->bufferAllocator.checkGCStateNotInUse();
     WeakMapBase::checkZoneUnmarked(zone);
   }
@@ -4202,11 +4220,7 @@ GCRuntime::IncrementalResult GCRuntime::resetIncrementalGC(
           markTask.unpause();
         }
       }
-      for (auto& marker : markers) {
-        marker->reset();
-      }
-      resetDelayedMarking();
-      resetDeferredWeakMaps();
+      resetMarkingWork();
 
       for (GCCompartmentsIter c(rt); !c.done(); c.next()) {
         resetGrayList(c);
@@ -4227,6 +4241,10 @@ GCRuntime::IncrementalResult GCRuntime::resetIncrementalGC(
           zone->bufferAllocator.finishMajorCollection(lock);
 
           WeakMapBase::unmarkZone(zone);
+
+#ifdef JS_GC_CONCURRENT_MARKING
+          zone->objectsToShrinkSlots().clearAndFree();
+#endif
         }
       }
 
@@ -4295,6 +4313,15 @@ GCRuntime::IncrementalResult GCRuntime::resetIncrementalGC(
   }
 
   return IncrementalResult::Reset;
+}
+
+void GCRuntime::resetMarkingWork() {
+  for (auto& marker : markers) {
+    marker->reset();
+  }
+  resetDelayedMarking();
+  resetDeferredWeakMaps();
+  assertNoMarkingWork();
 }
 
 void GCRuntime::setGrayBitsInvalidForReset() {
@@ -5774,6 +5801,13 @@ Realm* js::NewRealm(JSContext* cx, JSPrincipals* principals,
   JSRuntime* rt = cx->runtime();
   JS_AbortIfWrongThread(cx);
 
+  // Enable the nursery when the first realm is created. This must happen
+  // before any zone is created so that the zone's nursery allocation flags are
+  // set correctly.
+  if (rt->numRealms == 0) {
+    rt->gc.maybeEnableNursery();
+  }
+
   UniquePtr<Zone> zoneHolder;
   UniquePtr<Compartment> compHolder;
 
@@ -5879,6 +5913,13 @@ void GCRuntime::runDebugGC() {
 #ifdef JS_GC_ZEAL
   if (rt->mainContextFromOwnThread()->suppressGC) {
     return;
+  }
+
+  if (hasZealMode(ZealMode::ConcurrentMarking)) {
+    if (!isConcurrentMarkingEnabled() ||
+        (isIncrementalGCInProgress() && !hasForegroundWork())) {
+      return;
+    }
   }
 
   if (hasZealMode(ZealMode::VerifierPost) ||

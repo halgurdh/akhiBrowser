@@ -1342,7 +1342,6 @@ export const tokensTable = {
       },
       name: "--promo-border-color",
     },
-    { value: "var(--color-violet-30)", name: "--promo-border-color-vibrant" },
     {
       value: "var(--border-color-interactive)",
       name: "--segmented-control-border-color",
@@ -2021,6 +2020,32 @@ export const tokensTable = {
       value: "var(--motion-easing-standard)",
       name: "--sidebar-panel-content-motion-easing-fade",
     },
+    {
+      value: "var(--motion-easing-standard)",
+      name: "--toolbarbutton-motion-easing",
+    },
+    { value: "100ms", name: "--toolbarbutton-motion-duration-hover" },
+    { value: "60ms", name: "--toolbarbutton-motion-duration-press" },
+    { value: "100ms", name: "--toolbarbutton-motion-duration-release" },
+    { value: "0.95", name: "--toolbarbutton-motion-scale" },
+    {
+      value: "var(--motion-easing-standard)",
+      name: "--confirmation-hint-motion-easing",
+    },
+    { value: "130ms", name: "--confirmation-hint-motion-duration-enter" },
+    { value: "3000ms", name: "--confirmation-hint-motion-duration-visible" },
+    { value: "600ms", name: "--confirmation-hint-motion-delay" },
+    {
+      value: "220ms",
+      name: "--confirmation-hint-motion-checkmark-draw-duration",
+    },
+    { value: "130ms", name: "--tab-preview-motion-duration-enter" },
+    {
+      value: "var(--motion-easing-standard)",
+      name: "--tab-preview-motion-easing",
+    },
+    { value: "-6px", name: "--tab-preview-motion-translate-x" },
+    { value: "-6px", name: "--tab-preview-motion-translate-y" },
   ],
   size: [
     { value: "40px", name: "--size-image-xsmall" },
@@ -2101,7 +2126,11 @@ export const tokensTable = {
     },
     { value: "40px", name: "--tab-background-width-pinned-expanded" },
     { value: "1.7", name: "--tab-label-line-height" },
-    { value: "var(--icon-size)", name: "--urlbarview-favicon-size" },
+    { value: "var(--icon-size-medium)", name: "--urlbarview-favicon-size" },
+    {
+      value: "var(--size-item-large)",
+      name: "--urlbarview-row-icon-column-width",
+    },
     { value: "var(--size-item-large)", name: "--urlbarview-row-min-height" },
   ],
   space: [
@@ -2873,6 +2902,7 @@ export const tokensTable = {
       value: {
         light: "var(--color-violet-80)",
         dark: "var(--color-violet-0)",
+        forcedColors: "CanvasText",
         default: "light-dark(var(--color-violet-80), var(--color-violet-0))",
       },
       name: "--promo-message-text-color-vibrant",
@@ -3615,21 +3645,20 @@ export const tokensTable = {
   "table-header": [
     {
       value: {
-        default: "var(--color-accent-primary)",
         forcedColors: "AccentColor",
+        brand: {
+          light: "var(--color-gray-20)",
+          dark: "var(--color-gray-70)",
+          default: "light-dark(var(--color-gray-20), var(--color-gray-70))",
+        },
+        platform: {
+          default: "color-mix(in srgb, currentColor 10%, transparent)",
+        },
       },
       name: "--table-header-background-color",
     },
     {
-      value: {
-        forcedColors: "AccentColorText",
-        brand: {
-          light: "var(--color-white)",
-          dark: "var(--color-gray-100)",
-          default: "light-dark(var(--color-white), var(--color-gray-100))",
-        },
-        platform: { default: "AccentColorText" },
-      },
+      value: { default: "var(--text-color)", forcedColors: "AccentColorText" },
       name: "--table-header-text-color",
     },
   ],
@@ -4827,17 +4856,17 @@ export const variableLookupTable = {
     forcedColors: "CanvasText",
   },
   "table-header-background-color": {
-    default: "var(--color-accent-primary)",
     forcedColors: "AccentColor",
+    brand: {
+      light: "var(--color-gray-20)",
+      dark: "var(--color-gray-70)",
+      default: "light-dark(var(--color-gray-20), var(--color-gray-70))",
+    },
+    platform: { default: "color-mix(in srgb, currentColor 10%, transparent)" },
   },
   "table-header-text-color": {
+    default: "var(--text-color)",
     forcedColors: "AccentColorText",
-    brand: {
-      light: "var(--color-white)",
-      dark: "var(--color-gray-100)",
-      default: "light-dark(var(--color-white), var(--color-gray-100))",
-    },
-    platform: { default: "AccentColorText" },
   },
   "table-row-background-color": "var(--background-color-canvas)",
   "table-row-background-color-alternate": {
@@ -5089,6 +5118,11 @@ export const variableLookupTable = {
     forcedColors: "var(--button-border-color-disabled)",
   },
   "toolbarbutton-outline-offset": "calc(-1 * var(--border-width))",
+  "toolbarbutton-motion-easing": "var(--motion-easing-standard)",
+  "toolbarbutton-motion-duration-hover": "100ms",
+  "toolbarbutton-motion-duration-press": "60ms",
+  "toolbarbutton-motion-duration-release": "100ms",
+  "toolbarbutton-motion-scale": "0.95",
   "toolbarseparator-color": "var(--text-color-deemphasized)",
   "toolbox-background-color": {
     light: "rgb(234, 234, 237)",
@@ -5326,7 +5360,6 @@ export const variableLookupTable = {
     default: "color-mix(in lch, currentColor 8%, transparent)",
     prefersContrast: "var(--border-color)",
   },
-  "promo-border-color-vibrant": "var(--color-violet-30)",
   "promo-border-width": "var(--border-width)",
   "promo-border-radius": "var(--border-radius-medium)",
   "promo-heading-text-color": "var(--promo-message-text-color)",
@@ -5337,6 +5370,7 @@ export const variableLookupTable = {
   "promo-message-text-color-vibrant": {
     light: "var(--color-violet-80)",
     dark: "var(--color-violet-0)",
+    forcedColors: "CanvasText",
     default: "light-dark(var(--color-violet-80), var(--color-violet-0))",
   },
   "promo-padding": "var(--space-medium)",
@@ -5459,6 +5493,11 @@ export const variableLookupTable = {
   "panel-list-box-shadow": { default: "var(--popup-box-shadow)" },
   "panel-list-padding-block": { default: "var(--panel-padding-block)" },
   "panel-list-text-color": "var(--text-color)",
+  "confirmation-hint-motion-easing": "var(--motion-easing-standard)",
+  "confirmation-hint-motion-duration-enter": "130ms",
+  "confirmation-hint-motion-duration-visible": "3000ms",
+  "confirmation-hint-motion-delay": "600ms",
+  "confirmation-hint-motion-checkmark-draw-duration": "220ms",
   "tab-attention-dot-color": "var(--color-accent-attention)",
   "tab-background-color": {
     default: "transparent",
@@ -5519,6 +5558,10 @@ export const variableLookupTable = {
   "tab-outline-offset": "calc(-1 * var(--border-width))",
   "tab-padding-inline": "8px",
   "tab-padding-inline-vertical": "var(--space-medium)",
+  "tab-preview-motion-duration-enter": "130ms",
+  "tab-preview-motion-easing": "var(--motion-easing-standard)",
+  "tab-preview-motion-translate-x": "-6px",
+  "tab-preview-motion-translate-y": "-6px",
   "tab-text-color": {
     default: "var(--toolbox-text-color-current)",
     forcedColors: "var(--button-text-color)",
@@ -5898,7 +5941,8 @@ export const variableLookupTable = {
       },
     },
   },
-  "urlbarview-favicon-size": "var(--icon-size)",
+  "urlbarview-favicon-size": "var(--icon-size-medium)",
+  "urlbarview-row-icon-column-width": "var(--size-item-large)",
   "urlbarview-row-min-height": "var(--size-item-large)",
   "urlbarview-row-padding-block": "var(--space-small)",
   "urlbarview-text-color-action": {

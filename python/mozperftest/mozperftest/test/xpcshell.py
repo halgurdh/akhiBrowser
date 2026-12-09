@@ -57,15 +57,14 @@ class XPCShell(Layer):
             "type": str,
             "default": None,
             "help": (
-                "xpcshell binary path. If not provided, "
-                "looks for it in the source tree."
+                "xpcshell binary path. If not provided, looks for it in the obj tree."
             ),
         },
         "mozinfo": {
             "type": str,
             "default": None,
             "help": (
-                "mozinfo binary path. If not provided, looks for it in the obj tree."
+                "mozinfo.json path. If not provided, looks for it in the obj tree."
             ),
         },
         "xre-path": {"type": str, "default": None, "help": "XRE path."},

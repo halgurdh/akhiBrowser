@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,13 +50,12 @@ import mozilla.components.browser.state.action.SystemAction
 import mozilla.components.browser.state.state.selectedOrDefaultPrivateSearchEngine
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.browser.storage.sync.GlobalPlacesDependencyProvider
+import mozilla.components.compose.base.favicon.FaviconLoader
+import mozilla.components.compose.base.favicon.FaviconProvider
 import mozilla.components.compose.base.theme.Theme
 import mozilla.components.concept.ai.controls.isEnabled
 import mozilla.components.concept.base.crash.Breadcrumb
-import mozilla.components.concept.engine.webextension.WebExtension
-import mozilla.components.concept.engine.webextension.isUnsupported
 import mozilla.components.concept.push.PushProcessor
-import mozilla.components.feature.addons.migration.DefaultSupportedAddonsChecker
 import mozilla.components.feature.addons.update.GlobalAddonDependencyProvider
 import mozilla.components.feature.autofill.AutofillUseCases
 import mozilla.components.feature.automotive.isAndroidAutomotiveAvailable
@@ -64,6 +64,7 @@ import mozilla.components.feature.search.ext.buildSearchUrl
 import mozilla.components.feature.search.ext.waitForSelectedOrDefaultSearchEngine
 import mozilla.components.feature.summarize.settings.SummarizationSettings
 import mozilla.components.feature.syncedtabs.commands.GlobalSyncedTabsCommandsProvider
+import mozilla.components.feature.tab.settings.migration.LegacyTabSettings
 import mozilla.components.lib.crash.CrashReporter
 import mozilla.components.service.fxa.manager.SyncEnginesStorage
 import mozilla.components.service.merino.sports.GlobalMerinoSportsDependencyProvider
@@ -109,12 +110,15 @@ import org.mozilla.fenix.GleanMetrics.SearchDefaultEngineForPrivate
 import org.mozilla.fenix.GleanMetrics.TabStrip
 import org.mozilla.fenix.GleanMetrics.TermsOfUse
 import org.mozilla.fenix.GleanMetrics.UserAiSummarize
+import org.mozilla.fenix.addons.cancelSupportedAddonsChecks
 import org.mozilla.fenix.autofill.AutofillService
+import org.mozilla.fenix.browser.applinks.isBrowserFirstFeatureEnabled
 import org.mozilla.fenix.browser.browsingmode.BrowsingMode
 import org.mozilla.fenix.components.AkhiUpdater
 import org.mozilla.fenix.components.AkhiExtension
 import org.mozilla.fenix.components.Components
 import org.mozilla.fenix.components.Core
+import org.mozilla.fenix.components.SharedPreferencesLegacyTabSettings
 import org.mozilla.fenix.components.appstate.AppAction
 import org.mozilla.fenix.components.initializeGlean
 import org.mozilla.fenix.components.metrics.MozillaProductDetector
@@ -128,7 +132,6 @@ import org.mozilla.fenix.home.collections.migration.CollectionsToTabGroupsMigrat
 import org.mozilla.fenix.home.topsites.getTopSitesConfig
 import org.mozilla.fenix.lifecycle.PowerSaveModeFeature
 import org.mozilla.fenix.lifecycle.StoreLifecycleObserver
-import org.mozilla.fenix.lifecycle.VisibilityLifecycleObserver
 import org.mozilla.fenix.nimbus.FxNimbus
 import org.mozilla.fenix.onboarding.MARKETING_CHANNEL_ID
 import org.mozilla.fenix.onboarding.reconcileOnboardingCompletionState
@@ -161,7 +164,7 @@ private const val BYTES_TO_MEGABYTES_CONVERSION = 1024.0 * 1024.0
  * initializes [Glean] in fenix builds and setup [Megazord] in the main process.
  */
 @Suppress("Registered", "TooManyFunctions", "LargeClass")
-open class FenixApplication : Application(), Provider, ThemeProvider {
+open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabSettings.Provider, FaviconProvider {
     init {
         // [TIMER] Record startup timestamp as early as reasonable with some degree of consistency.
         //
@@ -196,10 +199,13 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
 
     open val components by lazy { Components(this, applicationScope) }
 
+    override val legacyTabSettings: LegacyTabSettings
+        get() = SharedPreferencesLegacyTabSettings(context = this, preferences = components.settings.preferences)
+
     var visibilityLifecycleCallback: VisibilityLifecycleCallback? = null
         private set
 
-    protected val ioDispatcher = Dispatchers.IO
+    protected val ioDispatcher = IO
 
     override fun onCreate() {
         super.onCreate()
@@ -398,6 +404,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
         GlobalMerinoSportsDependencyProvider.initialize(
             provider = lazy { components.sports.merinoSportsProvider },
             storage = lazy { components.sports.merinoMatchesStorage },
+            useCases = lazy { components.sports.merinoSportsUseCases },
         )
 
         initializeRemoteSettingsSupport()
@@ -466,7 +473,6 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
                     appStore = components.appStore,
                     browserStore = components.core.store,
                 ),
-                VisibilityLifecycleObserver(),
                 PowerSaveModeFeature(
                     context = applicationContext,
                     appStore = components.appStore,
@@ -577,6 +583,10 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
                 components.core.fileUploadsDirCleaner.cleanUploadsDirectory()
                 components.settings.deletePocketDatabaseIfNeeded()
                 components.settings.deleteReportSiteDomainsDataStoreIfNeeded()
+
+                components.settings.migrateOpenLinksInVideoSharingIfNeeded(
+                    isVideoSharingFeatureEnabled = isBrowserFirstFeatureEnabled(components.settings)
+                )
 
                 CollectionsToTabGroupsMigrationWorker.enqueueIfNeeded(
                     context = this@FenixApplication,
@@ -748,14 +758,14 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
 
     /**
      * Registers or unregisters [AutofillService] so the application is only offered as an Android autofill service on
-     * devices where autofill is supported. The component enabled state is persisted by the system across application
-     * updates, so it has to be restored when autofill becomes supported again. Third party autofill services are
-     * unaffected.
+     * devices where autofill is supported. It stays disabled on Android Automotive OS, which does not let users select
+     * an autofill service. The component enabled state is persisted by the system across application updates, so it has
+     * to be restored when autofill becomes supported again. Third party autofill services are unaffected.
      */
     private fun updateAutofillServiceState() {
         val service = ComponentName(this, AutofillService::class.java)
         val state =
-            if (components.settings.isAutofillSupported) {
+            if (components.settings.isAutofillSupported && !isAndroidAutomotiveAvailable()) {
                 PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
             } else {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED
@@ -923,6 +933,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
     }
 
     private fun initializeWebExtensionSupport() {
+        cancelSupportedAddonsChecks(this)
         try {
             GlobalAddonDependencyProvider.initialize(
                 components.addonManager,
@@ -951,27 +962,11 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
                 },
                 onExtensionsLoaded = { extensions ->
                     components.addonUpdater.registerForFutureUpdates(extensions)
-                    subscribeForNewAddonsIfNeeded(components.supportedAddonsChecker, extensions)
                 },
                 onUpdatePermissionRequest = components.addonUpdater::onUpdatePermissionRequest,
             )
         } catch (e: UnsupportedOperationException) {
             logger.error("Failed to initialize web extension support", e)
-        }
-    }
-
-    @VisibleForTesting
-    internal fun subscribeForNewAddonsIfNeeded(
-        checker: DefaultSupportedAddonsChecker,
-        installedExtensions: List<WebExtension>,
-    ) {
-        val hasUnsupportedAddons = installedExtensions.any { it.isUnsupported() }
-        if (hasUnsupportedAddons) {
-            checker.registerForChecks()
-        } else {
-            // As checks are a persistent subscriptions, we have to make sure
-            // we remove any previous subscriptions.
-            checker.unregisterForChecks()
         }
     }
 
@@ -1162,7 +1157,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
     @VisibleForTesting
     internal val deviceTotalRAM: Long by lazy {
         ActivityManager.MemoryInfo().let { info ->
-            (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
             if (SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) info.advertisedMem else info.totalMem
         }
     }
@@ -1193,6 +1188,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
             voiceSearchEnabled.set(settings.shouldShowVoiceSearch)
             googleLensEnabled.set(settings.googleLensIntegrationEnabled && settings.googleLensIntegrationUserEnabled)
             openLinksInAppEnabled.set(settings.openLinksInExternalApp)
+            openLinksInVideoSharing.set(settings.openLinksInVideoSharing)
             signedInSync.set(settings.signedInFxaAccount)
             isolatedContentProcessesEnabled.set(settings.isIsolatedProcessEnabled)
             appZygoteIsolatedContentProcessesEnabled.set(settings.isAppZygoteEnabled)
@@ -1261,7 +1257,13 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
                 }
             )
 
-            inactiveTabsEnabled.set(settings.inactiveTabsAreEnabled)
+            // Report the inactive tabs metric, or wait for the first non-null data emission then report.
+            val tabSettings = components.tabDataCoordinator.tabSettings
+            tabSettings.value?.let { inactiveTabsEnabled.set(it.inactiveTabsEnabled) }
+                ?: applicationScope.launch(ioDispatcher) {
+                    val settingsSnapshot = tabSettings.filterNotNull().first()
+                    inactiveTabsEnabled.set(settingsSnapshot.inactiveTabsEnabled)
+                }
             dohProtectionLevel.set(dohSettingsProvider.getSelectedProtectionLevel().toString())
             httpsOnlyMode.set(settings.getHttpsOnlyMode().toString())
             globalPrivacyControlEnabled.set(settings.shouldEnableGlobalPrivacyControl)
@@ -1367,6 +1369,8 @@ open class FenixApplication : Application(), Provider, ThemeProvider {
             components.useCases.wallpaperUseCases.initialize()
         }
     }
+
+    override fun provideFaviconLoader(): FaviconLoader = components.core.icons
 
     @Composable
     override fun provideTheme(): Theme =

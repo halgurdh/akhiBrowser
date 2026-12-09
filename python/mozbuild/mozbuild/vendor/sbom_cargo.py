@@ -23,6 +23,8 @@ import subprocess
 import mozpack.path as mozpath
 import toml
 
+from mozbuild.rust_commands import features_arg
+
 VENDOR_DIR = "third_party/rust"
 
 # Cargo once took "MIT/Apache-2.0" to mean "MIT OR Apache-2.0", and crates
@@ -121,10 +123,11 @@ def dependency_kinds(metadata, tooling_members=TOOLING_MEMBERS, report=None):
     """Map each third-party package of a `cargo metadata` document to its kinds.
 
     A crate is reached from the workspace as a normal, a build or a dev
-    dependency, and only the first two end up in the product: `mockall` and
-    `expect-test` are as vendored as `serde` but ship in nothing. Cargo.lock
+    dependency, and only the first ends up in the product: `mockall`, `cc`
+    and `syn` are as vendored as `serde` but ship in nothing. Cargo.lock
     cannot answer this -- it is the flat union of all three -- so the kinds
     come from `cargo metadata`, whose resolve graph labels every edge.
+    A proc-macro, and what it or a build dependency reaches, is `build`.
 
     The workspace also holds test servers and code generators, listed in
     ``tooling_members``. What a member reached only from those depends on is
@@ -146,6 +149,12 @@ def dependency_kinds(metadata, tooling_members=TOOLING_MEMBERS, report=None):
         if node["id"] in packages
     }
     members = {m for m in metadata["workspace_members"] if m in nodes}
+    proc_macros = {
+        package["id"]
+        for package in metadata["packages"]
+        for target in package.get("targets", ())
+        if "proc-macro" in target["kind"]
+    }
 
     def edges(node_id):
         for dep in nodes[node_id]["deps"]:
@@ -184,22 +193,29 @@ def dependency_kinds(metadata, tooling_members=TOOLING_MEMBERS, report=None):
         queue.extend(
             target
             for target, kind in edges(member)
-            if kind != "dev" and target in members
+            if kind == "normal" and target in members - proc_macros
         )
 
     queue = collections.deque()
     for member in members:
-        for target, kind in edges(member):
-            queue.append((
-                target,
-                kind if kind == "dev" or member in shipped else "tooling",
-            ))
+        for target, edge_kind in edges(member):
+            if edge_kind == "normal" and member in proc_macros:
+                kind = "build"
+            elif member not in shipped and edge_kind != "dev":
+                kind = "tooling"
+            else:
+                kind = edge_kind
+            queue.append((target, kind))
 
     kinds = collections.defaultdict(set)
     seen = set()
     while queue:
         package_id, kind = queue.popleft()
-        if (package_id, kind) in seen or package_id not in nodes:
+        if package_id not in nodes:
+            continue
+        if kind == "normal" and package_id in proc_macros:
+            kind = "build"
+        if (package_id, kind) in seen:
             continue
         seen.add((package_id, kind))
         kinds[package_id].add(kind)
@@ -207,13 +223,45 @@ def dependency_kinds(metadata, tooling_members=TOOLING_MEMBERS, report=None):
             # A dependency's own dev-dependencies are never built, so the walk
             # stops there rather than dragging a whole test-only subtree in.
             if target_kind != "dev":
-                queue.append((target, kind))
+                queue.append((target, "build" if target_kind == "build" else kind))
 
     return {
         (packages[package_id]["name"], packages[package_id]["version"]): sorted(values)
         for package_id, values in kinds.items()
         if packages[package_id].get("source")
     }
+
+
+def _run_cargo(arguments, topsrcdir, topobjdir, cargo, rustc, report):
+    """Run cargo offline against the vendored sources, returning its stdout,
+    or None after telling ``report`` why it could not."""
+    environment = dict(os.environ)
+    if topobjdir:
+        cargo_home = mozpath.join(topobjdir, ".cargo")
+        if not os.path.isdir(cargo_home):
+            report(
+                f"{cargo_home} does not exist, so the vendored sources are "
+                "not configured"
+            )
+            return None
+        environment["CARGO_HOME"] = cargo_home
+    if rustc:
+        environment["RUSTC"] = rustc
+
+    try:
+        return subprocess.run(
+            [cargo or "cargo"] + arguments + ["--offline"],
+            cwd=topsrcdir,
+            env=environment,
+            capture_output=True,
+            check=True,
+            encoding="utf-8",
+        ).stdout
+    except OSError as error:
+        report(f"cannot run {cargo or 'cargo'}: {error}")
+    except subprocess.CalledProcessError as error:
+        report(f"exited {error.returncode}: {(error.stderr or '').strip()}")
+    return None
 
 
 def collect_dependency_kinds(
@@ -240,33 +288,15 @@ def collect_dependency_kinds(
         if log:
             log(f"cargo metadata: {message}")
 
-    environment = dict(os.environ)
-    if topobjdir:
-        cargo_home = mozpath.join(topobjdir, ".cargo")
-        if not os.path.isdir(cargo_home):
-            report(
-                f"{cargo_home} does not exist, so the vendored sources are "
-                "not configured"
-            )
-            return {}
-        environment["CARGO_HOME"] = cargo_home
-    if rustc:
-        environment["RUSTC"] = rustc
-
-    try:
-        output = subprocess.run(
-            [cargo or "cargo", "metadata", "--format-version", "1", "--offline"],
-            cwd=topsrcdir,
-            env=environment,
-            capture_output=True,
-            check=True,
-            encoding="utf-8",
-        ).stdout
-    except OSError as error:
-        report(f"cannot run {cargo or 'cargo'}: {error}")
-        return {}
-    except subprocess.CalledProcessError as error:
-        report(f"exited {error.returncode}: {(error.stderr or '').strip()}")
+    output = _run_cargo(
+        ["metadata", "--format-version", "1"],
+        topsrcdir,
+        topobjdir,
+        cargo,
+        rustc,
+        report,
+    )
+    if output is None:
         return {}
 
     try:
@@ -274,6 +304,39 @@ def collect_dependency_kinds(
     except (ValueError, KeyError) as error:
         report(f"output not understood: {type(error).__name__}: {error}")
         return {}
+
+
+def shipped_crates(
+    topsrcdir, topobjdir, roots, cargo=None, log=None, rustc=None, target=None
+):
+    """The (name, version) of every crate `cargo tree` links into ``roots``.
+
+    ``roots`` are the {"cargo_file", "features"} the build compiles for
+    ``target``. Unlike `cargo metadata`, `cargo tree` resolves features per
+    root as the build does, so a crate only another platform, a feature the
+    build leaves off or a build dependency pulls in is not reached.
+
+    Returns None when cargo cannot answer, reported through ``log``.
+    """
+
+    def report(message):
+        if log:
+            log(f"cargo tree: {message}")
+
+    crates = set()
+    for root in roots:
+        arguments = ["tree", "--manifest-path", root["cargo_file"]]
+        arguments += ["-e", "normal,no-proc-macro", "--prefix", "none", "-f", "{p}"]
+        if target:
+            arguments += ["--target", target]
+        arguments += features_arg(root["features"])
+        output = _run_cargo(arguments, topsrcdir, topobjdir, cargo, rustc, report)
+        if output is None:
+            return None
+        for line in filter(None, output.splitlines()):
+            name, version = line.split()[:2]
+            crates.add((name, version.removeprefix("v")))
+    return crates
 
 
 def crate_records(topsrcdir, lock_path=None, kinds=None):
@@ -359,9 +422,9 @@ def crate_records(topsrcdir, lock_path=None, kinds=None):
 
 
 def is_tooling(record):
-    """Is a crate reached only as a dev dependency or from a tooling member?
+    """Is a crate reached only as a build or dev dependency, or by tooling?
 
     Such a crate builds or tests the product and ships in nothing. Without
     kinds, which an unconfigured tree cannot collect, nothing is known to be.
     """
-    return bool(record["kinds"]) and set(record["kinds"]) <= {"dev", "tooling"}
+    return bool(record["kinds"]) and "normal" not in record["kinds"]

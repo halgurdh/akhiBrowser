@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+from pathlib import Path
 
 DEBUG_CRITICAL = 0
 DEBUG_ERROR = 1
@@ -51,7 +52,7 @@ class XtalosOptions(argparse.ArgumentParser):
             "-e",
             "--etl_filename",
             dest="etl_filename",
-            help="Name of the .etl file to work with. Defaults to 'output.etl'",
+            help="Name of the .etl file to work with. Defaults to 'test.etl'",
         )
         defaults["etl_filename"] = "test.etl"
 
@@ -69,7 +70,7 @@ class XtalosOptions(argparse.ArgumentParser):
             "-o",
             "--output-file",
             dest="outputFile",
-            help="Filename to write all output to, default is stdout",
+            help="Filename to write all output to, defaults to 'etl_output.csv'",
         )
         defaults["outputFile"] = "etl_output.csv"
 
@@ -146,7 +147,7 @@ class XtalosOptions(argparse.ArgumentParser):
         self.add_argument(
             "--error-filename",
             dest="error_filename",
-            help="Filename to store the failures detected while runnning the test",
+            help="Filename to store the failures detected while running the test",
         )
         defaults["error_filename"] = None
 
@@ -159,7 +160,7 @@ class XtalosOptions(argparse.ArgumentParser):
 
         # ensure xperf path exists
         options.xperf_path = os.path.abspath(options.xperf_path)
-        if not os.path.exists(options.xperf_path):
+        if not Path(options.xperf_path).exists():
             print(f"ERROR: xperf_path '{options.xperf_path}' does not exist")
             return None
 

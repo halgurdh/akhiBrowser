@@ -486,12 +486,6 @@ nsIInterfaceRequestor* nsContentUtils::sSameOriginChecker = nullptr;
 
 bool nsContentUtils::sIsHandlingKeyBoardEvent = false;
 
-nsString* nsContentUtils::sShiftText = nullptr;
-nsString* nsContentUtils::sControlText = nullptr;
-nsString* nsContentUtils::sCommandOrWinText = nullptr;
-nsString* nsContentUtils::sAltText = nullptr;
-nsString* nsContentUtils::sModifierSeparator = nullptr;
-
 bool nsContentUtils::sInitialized = false;
 #ifndef RELEASE_OR_BETA
 bool nsContentUtils::sBypassCSSOMOriginCheck = false;
@@ -1359,68 +1353,37 @@ bool nsContentUtils::InitJSBytecodeMimeType() {
   return true;
 }
 
+static void FormatModifierString(const nsLiteralCString& aL10nId,
+                                 nsAString& aText) {
+  // If the message can't be formatted, the label is left empty.
+  if (NS_FAILED(nsContentUtils::FormatFluentString(
+          FluentResourceFile::TOOLKIT_KEYS, aL10nId, {}, aText))) {
+    aText.Truncate();
+  }
+}
+
 void nsContentUtils::GetShiftText(nsAString& text) {
-  if (!sShiftText) InitializeModifierStrings();
-  text.Assign(*sShiftText);
+  FormatModifierString("keyboard-key-shift"_ns, text);
 }
 
 void nsContentUtils::GetControlText(nsAString& text) {
-  if (!sControlText) InitializeModifierStrings();
-  text.Assign(*sControlText);
+  FormatModifierString("keyboard-key-control"_ns, text);
 }
 
 void nsContentUtils::GetCommandOrWinText(nsAString& text) {
-  if (!sCommandOrWinText) {
-    InitializeModifierStrings();
-  }
-  text.Assign(*sCommandOrWinText);
+  FormatModifierString("keyboard-key-command-or-win"_ns, text);
 }
 
 void nsContentUtils::GetAltText(nsAString& text) {
-  if (!sAltText) InitializeModifierStrings();
-  text.Assign(*sAltText);
+  FormatModifierString("keyboard-key-alt"_ns, text);
 }
 
 void nsContentUtils::GetModifierSeparatorText(nsAString& text) {
-  if (!sModifierSeparator) InitializeModifierStrings();
-  text.Assign(*sModifierSeparator);
-}
-
-void nsContentUtils::InitializeModifierStrings() {
-  // load the display strings for the keyboard accelerators
-  nsCOMPtr<nsIStringBundleService> bundleService =
-      mozilla::components::StringBundle::Service();
-  nsCOMPtr<nsIStringBundle> bundle;
-  DebugOnly<nsresult> rv = NS_OK;
-  if (bundleService) {
-    rv = bundleService->CreateBundle(
-        "chrome://global-platform/locale/platformKeys.properties",
-        getter_AddRefs(bundle));
-  }
-
-  NS_ASSERTION(
-      NS_SUCCEEDED(rv) && bundle,
-      "chrome://global/locale/platformKeys.properties could not be loaded");
-  nsAutoString shiftModifier;
-  nsAutoString commandOrWinModifier;
-  nsAutoString altModifier;
-  nsAutoString controlModifier;
-  nsAutoString modifierSeparator;
-  if (bundle) {
-    // macs use symbols for each modifier key, so fetch each from the bundle,
-    // which also covers i18n
-    bundle->GetStringFromName("VK_SHIFT", shiftModifier);
-    bundle->GetStringFromName("VK_COMMAND_OR_WIN", commandOrWinModifier);
-    bundle->GetStringFromName("VK_ALT", altModifier);
-    bundle->GetStringFromName("VK_CONTROL", controlModifier);
-    bundle->GetStringFromName("MODIFIER_SEPARATOR", modifierSeparator);
-  }
-  // if any of these don't exist, we get  an empty string
-  sShiftText = new nsString(std::move(shiftModifier));
-  sCommandOrWinText = new nsString(std::move(commandOrWinModifier));
-  sAltText = new nsString(std::move(altModifier));
-  sControlText = new nsString(std::move(controlModifier));
-  sModifierSeparator = new nsString(std::move(modifierSeparator));
+#ifdef XP_MACOSX
+  text.Truncate();
+#else
+  FormatModifierString("keyboard-key-modifier-separator"_ns, text);
+#endif
 }
 
 mozilla::EventClassID nsContentUtils::GetEventClassIDFromMessage(
@@ -2472,17 +2435,6 @@ void nsContentUtils::Shutdown() {
                "How'd this happen?");
   delete sBlockedScriptRunners;
   sBlockedScriptRunners = nullptr;
-
-  delete sShiftText;
-  sShiftText = nullptr;
-  delete sControlText;
-  sControlText = nullptr;
-  delete sCommandOrWinText;
-  sCommandOrWinText = nullptr;
-  delete sAltText;
-  sAltText = nullptr;
-  delete sModifierSeparator;
-  sModifierSeparator = nullptr;
 
   delete sJSScriptBytecodeMimeType;
   sJSScriptBytecodeMimeType = nullptr;
@@ -5942,6 +5894,8 @@ static const char* const gFluentResourceFilePaths[][2] = {
     {"dom/deprecations.ftl"},
     {"dom/dialogs.ftl", "branding/brand.ftl"},
     {"dom/form-validation.ftl"},
+    {"dom/accessible.ftl"},
+    {"toolkit/global/keys.ftl"},
 };
 static_assert(std::size(gFluentResourceFilePaths) == kFluentResourceFileCount,
               "gFluentResourceFilePaths must have an entry for each "
@@ -7115,6 +7069,8 @@ void nsContentUtils::DropFragmentParsers() {
 /* static */
 void nsContentUtils::XPCOMShutdown() { nsContentUtils::DropFragmentParsers(); }
 
+enum class ScriptingMode { Inert, Fragment };
+
 // https://html.spec.whatwg.org/#set-and-filter-html
 //
 // aSanitizerOptions is null for setHTMLUnsafe() without a sanitizer, the
@@ -7125,9 +7081,12 @@ void nsContentUtils::XPCOMShutdown() { nsContentUtils::DropFragmentParsers(); }
 static void SetAndFilterHTML(
     FragmentOrElement* aTarget, Element* aContext, const nsAString& aHTML,
     const OwningSanitizerOrSanitizerConfigOrSanitizerPresets* aSanitizerOptions,
-    nsContentUtils::SanitizerMode aSanitizerMode, ErrorResult& aError) {
+    nsContentUtils::SanitizerMode aSanitizerMode, ScriptingMode aScriptingMode,
+    ErrorResult& aError) {
   const bool safe = aSanitizerMode == nsContentUtils::SanitizerMode::Safe;
   MOZ_ASSERT_IF(safe, aSanitizerOptions);
+  const bool runScripts = aScriptingMode != ScriptingMode::Inert;
+  MOZ_ASSERT_IF(safe, !runScripts);
   const RefPtr<Document> doc = aTarget->OwnerDoc();
 
   // Step 3. If safe and context's local name is "script" and context's
@@ -7167,10 +7126,17 @@ static void SetAndFilterHTML(
   aTarget->RemoveAllChildren(true);
   mb.RemovalDone();
 
-  nsAutoScriptLoaderDisabler sld(doc);
-
+  // Step 5. Let scriptingMode be Inert.
+  // Step 6. If options["runScripts"] is true, set scriptingMode to Fragment.
   // Step 7. Let fragment be the result of invoking the HTML fragment parsing
   // algorithm given target, html, true, and scriptingMode.
+  //
+  // Inert marks the scripts as already started; Fragment leaves them to run
+  // when step 9 inserts them, like createContextualFragment().
+  Maybe<nsAutoScriptLoaderDisabler> scriptLoaderDisabler;
+  if (!runScripts) {
+    scriptLoaderDisabler.emplace(doc);
+  }
 
   // Parse into an inert document, so that no requests are made; as nothing the
   // sanitizer removes can be allowed to make a request.
@@ -7211,7 +7177,7 @@ static void SetAndFilterHTML(
   aError = nsContentUtils::ParseFragmentHTML(
       aHTML, fragment, contextLocalName, contextNameSpaceID,
       doc->GetCompatibilityMode() == eCompatibility_NavQuirks,
-      /* aPreventScriptExecution */ true, flags,
+      /* aPreventScriptExecution */ !runScripts, flags,
       std::move(customElementRegistry),
       sanitizeWhileParsing ? sanitizer.get() : nullptr, aSanitizerMode,
       nsContentUtils::DeclarativeShadowRoots::Allow);
@@ -7247,7 +7213,7 @@ void nsContentUtils::SetHTML(FragmentOrElement* aTarget, Element* aContext,
                              const SetHTMLOptions& aOptions,
                              ErrorResult& aError) {
   SetAndFilterHTML(aTarget, aContext, aHTML, &aOptions.mSanitizer,
-                   SanitizerMode::Safe, aError);
+                   SanitizerMode::Safe, ScriptingMode::Inert, aError);
 }
 
 /* https://html.spec.whatwg.org/#dom-shadowroot-sethtmlunsafe */
@@ -7280,7 +7246,9 @@ void nsContentUtils::SetHTMLUnsafe(
   SetAndFilterHTML(
       aTarget, aContext, *compliantString,
       aOptions.mSanitizer.WasPassed() ? &aOptions.mSanitizer.Value() : nullptr,
-      SanitizerMode::Unsafe, aError);
+      SanitizerMode::Unsafe,
+      aOptions.mRunScripts ? ScriptingMode::Fragment : ScriptingMode::Inert,
+      aError);
 }
 
 // We sanitize if the fragment occurs in a system privileged
@@ -9700,6 +9668,46 @@ void nsContentUtils::GetNodeTextContent(const nsINode* aNode, bool aDeep,
   }
 }
 
+void nsContentUtils::GetHTMLAwareTextContent(const Element& aElement,
+                                             AltText aAltText,
+                                             nsAString& aResult) {
+  // https://html.spec.whatwg.org/#get-html-aware-text-content
+  // 1. Let text be the empty string.
+  nsAutoString text;
+
+  // 2. For each descendant in tree order.
+  for (nsIContent* child = aElement.GetFirstChild(); child;) {
+    // 2.1. Skip HTML and SVG script subtrees.
+    if (child->IsHTMLElement(nsGkAtoms::script) ||
+        child->IsSVGElement(nsGkAtoms::script)) {
+      child = child->GetNextNonChildNode(&aElement);
+      continue;
+    }
+    // 2.2. Append text node data.
+    if (Text* textChild = child->GetAsText()) {
+      textChild->AppendTextTo(text);
+    } else if (child->IsHTMLElement(nsGkAtoms::img)) {
+      // 2.3. Include alternative text when requested.
+      if (aAltText == AltText::Include) {
+        if (const nsAttrValue* alt =
+                child->AsElement()->GetParsedAttr(nsGkAtoms::alt)) {
+          DOMString value;
+          alt->ToString(value);
+          text.Append(value);
+        }
+      }
+      // 2.4. Skip image subtrees, even when alternative text is excluded.
+      child = child->GetNextNonChildNode(&aElement);
+      continue;
+    }
+    child = child->GetNextNode(&aElement);
+  }
+
+  // 3. Strip and collapse ASCII whitespace.
+  text.CompressWhitespace(true, true);
+  aResult = std::move(text);
+}
+
 void nsContentUtils::DestroyMatchString(void* aData) {
   if (aData) {
     nsString* matchString = static_cast<nsString*>(aData);
@@ -11098,6 +11106,7 @@ bool nsContentUtils::IsPreloadType(nsContentPolicyType aType) {
   return (aType == nsIContentPolicy::TYPE_INTERNAL_SCRIPT_PRELOAD ||
           aType == nsIContentPolicy::TYPE_INTERNAL_MODULE_PRELOAD ||
           aType == nsIContentPolicy::TYPE_INTERNAL_IMAGE_PRELOAD ||
+          aType == nsIContentPolicy::TYPE_INTERNAL_IMAGESET_PRELOAD ||
           aType == nsIContentPolicy::TYPE_INTERNAL_STYLESHEET_PRELOAD ||
           aType == nsIContentPolicy::TYPE_INTERNAL_FONT_PRELOAD ||
           aType == nsIContentPolicy::TYPE_INTERNAL_JSON_PRELOAD ||
@@ -12437,9 +12446,8 @@ static void DoCustomElementCreate(Element** aElement, JSContext* aCx,
     return;
   }
 
-  if (element->IsHTMLElement()) {
-    static_cast<HTMLElement*>(&*element)->InhibitRestoration(
-        !(aFromParser & FROM_PARSER_NETWORK));
+  if (auto* htmlElement = nsGenericHTMLElement::FromNode(element)) {
+    htmlElement->InhibitRestoration(!(aFromParser & FROM_PARSER_NETWORK));
   }
 
   element.forget(aElement);
@@ -12664,7 +12672,9 @@ nsresult nsContentUtils::NewXULOrHTMLElement(
         } else {
           NS_IF_ADDREF(*aResult = nsXULElement::Construct(nodeInfo.forget()));
         }
-        (*aResult)->SetDefined(false);
+        // "... and custom element state set to "failed"."
+        (*aResult)->SetCustomElementData(std::make_unique<CustomElementData>(
+            typeAtom, CustomElementData::State::eFailed));
         // Set the fallback element's registry even on failure.
         if (StaticPrefs::dom_scoped_custom_element_registries_enabled()) {
           if (aCustomElementRegistry.isSome()) {
@@ -13799,12 +13809,10 @@ bool nsContentUtils::IsURIInList(nsIURI* aURI, const nsCString& aList) {
     ToLowerCase(host);
 
     for (;;) {
-      int32_t index = token.Find(host);
-      if (index >= 0 &&
-          static_cast<uint32_t>(index) + host.Length() <= token.Length()) {
+      if (StringBeginsWith(token, host)) {
         // If we found a full match, return true.
-        size_t indexAfterHost = index + host.Length();
-        if (index == 0 && indexAfterHost == token.Length()) {
+        const auto indexAfterHost = host.Length();
+        if (indexAfterHost == token.Length()) {
           return true;
         }
         // If next character is '/', we need to check the path too.

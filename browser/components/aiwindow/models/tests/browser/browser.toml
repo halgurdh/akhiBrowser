@@ -11,9 +11,8 @@ prefs = [
 ]
 
 ["browser_DigestManager.js"]
-["browser_DigestStore.js"]
+["browser_DigestManager_digest_suggestions.js"]
 ["browser_JourneyManager.js"]
-["browser_JourneyStore.js"]
 ["browser_JourneysGenerationRunTelemetry.js"]
 ["browser_MemoriesGenerationRunTelemetry.js"]
 ["browser_MemoriesMaintenanceRunTelemetry.js"]
@@ -48,6 +47,7 @@ prefs = [
 ["browser_search_the_web.js"]
 ["browser_smart_form_fill_model.js"]
 ["browser_smartwindow_location.js"]
+["browser_telemetry_queue.js"]
 ["browser_title_generation.js"]
 ["browser_tools_get_page_content.js"]
 ["browser_tools_get_skill.js"]

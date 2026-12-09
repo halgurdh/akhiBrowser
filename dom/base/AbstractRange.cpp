@@ -80,7 +80,6 @@ NS_IMPL_CYCLE_COLLECTION_UNLINK_BEGIN(AbstractRange)
   // mStart and mEnd may depend on or be depended on some other members in
   // concrete classes so that they should be unlinked in sub classes.
   NS_IMPL_CYCLE_COLLECTION_UNLINK_PRESERVED_WRAPPER
-  tmp->mSelections.Clear();
   // Unregistering of the common inclusive ancestors would by design
   // also happen when the actual implementations unlink `mStart`/`mEnd`.
   // This may introduce additional overhead which is not needed when unlinking,
@@ -88,6 +87,7 @@ NS_IMPL_CYCLE_COLLECTION_UNLINK_BEGIN(AbstractRange)
   if (tmp->mRegisteredClosestCommonInclusiveAncestor) {
     tmp->UnregisterClosestCommonInclusiveAncestor(IsUnlinking::Yes);
   }
+  tmp->mSelections.Clear();
   MOZ_DIAGNOSTIC_ASSERT(!tmp->isInList(),
                         "Shouldn't be registered now that we're unlinking");
 
@@ -156,6 +156,30 @@ void AbstractRange::UnmarkDescendants(nsINode& aNode) {
   if (!aNode
            .IsDescendantOfClosestCommonInclusiveAncestorForRangeInSelection()) {
     UpdateDescendantsInFlattenedTree(aNode, false /* aMarkDescendants */);
+  }
+}
+
+// static
+void AbstractRange::MarkInsertedContent(nsIContent& aFirstNewContent,
+                                        const nsIContent* aEndOfNewContent) {
+  MOZ_ASSERT(aFirstNewContent.GetParentNode()->IsMaybeSelected());
+  for (nsIContent* child = &aFirstNewContent; child != aEndOfNewContent;
+       child = child->GetNextSibling()) {
+    if (!child
+             ->IsDescendantOfClosestCommonInclusiveAncestorForRangeInSelection()) {
+      MarkDescendants(*child);
+      child->SetDescendantOfClosestCommonInclusiveAncestorForRangeInSelection();
+    }
+  }
+}
+
+// static
+void AbstractRange::UnmarkContentWillBeRemoved(nsIContent& aChild) {
+  MOZ_ASSERT(aChild.GetParentNode()->IsMaybeSelected());
+  if (aChild
+          .IsDescendantOfClosestCommonInclusiveAncestorForRangeInSelection()) {
+    aChild.ClearDescendantOfClosestCommonInclusiveAncestorForRangeInSelection();
+    UnmarkDescendants(aChild);
   }
 }
 
@@ -292,27 +316,27 @@ nsresult AbstractRange::SetStartAndEndInternal(
       NS_WARN_IF(!aEndBoundary.IsSet())) {
     return NS_ERROR_INVALID_ARG;
   }
+  if (MOZ_UNLIKELY(!aStartBoundary.IsSetAndValid() ||
+                   !aEndBoundary.IsSetAndValid())) {
+    return NS_ERROR_INVALID_ARG;
+  }
 
   nsINode* newStartRoot =
       RangeUtils::ComputeRootNode(aStartBoundary.GetContainer());
   if (!newStartRoot) {
     return NS_ERROR_DOM_INVALID_NODE_TYPE_ERR;
   }
-  if (!aStartBoundary.IsSetAndValid()) {
-    return NS_ERROR_DOM_INDEX_SIZE_ERR;
-  }
 
   if (aStartBoundary.GetContainer() == aEndBoundary.GetContainer()) {
-    if (!aEndBoundary.IsSetAndValid()) {
-      return NS_ERROR_DOM_INDEX_SIZE_ERR;
-    }
     // XXX: Offsets - handle this more efficiently.
     // If the end offset is less than the start offset, this should be
     // collapsed at the end offset.
-    if (*aStartBoundary.Offset(
-            RangeBoundaryBase<SPT, SRT>::OffsetFilter::kValidOffsets) >
-        *aEndBoundary.Offset(
-            RangeBoundaryBase<EPT, ERT>::OffsetFilter::kValidOffsets)) {
+    if (aStartBoundary != aEndBoundary &&
+        *aStartBoundary.Offset(
+            RangeBoundaryBase<SPT, SRT>::OffsetFilter::kValidOrInvalidOffsets) >
+            *aEndBoundary.Offset(
+                RangeBoundaryBase<EPT,
+                                  ERT>::OffsetFilter::kValidOrInvalidOffsets)) {
       aRange->DoSetRange(aEndBoundary, aEndBoundary, newStartRoot);
     } else {
       aRange->DoSetRange(aStartBoundary, aEndBoundary, newStartRoot);
@@ -324,9 +348,6 @@ nsresult AbstractRange::SetStartAndEndInternal(
       RangeUtils::ComputeRootNode(aEndBoundary.GetContainer());
   if (!newEndRoot) {
     return NS_ERROR_DOM_INVALID_NODE_TYPE_ERR;
-  }
-  if (!aEndBoundary.IsSetAndValid()) {
-    return NS_ERROR_DOM_INDEX_SIZE_ERR;
   }
 
   // Different root
@@ -480,9 +501,14 @@ nsresult AbstractRange::RegisterSelection(Selection& aSelection) {
     MOZ_ASSERT_UNREACHABLE("The boundaries must be connected");
     return NS_ERROR_FAILURE;
   }
-  mSelections.AppendElement(&aSelection);
   if (commonAncestor.isSome()) {
     RegisterClosestCommonInclusiveAncestor(commonAncestor.value());
+  }
+  mSelections.AppendElement(&aSelection);
+  if (mRegisteredClosestCommonInclusiveAncestor) {
+    mRegisteredClosestCommonInclusiveAncestor
+        ->GetExistingClosestCommonInclusiveAncestorSelectionData()
+        ->AddRangeOf(aSelection);
   }
   return NS_OK;
 }
@@ -493,7 +519,12 @@ const nsTArray<WeakPtr<Selection>>& AbstractRange::GetSelections() const {
 
 void AbstractRange::UnregisterSelection(const Selection& aSelection,
                                         IsUnlinking aIsUnlinking) {
-  mSelections.RemoveElement(&aSelection);
+  if (mSelections.RemoveElement(&aSelection) &&
+      mRegisteredClosestCommonInclusiveAncestor) {
+    mRegisteredClosestCommonInclusiveAncestor
+        ->GetExistingClosestCommonInclusiveAncestorSelectionData()
+        ->RemoveRangeOf(aSelection);
+  }
   if (mSelections.IsEmpty() && mRegisteredClosestCommonInclusiveAncestor) {
     UnregisterClosestCommonInclusiveAncestor(aIsUnlinking);
     MOZ_DIAGNOSTIC_ASSERT(
@@ -510,22 +541,27 @@ void AbstractRange::UnregisterSelection(const Selection& aSelection,
 void AbstractRange::RegisterClosestCommonInclusiveAncestor(nsINode* aNode) {
   MOZ_ASSERT(aNode, "bad arg");
 
-  MOZ_DIAGNOSTIC_ASSERT(IsInAnySelection(),
-                        "registering range not in selection");
-
   mRegisteredClosestCommonInclusiveAncestor = aNode;
 
   MarkDescendants(*aNode);
 
-  UniquePtr<LinkedList<AbstractRange>>& ranges =
-      aNode->GetClosestCommonInclusiveAncestorRangesPtr();
-  if (!ranges) {
-    ranges = std::make_unique<LinkedList<AbstractRange>>();
+  UniquePtr<ClosestCommonInclusiveAncestorSelectionData>& data =
+      aNode->GetClosestCommonInclusiveAncestorSelectionDataPtr();
+  if (!data) {
+    data = std::make_unique<ClosestCommonInclusiveAncestorSelectionData>();
   }
 
   MOZ_DIAGNOSTIC_ASSERT(!isInList());
-  ranges->insertBack(this);
+  data->mRanges.insertBack(this);
+  for (const WeakPtr<Selection>& selection : mSelections) {
+    if (selection) {
+      data->AddRangeOf(*selection);
+    }
+  }
   aNode->SetClosestCommonInclusiveAncestorForRangeInSelection();
+  if (IsRange()) {
+    AsRange()->UpdateEnabledCallbacks();
+  }
 }
 
 void AbstractRange::UnregisterClosestCommonInclusiveAncestor(
@@ -536,14 +572,14 @@ void AbstractRange::UnregisterClosestCommonInclusiveAncestor(
   nsCOMPtr oldClosestCommonInclusiveAncestor =
       mRegisteredClosestCommonInclusiveAncestor;
   mRegisteredClosestCommonInclusiveAncestor = nullptr;
-  LinkedList<AbstractRange>* ranges =
+  ClosestCommonInclusiveAncestorSelectionData* data =
       oldClosestCommonInclusiveAncestor
-          ->GetExistingClosestCommonInclusiveAncestorRanges();
-  MOZ_ASSERT(ranges);
+          ->GetExistingClosestCommonInclusiveAncestorSelectionData();
+  MOZ_ASSERT(data);
 
 #ifdef DEBUG
   bool found = false;
-  for (AbstractRange* range : *ranges) {
+  for (AbstractRange* range : data->mRanges) {
     if (range == this) {
       found = true;
       break;
@@ -554,15 +590,23 @@ void AbstractRange::UnregisterClosestCommonInclusiveAncestor(
 #endif  // DEBUG
 
   remove();
+  for (const WeakPtr<Selection>& selection : mSelections) {
+    if (selection) {
+      data->RemoveRangeOf(*selection);
+    }
+  }
 
   // We don't want to waste time unmarking flags on nodes that are
   // being unlinked anyway.
-  if (aIsUnlinking == IsUnlinking::No && ranges->isEmpty()) {
+  if (aIsUnlinking == IsUnlinking::No && data->mRanges.isEmpty()) {
     oldClosestCommonInclusiveAncestor
         ->ClearClosestCommonInclusiveAncestorForRangeInSelection();
     UnmarkDescendants(*oldClosestCommonInclusiveAncestor);
   }
   oldClosestCommonInclusiveAncestor = nullptr;
+  if (IsRange()) {
+    AsRange()->UpdateEnabledCallbacks();
+  }
 }
 
 void AbstractRange::UpdateCommonAncestorIfNecessary() {
@@ -1044,5 +1088,73 @@ void AbstractRange::GetClientRectsAndTexts(
       mEnd.GetContainer(),
       *mEnd.Offset(RangeBoundary::OffsetFilter::kValidOffsets), true, true);
 }
+
+void ClosestCommonInclusiveAncestorSelectionData::AddRangeOf(
+    Selection& aSelection) {
+  for (SelectionEntry& entry : mSelections) {
+    if (entry.mSelection == &aSelection) {
+      ++entry.mRegisteredRangeCount;
+      return;
+    }
+  }
+  // Drop the entries of Selections which died, so that they don't pile up.
+  mSelections.RemoveElementsBy(
+      [](const SelectionEntry& aEntry) { return !aEntry.mSelection; });
+  mSelections.AppendElement(SelectionEntry{&aSelection, 1});
+}
+
+void ClosestCommonInclusiveAncestorSelectionData::RemoveRangeOf(
+    const Selection& aSelection) {
+  for (size_t i = 0; i < mSelections.Length(); ++i) {
+    SelectionEntry& entry = mSelections[i];
+    if (entry.mSelection == &aSelection) {
+      MOZ_ASSERT(entry.mRegisteredRangeCount);
+      if (!--entry.mRegisteredRangeCount) {
+        mSelections.RemoveElementAt(i);
+      }
+      return;
+    }
+  }
+  MOZ_ASSERT_UNREACHABLE("Removing a range of a Selection with no range here");
+}
+
+#ifdef DEBUG
+void ClosestCommonInclusiveAncestorSelectionData::
+    AssertRegisteredRangeCountsAreValid() const {
+  // Keep debug builds from going quadratic with many ranges.
+  constexpr size_t kMaxRangesToCheck = 1000;
+  ClosestCommonInclusiveAncestorSelectionData expected;
+  size_t rangeCount = 0;
+  for (const AbstractRange* range = mRanges.getFirst(); range;
+       range = range->getNext()) {
+    if (++rangeCount > kMaxRangesToCheck) {
+      return;
+    }
+    for (const WeakPtr<Selection>& selection : range->GetSelections()) {
+      if (selection) {
+        expected.AddRangeOf(*selection);
+      }
+    }
+  }
+  size_t liveEntries = 0;
+  for (const SelectionEntry& entry : mSelections) {
+    if (!entry.mSelection) {
+      continue;
+    }
+    ++liveEntries;
+    bool matches = false;
+    for (const SelectionEntry& expectedEntry : expected.mSelections) {
+      if (expectedEntry.mSelection == entry.mSelection) {
+        matches =
+            expectedEntry.mRegisteredRangeCount == entry.mRegisteredRangeCount;
+        break;
+      }
+    }
+    MOZ_ASSERT(matches, "Registered range count out of sync with the ranges");
+  }
+  MOZ_ASSERT(liveEntries == expected.mSelections.Length(),
+             "A Selection with ranges here has no entry");
+}
+#endif
 
 }  // namespace mozilla::dom

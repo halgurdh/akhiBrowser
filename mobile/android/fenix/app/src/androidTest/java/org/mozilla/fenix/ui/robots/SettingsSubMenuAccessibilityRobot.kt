@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.util.Log
@@ -192,7 +190,7 @@ private fun toggleFontSizingSwitch() {
 private fun adjustTextSizeSlider(seekBarPercentage: Int, composeTestRule: ComposeTestRule) {
     Log.i(TAG, "adjustTextSizeSlider: Trying to set the seek bar value to: $seekBarPercentage")
     composeTestRule.onNodeWithTag("fontSizeSlider").performSemanticsAction(SemanticsActions.SetProgress) {
-        it(seekBarPercentage.toFloat()).let {}
+        val _ = it(seekBarPercentage.toFloat())
     }
     Log.i(TAG, "adjustTextSizeSlider: Seek bar value was set to: $seekBarPercentage")
 }

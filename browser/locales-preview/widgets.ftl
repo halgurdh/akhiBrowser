@@ -17,7 +17,13 @@ sidebar-menu-custom-widgets-label =
 # homepage or sidebar.
 preferences-ai-controls-custom-widgets-group =
     .label = Custom widgets
-    .description = Create widgets to add to your homepage or sidebar. We don’t store your prompts, widgets, or widget data.
+    .description = Create widgets to add to your homepage or sidebar. For your privacy, Mozilla can’t access your widgets.
+
+# Badge next to the "Custom widgets" heading in the AI controls section of
+# Settings, marking the feature as a Firefox Labs experiment. "LABS" is the
+# uppercase short form of { -firefoxlabs-brand-name }.
+preferences-ai-controls-custom-widgets-badge =
+    .label = LABS
 
 # Label of the dropdown in the AI controls section of Settings that makes
 # custom widgets available, enabled or blocked.
@@ -32,11 +38,73 @@ preferences-ai-controls-block-confirmation-custom-widgets = Custom widgets
 widget-studio-compose-button =
   .label = Create a widget
 
+# Moves the focused widget to the homepage.
+# Variables:
+#   $name (String) - The name of the widget.
+widget-studio-move-to-homepage-button =
+  .label = Move to homepage
+  .aria-label = Move “{ $name }” to homepage
+
+# Opens the composer to change the focused widget's prompt.
+# Variables:
+#   $name (String) - The name of the widget.
+widget-studio-edit-widget-button =
+  .title = Edit widget
+  .aria-label = Edit “{ $name }”
+
+# Moves a widget off the homepage and shows it in full in the sidebar.
+# Variables:
+#   $name (String) - The name of the widget.
+widget-studio-move-to-sidebar-button =
+  .label = Move to sidebar
+  .aria-label = Move “{ $name }” to sidebar
+
+## Menu of a widget card in the widgets sidebar.
+
+# Opens the menu of a widget card. .menu-label is the accessible name and
+# tooltip of the card's menu button.
+# Variables:
+#   $name (String) - The name of the widget.
+widget-studio-card-menu-button =
+  .menu-label = Open “{ $name }” menu
+widget-studio-card-menu-edit = Edit
+widget-studio-card-menu-move-to-homepage = Move to homepage
+widget-studio-card-menu-move-to-sidebar = Move to sidebar
+# Opens a confirmation dialog to delete the widget.
+widget-studio-card-menu-delete = Delete
+
+## Confirmation dialog shown before deleting a widget.
+
+# Variables:
+#   $name (String) - The name of the widget.
+widget-studio-delete-confirm-title = Delete { $name }?
+widget-studio-delete-confirm-message = This permanently removes the widget and its data.
+widget-studio-delete-confirm-button =
+  .label = Delete
+
+##
+
 # Opens Mozilla Connect to share feedback about custom widgets.
 widget-studio-menu-share-feedback = Share Feedback
 
 # Opens the support page about custom widgets.
 widget-studio-menu-about = About Custom Widgets
+
+## Picker at the top of the widgets sidebar, which switches between all widgets
+## and only the widgets on the homepage. The empty-state messages show when the
+## chosen list has no widgets.
+
+# Accessible name of the picker, which has no visible label.
+widget-studio-view-picker =
+  .aria-label = Widgets to show
+widget-studio-view-all =
+  .label = All
+widget-studio-view-homepage =
+  .label = On homepage
+widget-studio-empty-title = Put your homepage to work
+widget-studio-empty-description = Add custom widgets you want to see on your homepage.
+
+##
 
 # Text field describing the widget to make.
 widget-composer-input =
@@ -53,7 +121,7 @@ widget-composer-disclaimer = Widgets are built with AI. Check that yours works a
 
 ## Tip shown once, above the text field for describing a widget, the first
 ## time someone types in it. It can be dismissed. The heading is followed by a
-## bulleted list (the first two messages) and a closing line.
+## bulleted list of the three messages below.
 
 widget-composer-tip =
     .heading = More details make better widgets
@@ -103,7 +171,7 @@ experimental-features-group-custom-widgets =
 # Custom widgets are widgets that people create by describing them to AI.
 experimental-features-custom-widgets =
     .label = Custom widgets
-experimental-features-custom-widgets-description = Build your own widgets for { -firefox-home-brand-name } or your sidebar just by describing what you want. For example, a habit tracker, word count tool, or dad joke generator. Each widget stays on your device. We don’t store your prompts, widgets, or widget data, and we don’t use your data to train AI. <a data-l10n-name="connect">Share feedback</a>
+experimental-features-custom-widgets-description = Build widgets for your homepage or sidebar by simply describing what you want, like a habit tracker or word counter. For your privacy, Mozilla can’t access your widgets.<br/><a data-l10n-name="learn-more">Learn more</a><br/><a data-l10n-name="connect">Share feedback</a>
 
 # Labels the placeholder of a widget being made.
 widget-placeholder-building =
@@ -172,6 +240,18 @@ widget-generation-error-policy =
     .heading = We can’t help with this request
     .message = Try asking something else.
 
+## Operating system notification shown when a custom widget is ready or can’t be
+## created while the Custom Widgets sidebar is closed. Clicking the notification
+## opens the sidebar. Script reads .title and .body and shows them as the title
+## and text of the notification. Keep .title short, as some systems cut it off.
+
+custom-widgets-notification-created =
+    .title = Your widget is ready
+    .body = Open Custom Widgets to see it.
+custom-widgets-notification-failed =
+    .title = Your widget couldn’t be created
+    .body = Open Custom Widgets to try again.
+
 ## Prompt shown in Widget Studio when nobody is signed in.
 
 widget-studio-sign-in-title = Sign in to create custom widgets
@@ -193,3 +273,9 @@ widget-studio-sign-in-calendar-title =
     }
 # Decoration only: the period the habit tracker preview shows.
 widget-studio-sign-in-calendar-period = This month
+
+##
+
+# Shown at the bottom of the Custom Widgets sidebar, instead of the sign-in
+# prompt, to people who are signed out but still have widgets they made earlier.
+widget-studio-signed-out-message = Sign in again to create or edit widgets.

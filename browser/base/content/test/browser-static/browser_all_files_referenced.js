@@ -55,6 +55,8 @@ var gExceptionPaths = [
   "chrome://activity-stream/content/data/content/assets/kit-sit-look-up.svg",
   "chrome://activity-stream/content/data/content/assets/pic-cursor.svg",
   "chrome://activity-stream/content/data/content/assets/pic-shield.svg",
+  "chrome://activity-stream/content/data/content/assets/sparkles-ai.svg",
+  "chrome://activity-stream/content/data/content/assets/block.svg",
 
   // toolkit/components/pdfjs/content/build/pdf.js
   "resource://pdf.js/web/images/",
@@ -226,32 +228,6 @@ var allowlist = [
   // toolkit/components/antitracking/bouncetrackingprotection/BounceTrackingProtection.cpp
   { file: "resource://gre/localization/en-US/toolkit/global/antiTracking.ftl" },
 
-  // The l10n build system can't package string files only for some platforms.
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/mac/accessible.properties",
-    platforms: ["linux", "win"],
-  },
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/mac/platformKeys.properties",
-    platforms: ["linux", "win"],
-  },
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/unix/accessible.properties",
-    platforms: ["macosx", "win"],
-  },
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/unix/platformKeys.properties",
-    platforms: ["macosx", "win"],
-  },
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/win/accessible.properties",
-    platforms: ["linux", "macosx"],
-  },
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/win/platformKeys.properties",
-    platforms: ["linux", "macosx"],
-  },
-
   // Files from upstream library
   { file: "resource://pdf.js/web/debugger.mjs" },
   { file: "resource://pdf.js/web/debugger.css" },
@@ -262,13 +238,17 @@ var allowlist = [
   // Starting from here, files in the allowlist are bugs that need fixing.
   // Bug 1339424 (wontfix?)
   {
-    file: "chrome://browser/locale/taskbar.properties",
+    file: "resource://app/localization/en-US/browser/jumpLists.ftl",
     platforms: ["linux", "macosx"],
   },
   // Bug 1348559
   { file: "chrome://pippki/content/resetpassword.xhtml" },
   // Bug 1337345
   { file: "moz-src:///dom/manifest/Manifest.sys.mjs" },
+  // Bug 2101757
+  {
+    file: "moz-src:///toolkit/components/pageextractor/StructuredMetadataReader.sys.mjs",
+  },
   // Bug 1494170
   // (The references to these files are dynamically generated, so the test can't
   // find the references)
@@ -340,6 +320,9 @@ var allowlist = [
   { file: "resource://gre/localization/en-US/dom/dialogs.ftl" },
   { file: "resource://gre/localization/en-US/dom/form-validation.ftl" },
 
+  // accessible/basetypes/Accessible.cpp
+  { file: "resource://gre/localization/en-US/dom/accessible.ftl" },
+
   // A QA and dev debug tool.
   { file: "chrome://browser/content/places/interactionsViewer.html" },
 
@@ -354,13 +337,23 @@ var allowlist = [
     file: "chrome://browser/content/aiwindow/components/smartwindow-digest-form.mjs",
   },
 
-  // Bug 2092347: Smart Window Digests will use this modal.
+  // Bug 2088187: Smart Window Digests will use this modal.
   {
     file: "chrome://browser/content/aiwindow/components/smartwindow-digest-modal.mjs",
   },
   // Bug 2088187: Smart Window Digests Toasts.
   {
     file: "chrome://browser/content/aiwindow/components/smartwindow-digest-toast.mjs",
+  },
+  // Bug 2088187: Smart Window Digests will use this to confirm deleting.
+  {
+    file: "chrome://browser/content/aiwindow/components/smartwindow-confirmation-card.mjs",
+  },
+  {
+    file: "chrome://browser/content/aiwindow/components/smartwindow-confirmation-modal.mjs",
+  },
+  {
+    file: "chrome://browser/content/aiwindow/components/smartwindow-digest-delete-modal.mjs",
   },
 ];
 

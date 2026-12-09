@@ -120,6 +120,10 @@ void MacroAssembler::load32SignExtendToPtr(const Address& src, Register dest) {
   load32(src, dest);
 }
 
+void MacroAssembler::load32ZeroExtendToPtr(const Address& src, Register dest) {
+  load32(src, dest);
+}
+
 // ===============================================================
 // Logical functions
 
@@ -202,6 +206,13 @@ void MacroAssembler::xorPtr(Imm32 imm, Register src, Register dest) {
     movl(src, dest);
   }
   xorl(imm, dest);
+}
+
+void MacroAssembler::andNot64(Register64 lhs, Register64 rhs, Register64 dest) {
+  MOZ_ASSERT(dest.low != rhs.high);
+  MOZ_ASSERT(dest.low != lhs.high);
+  andNot32(lhs.low, rhs.low, dest.low);
+  andNot32(lhs.high, rhs.high, dest.high);
 }
 
 // ===============================================================

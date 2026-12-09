@@ -739,6 +739,10 @@ static bool GenerateInterpEntry(MacroAssembler& masm, const FuncExport& fe,
                  InstanceReg);
   }
 
+#ifdef JS_USE_CONTEXT_REGISTER
+  masm.loadPtr(Address(InstanceReg, Instance::offsetOfCx()), ContextReg);
+#endif
+
   WasmPush(masm, InstanceReg);
 
   // Save 'argv' on the stack so that we can recover it after the call.
@@ -2174,14 +2178,13 @@ static bool GenerateImportInterpExit(MacroAssembler& masm, const FuncImport& fi,
 static bool GenerateImportJitExit(MacroAssembler& masm,
                                   uint32_t funcImportInstanceOffset,
                                   const FuncType& funcType,
-                                  unsigned funcImportIndex,
-                                  uint32_t fallbackOffset, Label* throwLabel,
-                                  ImportOffsets* offsets) {
+                                  unsigned funcImportIndex, Label* throwLabel,
+                                  CallableOffsets* offsets) {
   AutoCreatedBy acb(masm, "GenerateImportJitExit");
 
   AssertExpectedSP(masm);
 
-  // The JS ABI uses the following layout:
+  // Without ENABLE_WASM_JSPI, the JS ABI uses the following layout:
   //
   //   | caller's frame | <-  aligned to WasmStackAlignment
   //   +----------------+
@@ -2195,6 +2198,42 @@ static bool GenerateImportJitExit(MacroAssembler& masm,
   //   | defined args   |
   //   | ...            |
   //   | this           | <- If this is JitStack-aligned, the layout will be too
+  //   +................+
+  //   | callee token   | <- PreFrame
+  //   | descriptor     | <---- sp after allocating stack frame
+  //   +----------------+
+  //   | return address |
+  //   | frame pointer  | <- Must be JitStack-aligned
+  //
+  // With ENABLE_WASM_JSPI, the stub may be entered on a continuation stack, and
+  // the JS callee must run on the main stack; see [SMDOC] Wasm dynamic stack
+  // switches on 'exit'. A stack-save area, which includes the saved instance
+  // slot, is allocated below fp first. It is addressed relative to fp, so it
+  // stays on the incoming stack:
+  //
+  //   | caller's frame |
+  //   +----------------+
+  //   | return address |
+  //   | caller fp      | <---- fp
+  //   +................+
+  //   | saved instance | <- Value-sized; the instance is in its highest word
+  //   | saved handlers |
+  //   | saved stack    | <- savedStackSlots, fp - offsetOfStackSaveSlots
+  //   | padding?       |
+  //   +----------------+ <- fp - sizeOfStackSaveArea
+  //
+  // The JIT frame is then allocated at the main stack's sp if the stub switched
+  // stacks, or directly below the stack-save area otherwise:
+  //
+  //   | padding?       | <- Restores sp == fp (mod JitStackAlignment)
+  //   +................+
+  //   | unused         | <- Where the instance would be saved without JSPI
+  //   | padding?       |
+  //   | undefined args?|
+  //   | ...            |
+  //   | defined args   |
+  //   | ...            |
+  //   | this           |
   //   +................+
   //   | callee token   | <- PreFrame
   //   | descriptor     | <---- sp after allocating stack frame
@@ -2231,7 +2270,27 @@ static bool GenerateImportJitExit(MacroAssembler& masm,
 
   // Generate a minimal prologue. Don't allocate a stack frame until we know
   // how big it should be.
-  GenerateJitExitPrologue(masm, fallbackOffset, offsets);
+  GenerateJitExitPrologue(masm, offsets);
+
+#ifdef ENABLE_WASM_JSPI
+  // Run the JS callee on the main stack. The frame size computations below
+  // assume sp is congruent to fp modulo JitStackAlignment, which a switch to
+  // the (WasmStackAlignment-aligned) main stack does not preserve by itself.
+  const unsigned offsetOfStackSaveSlots =
+      sizeOfInstanceSlot + 2 * sizeof(void*);
+  const unsigned sizeOfStackSaveArea =
+      AlignBytes(offsetOfStackSaveSlots, JitStackAlignment);
+  const Address savedStackSlots(FramePointer, -int32_t(offsetOfStackSaveSlots));
+  masm.subFromStackPtr(Imm32(sizeOfStackSaveArea));
+  GenerateExitPrologueMainStackSwitch(masm, savedStackSlots, InstanceReg,
+                                      ABINonArgReg0, ABINonArgReg1,
+                                      ABINonArgReg2);
+  constexpr unsigned fpMisalignment = sizeof(Frame) % JitStackAlignment;
+  if constexpr (fpMisalignment != 0) {
+    masm.andToStackPtr(Imm32(~(JitStackAlignment - 1)));
+    masm.subFromStackPtr(Imm32(fpMisalignment));
+  }
+#endif
 
   // 1. Allocate the stack frame.
   // 1.1. Get the callee. This must be a JSFunction if we're using this JIT
@@ -2282,7 +2341,8 @@ static bool GenerateImportJitExit(MacroAssembler& masm,
 
   // 5. Preserve the instance register. We store it at a fixed negative offset
   // to the frame pointer so that we can recover it after the call without
-  // needing to know how many arguments were passed.
+  // needing to know how many arguments were passed, or which stack the JIT
+  // frame is on.
   Address savedInstanceReg(FramePointer, -int32_t(sizeof(size_t)));
   masm.storePtr(InstanceReg, savedInstanceReg);
 
@@ -2376,6 +2436,11 @@ static bool GenerateImportJitExit(MacroAssembler& masm,
 
   Label done;
   masm.bind(&done);
+
+#ifdef ENABLE_WASM_JSPI
+  GenerateExitEpilogueMainStackReturn(masm, savedStackSlots, InstanceReg,
+                                      ABINonArgReturnReg0, ABINonArgReturnReg1);
+#endif
 
   masm.moveToStackPtr(FramePointer);
   GenerateJitExitEpilogue(masm, offsets);
@@ -2909,12 +2974,31 @@ void wasm::ClobberWasmRegsForLongJmp(MacroAssembler& masm, Register jumpReg) {
 
 #ifdef ENABLE_WASM_JSPI
 
+// The stub reserves its stack without a stack check, so the largest stack it
+// can use below the base frame must fit in the smallest continuation stack:
+// the base frame, the params area, the reserved stack args and stack results,
+// and the frame of a leaf callee that skips its stack check.
+static_assert(
+    AlignBytes(FrameWithInstances::sizeOfInstanceFieldsAndShadowStack(),
+               WasmStackAlignment) +
+        sizeof(Frame) +
+        AlignBytes(MaxParams * Simd128DataSize, WasmStackAlignment) +
+        WasmStackAlignment +
+        AlignBytes(ShadowStackSpace + MaxParams * Simd128DataSize +
+                       sizeof(void*),
+                   WasmStackAlignment) +
+        AlignBytes(MaxResults * Simd128DataSize, WasmStackAlignment) +
+        MAX_UNCHECKED_LEAF_FRAME_SIZE <=
+    ContStackMinJitStackSize);
+
 bool wasm::GenerateContBaseFrameStub(jit::MacroAssembler& masm,
                                      const FuncType& funcType,
                                      Offsets* offsets) {
   AssertExpectedSP(masm);
   masm.haltingAlign(CodeAlignment);
-  masm.setFramePushed(0);
+  // The initial params area sits between the base frame and the entry stack
+  // pointer (see ContStack::prepare).
+  masm.setFramePushed(ContStack::InitialParamsAreaBytesFor(funcType));
 
   offsets->begin = masm.indirectTarget(TargetKind::Jump).offset();
 
@@ -2933,11 +3017,11 @@ bool wasm::GenerateContBaseFrameStub(jit::MacroAssembler& masm,
                         static_cast<int32_t>(
                             wasm::FrameWithInstances::calleeInstanceOffset())));
 
-  // Load paramsArea before clearing initialResumeTarget_.
+  // Load fullParamsArea before clearing initialResumeTarget_.
   masm.loadPtr(
       Address(FramePointer, offsetFromFPToStack +
                                 ContStack::offsetOfInitialResumeTarget() +
-                                offsetof(wasm::SwitchTarget, paramsArea)),
+                                offsetof(wasm::SwitchTarget, fullParamsArea)),
       scratch1);
 
   // Clear the 'resumeTarget' in the frame (use scratch2 for the address).
@@ -3074,9 +3158,9 @@ bool wasm::GenerateContBaseFrameStub(jit::MacroAssembler& masm,
   // stack results.
   masm.freeStackTo(masm.framePushed());
 
-  // Store results to returnTarget.paramsArea in source order. scratch3 holds
-  // the paramsArea pointer for the whole routine, so it must not alias a result
-  // register: loading it would clobber the register result. We store the
+  // Store results to returnTarget.fullParamsArea in source order. scratch3
+  // holds the paramsArea pointer for the whole routine, so it must not alias a
+  // result register: loading it would clobber the register result. We store the
   // register result first, while it is still live in ReturnReg; once it is in
   // memory, scratch2 (the stack-result shuffle temporary) may safely alias a
   // result register.
@@ -3090,7 +3174,7 @@ bool wasm::GenerateContBaseFrameStub(jit::MacroAssembler& masm,
                  scratch3);
     masm.loadPtr(
         Address(scratch3, offsetof(wasm::Handlers, returnTarget) +
-                              offsetof(wasm::SwitchTarget, paramsArea)),
+                              offsetof(wasm::SwitchTarget, fullParamsArea)),
         scratch3);
 
     // SP was restored above, so the stack results the callee wrote through the
@@ -3790,10 +3874,10 @@ bool wasm::GenerateStubs(const CodeMetadata& codeMeta,
       continue;
     }
 
-    ImportOffsets jitOffsets;
+    CallableOffsets jitOffsets;
     if (!GenerateImportJitExit(
             masm, codeMeta.offsetOfFuncImportInstanceData(funcIndex), funcType,
-            funcIndex, interpOffsets.begin, &throwLabel, &jitOffsets)) {
+            funcIndex, &throwLabel, &jitOffsets)) {
       return false;
     }
     if (!code->codeRanges.emplaceBack(CodeRange::ImportJitExit, funcIndex,

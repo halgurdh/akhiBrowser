@@ -106,7 +106,9 @@ BaselineCodeGen<Handler>::BaselineCodeGen(TempAllocator& alloc,
     : handler(masmArg, std::forward<HandlerArgs>(args)...),
       runtime(runtimeArg),
       masm(masmArg),
-      frame(handler.frame()) {}
+      frame(handler.frame()) {
+  MOZ_ASSERT_IF(handler.realmIndependentJitcode(), !masm.maybeRealm());
+}
 
 BaselineCompiler::BaselineCompiler(TempAllocator& alloc,
                                    CompileRuntime* runtime,
@@ -222,7 +224,9 @@ void BaselineCodeGen<Handler>::emitDebugModeOSRResumeTarget(
   if (handler.shouldEmitDebugModeOSRResumeTarget(kind)) {
     mozilla::DebugOnly<uint32_t> targetOffset =
         masm.indirectTarget(TargetKind::Jump).offset();
-    MOZ_ASSERT_IF(!masm.oom(), targetOffset == returnOffset);
+    // On ARM64, a constant pool may be placed between the call and the landing
+    // pad. BaselineDebugModeOSR resumes after it.
+    MOZ_ASSERT_IF(!masm.oom(), targetOffset >= returnOffset);
   }
 }
 
@@ -972,23 +976,28 @@ bool BaselineCodeGen<Handler>::emitStackCheck(RetAddrEntry::Kind kind,
   // interrupt there would run arbitrary script while the frame's pc is still
   // the script start and its locals and expression stack haven't been restored
   // yet.
-  const void* stackLimitAddr =
-      kind == RetAddrEntry::Kind::ResumeStackCheck
-          ? runtime->addressOfJitStackLimitNoInterrupt()
-          : runtime->addressOfJitStackLimit();
+  size_t stackLimitOffset = kind == RetAddrEntry::Kind::ResumeStackCheck
+                                ? JSContext::offsetOfJitStackLimitNoInterrupt()
+                                : JSContext::offsetOfJitStackLimit();
 
+  // The prologue stack check skips a fixed-size VM-call sequence; the
+  // generator-resume check runs a caller-supplied emitAfterCall with no size
+  // bound, so it keeps the rel32 form.
   Label skipCall;
+  if (kind == RetAddrEntry::Kind::StackCheck) {
+    skipCall.setNear();
+  }
   if (handler.mustIncludeSlotsInStackCheck()) {
     // Subtract the size of script->nslots() first.
     Label underflow;
     masm.moveStackPtrTo(scratch1);
     subtractScriptSlotsSize(scratch1, scratch2, &underflow);
-    masm.branchPtr(Assembler::BelowOrEqual, AbsoluteAddress(stackLimitAddr),
+    masm.branchPtr(Assembler::BelowOrEqual, masm.contextField(stackLimitOffset),
                    scratch1, &skipCall);
     masm.bind(&underflow);
   } else {
     masm.branchStackPtrRhs(Assembler::BelowOrEqual,
-                           AbsoluteAddress(stackLimitAddr), &skipCall);
+                           masm.contextField(stackLimitOffset), &skipCall);
   }
 
   prepareVMCall();
@@ -1660,9 +1669,9 @@ template <typename Handler>
 bool BaselineCodeGen<Handler>::emitInterruptCheck() {
   frame.syncStack(0);
 
-  Label done;
+  NearLabel done;
   masm.branch32(Assembler::Equal,
-                AbsoluteAddress(runtime->addressOfInterruptBits()), Imm32(0),
+                masm.contextField(JSContext::offsetOfInterruptBits()), Imm32(0),
                 &done);
 
   prepareVMCall();
@@ -1721,7 +1730,7 @@ bool BaselineCompilerCodeGen::emitWarmUpCounterIncrement() {
     // Note: unlike other warmup thresholds, where we try to enter a
     // higher tier whenever we are higher than a given warmup count,
     // trial inlining triggers once when reaching the threshold.
-    Label noTrialInlining;
+    NearLabel noTrialInlining;
     masm.branch32(Assembler::NotEqual, countReg,
                   Imm32(JitOptions.trialInliningWarmUpThreshold),
                   &noTrialInlining);
@@ -1748,7 +1757,13 @@ bool BaselineCompilerCodeGen::emitWarmUpCounterIncrement() {
     }
   }
 
+  // At function entry the skipped region is a fixed-size VM-call sequence,
+  // within rel8 range. The LoopHead OSR path is too large (it includes a
+  // DEBUG-only profiler check), so it keeps the rel32 form.
   Label done;
+  if (JSOp(*pc) != JSOp::LoopHead) {
+    done.setNear();
+  }
 
   uint32_t warmUpThreshold = OptimizationInfo::warmUpThresholdForPC(
       script, pc, handler.baseWarmUpThreshold());
@@ -1824,7 +1839,7 @@ bool BaselineCompilerCodeGen::emitWarmUpCounterIncrement() {
       AbsoluteAddress addressOfEnabled(
           runtime->geckoProfiler().addressOfEnabled());
       masm.branch32(Assembler::Equal, addressOfEnabled, Imm32(0), &checkOk);
-      masm.loadPtr(AbsoluteAddress(runtime->addressOfJitActivation()),
+      masm.loadPtr(masm.contextField(JSContext::offsetOfJitActivation()),
                    scratchReg);
       masm.loadPtr(
           Address(scratchReg, JitActivation::offsetOfLastProfilingFrame()),
@@ -1891,6 +1906,8 @@ bool BaselineInterpreterCodeGen::emitWarmUpCounterIncrement() {
     // Note: unlike other warmup thresholds, where we try to enter a
     // higher tier whenever we are higher than a given warmup count,
     // trial inlining triggers once when reaching the threshold.
+    // Unlike the compiler variant, this skipped region exceeds rel8 range in
+    // DEBUG builds (interpreter frame-size bookkeeping), so no NearLabel.
     Label noTrialInlining;
     masm.branch32(Assembler::NotEqual, countReg,
                   Imm32(JitOptions.trialInliningWarmUpThreshold),
@@ -2117,15 +2134,6 @@ void BaselineCodeGen<Handler>::emitProfilerExitFrame() {
   // Store the start offset in the appropriate location.
   MOZ_ASSERT(!profilerExitFrameToggleOffset_.bound());
   profilerExitFrameToggleOffset_ = toggleOffset;
-}
-
-template <typename Handler>
-void BaselineCodeGen<Handler>::emitProfilerCallSiteInstrumentation() {
-  if (!handler.needsProfilerCallSiteInstrumentation()) {
-    return;
-  }
-
-  masm.instrumentProfilerCallSite();
 }
 
 template <typename Handler>
@@ -2750,7 +2758,7 @@ bool BaselineCodeGen<Handler>::emit_FunctionThis() {
 
   auto boxThis = [this]() {
     // Load |thisv| in R0. Skip the call if it's already an object.
-    Label skipCall;
+    NearLabel skipCall;
     frame.popRegsAndSync(1);
     masm.branchTestObject(Assembler::Equal, R0, &skipCall);
 
@@ -3190,13 +3198,13 @@ bool BaselineCompilerCodeGen::emitConstantStrictEq(JSOp op) {
   frame.popRegsAndSync(1);
 
   ValueOperand value = R0;
-  Label pass, done;
+  NearLabel pass, done;
 
   switch (data.type()) {
     case ConstantCompareOperand::EncodedType::Int32: {
       int32_t constantVal = data.toInt32();
 
-      Label fail;
+      NearLabel fail;
       masm.branchTestValue(Assembler::Equal, value, Int32Value(constantVal),
                            op == JSOp::StrictEq ? &pass : &fail);
       if (constantVal != 0) {
@@ -3331,7 +3339,7 @@ template <typename Handler>
 bool BaselineCodeGen<Handler>::emit_Case() {
   frame.popRegsAndSync(1);
 
-  Label done;
+  NearLabel done;
   masm.branchTestBooleanTruthy(/* branchIfTrue */ false, R0, &done);
   {
     // Pop the switch value if the case matches.
@@ -3461,7 +3469,7 @@ bool BaselineCompilerCodeGen::emit_InitElemArray() {
   if (knownValue) {
     MOZ_ASSERT(JS::GCPolicy<Value>::isTenured(*knownValue));
   } else {
-    Label skipBarrier;
+    NearLabel skipBarrier;
     Register scratch = R1.scratchReg();
     masm.branchValueIsNurseryCell(Assembler::NotEqual, R0, scratch,
                                   &skipBarrier);
@@ -3485,6 +3493,18 @@ bool BaselineCodeGen<Handler>::emit_NewObject() {
 template <typename Handler>
 bool BaselineCodeGen<Handler>::emit_NewInit() {
   return emitNewObject();
+}
+
+template <typename Handler>
+bool BaselineCodeGen<Handler>::emit_CloneObject() {
+  frame.popRegsAndSync(1);
+
+  if (!emitNextIC()) {
+    return false;
+  }
+
+  frame.push(R0);
+  return true;
 }
 
 template <typename Handler>
@@ -4163,18 +4183,17 @@ bool BaselineCompilerCodeGen::emit_SetAliasedVar() {
   regs.take(R0);
   regs.take(R2);
   Register temp = regs.takeAny();
-  Register temp2 = regs.takeAny();
 
   getEnvironmentCoordinateObject(objReg);
   Address address = getEnvironmentCoordinateAddressFromObject(objReg, temp);
-  emitGuardedCallPreBarrierAnyZone(address, MIRType::Value, temp2);
+  masm.guardedCallPreBarrier(address, MIRType::Value);
   masm.storeValue(R0, address);
   frame.push(R0);
 
   // Only R0 and R2 are live at this point.
   // R2.scratchReg() has the scope coordinate object.
 
-  Label skipBarrier;
+  NearLabel skipBarrier;
   masm.branchValueIsNurseryCell(Assembler::NotEqual, R0, temp, &skipBarrier);
   masm.branchPtrInNurseryChunk(Assembler::Equal, objReg, temp, &skipBarrier);
 
@@ -4197,7 +4216,6 @@ bool BaselineInterpreterCodeGen::emit_SetAliasedVar() {
   Register env = regs.takeAny();
   Register scratch1 = regs.takeAny();
   Register scratch2 = regs.takeAny();
-  Register scratch3 = regs.takeAny();
 
   // Load the right environment object.
   masm.loadPtr(frame.addressOfEnvironmentChain(), env);
@@ -4212,7 +4230,7 @@ bool BaselineInterpreterCodeGen::emit_SetAliasedVar() {
   masm.loadValue(frame.addressOfStackValue(-1), R2);
 
   // Load a pointer to the fixed or dynamic slot into scratch2. We want to call
-  // guardedCallPreBarrierAnyZone once to avoid code bloat.
+  // guardedCallPreBarrier once to avoid code bloat.
 
   // See EnvironmentObject::nonExtensibleIsFixedSlot.
   Label isDynamic, done;
@@ -4237,7 +4255,7 @@ bool BaselineInterpreterCodeGen::emit_SetAliasedVar() {
 
   // Pre-barrier and store.
   Address slotAddr(scratch2, 0);
-  emitGuardedCallPreBarrierAnyZone(slotAddr, MIRType::Value, scratch3);
+  masm.guardedCallPreBarrier(slotAddr, MIRType::Value);
   masm.storeValue(R2, slotAddr);
 
   // Post barrier.
@@ -4576,7 +4594,7 @@ bool BaselineCompilerCodeGen::emitFormalArgAccess(JSOp op) {
     frame.push(R0);
   } else {
     Register temp = R1.scratchReg();
-    emitGuardedCallPreBarrierAnyZone(argAddr, MIRType::Value, temp);
+    masm.guardedCallPreBarrier(argAddr, MIRType::Value);
     masm.loadValue(frame.addressOfStackValue(-1), R0);
     Label notMagic;
     masm.branchTestMagic(Assembler::NotEqual, R0, &notMagic);
@@ -4635,8 +4653,7 @@ bool BaselineInterpreterCodeGen::emitFormalArgAccess(JSOp op) {
       masm.loadValue(argAddr, R0);
       frame.push(R0);
     } else {
-      emitGuardedCallPreBarrierAnyZone(argAddr, MIRType::Value,
-                                       R0.scratchReg());
+      masm.guardedCallPreBarrier(argAddr, MIRType::Value);
       masm.loadValue(frame.addressOfStackValue(-1), R0);
       Label notMagic;
       masm.branchTestMagic(Assembler::NotEqual, R0, &notMagic);
@@ -4878,10 +4895,6 @@ template <>
 bool BaselineCompilerCodeGen::emitCall(JSOp op) {
   MOZ_ASSERT(IsInvokeOp(op));
 
-  // Record call site for profiler sampling. IC stub calls use raw masm.call()
-  // which doesn't automatically instrument, unlike callJit/callWithABI.
-  emitProfilerCallSiteInstrumentation();
-
   frame.syncStack(0);
 
   uint32_t argc = GET_ARGC(handler.pc());
@@ -4924,10 +4937,6 @@ bool BaselineInterpreterCodeGen::emitCall(JSOp op) {
 template <typename Handler>
 bool BaselineCodeGen<Handler>::emitSpreadCall(JSOp op) {
   MOZ_ASSERT(IsInvokeOp(op));
-
-  // Record call site for profiler sampling. IC stub calls use raw masm.call()
-  // which doesn't automatically instrument, unlike callJit/callWithABI.
-  emitProfilerCallSiteInstrumentation();
 
   frame.syncStack(0);
   masm.move32(Imm32(1), R0.scratchReg());
@@ -5096,7 +5105,7 @@ bool BaselineCodeGen<Handler>::emit_TypeofEq() {
     return false;
   }
 
-  frame.push(R0);
+  frame.push(R0, JSVAL_TYPE_BOOLEAN);
   return true;
 }
 
@@ -5495,7 +5504,7 @@ bool BaselineCodeGen<Handler>::emit_TakeDisposeCapability() {
   masm.loadPtr(frame.addressOfEnvironmentChain(), R0.scratchReg());
   Address capAddr(R0.scratchReg(),
                   DisposableEnvironmentObject::offsetOfDisposeCapability());
-  emitGuardedCallPreBarrierAnyZone(capAddr, MIRType::Value, R2.scratchReg());
+  masm.guardedCallPreBarrier(capAddr, MIRType::Value);
   masm.loadValue(capAddr, R1);
   masm.storeValue(UndefinedValue(), capAddr);
 
@@ -5661,7 +5670,7 @@ bool BaselineCodeGen<Handler>::emit_RetRval() {
 
   if (!handler.maybeScript() || !handler.maybeScript()->noScriptRval()) {
     // Return the value in the return value slot, if any.
-    Label done;
+    NearLabel done;
     Address flags = frame.addressOfFlags();
     masm.branchTest32(Assembler::Zero, flags, Imm32(BaselineFrame::HAS_RVAL),
                       &done);
@@ -6011,7 +6020,7 @@ template <typename Handler>
 bool BaselineCodeGen<Handler>::emitIsMagicValue(JSWhyMagic why) {
   frame.syncStack(0);
 
-  Label isMagic, done;
+  NearLabel isMagic, done;
   masm.branchTestMagic(Assembler::Equal, frame.addressOfStackValue(-1), why,
                        &isMagic);
   masm.moveValue(BooleanValue(false), R0);
@@ -6073,7 +6082,7 @@ bool BaselineCodeGen<Handler>::emit_OptimizeGetIterator() {
     return false;
   }
 
-  frame.push(R0);
+  frame.push(R0, JSVAL_TYPE_BOOLEAN);
   return true;
 }
 
@@ -6097,8 +6106,9 @@ bool BaselineCodeGen<Handler>::emit_IsNullOrUndefined() {
 
 template <typename Handler>
 bool BaselineCodeGen<Handler>::emit_GetRval() {
-  frame.syncStack(0);
+  MOZ_ASSERT_IF(handler.maybeScript(), !handler.maybeScript()->noScriptRval());
 
+  frame.syncStack(0);
   emitLoadReturnValue(R0);
 
   frame.push(R0);
@@ -6107,6 +6117,8 @@ bool BaselineCodeGen<Handler>::emit_GetRval() {
 
 template <typename Handler>
 bool BaselineCodeGen<Handler>::emit_SetRval() {
+  MOZ_ASSERT_IF(handler.maybeScript(), !handler.maybeScript()->noScriptRval());
+
   // Store to the frame's return value slot.
   frame.storeStackValue(-1, frame.addressOfReturnValue(), R2);
   masm.or32(Imm32(BaselineFrame::HAS_RVAL), frame.addressOfFlags());
@@ -6354,7 +6366,7 @@ bool BaselineCodeGen<Handler>::emitSuspend(JSOp op) {
     Address envChainSlot(
         genObj, AbstractGeneratorObject::offsetOfEnvironmentChainSlot());
     masm.loadPtr(frame.addressOfEnvironmentChain(), envObj);
-    emitGuardedCallPreBarrierAnyZone(envChainSlot, MIRType::Value, temp);
+    masm.guardedCallPreBarrier(envChainSlot, MIRType::Value);
     masm.storeValue(JSVAL_TYPE_OBJECT, envObj, envChainSlot);
 
     Label skipBarrier;
@@ -6427,8 +6439,7 @@ bool BaselineCodeGen<Handler>::emit_FinalYieldRval() {
     return false;
   }
 
-  masm.loadValue(frame.addressOfReturnValue(), JSReturnOperand);
-  return emitReturn();
+  return emit_RetRval();
 }
 
 template <>
@@ -6600,8 +6611,7 @@ bool BaselineCodeGen<Handler>::emitGeneratorResumePrologueBody() {
     // no barrier code in it at all.
     Label loop, barrierLoop, loopDone;
     masm.branchTest32(Assembler::Zero, initLength, initLength, &loopDone);
-    masm.branchTestNeedsMarkingBarrierAnyZone(Assembler::NonZero, &barrierLoop,
-                                              scratch1);
+    masm.branchTestNeedsMarkingBarrier(Assembler::NonZero, &barrierLoop);
     masm.bind(&loop);
     {
       masm.pushValue(Address(scratch2, 0));
@@ -6957,7 +6967,7 @@ bool BaselineCodeGen<Handler>::emit_InitHomeObject() {
   // Set HOMEOBJECT_SLOT
   Register temp = R1.scratchReg();
   Address addr(func, FunctionExtended::offsetOfMethodHomeObjectSlot());
-  emitGuardedCallPreBarrierAnyZone(addr, MIRType::Value, temp);
+  masm.guardedCallPreBarrier(addr, MIRType::Value);
   masm.storeValue(R0, addr);
 
   Label skipBarrier;

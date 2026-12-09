@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 import mozlog
-from mozdevice import ADBDevice, ADBError
+from mozdevice import ADBDevice, ADBError, ADBTimeoutError
 
 from mozperftest.layers import Layer
 from mozperftest.system.android_perf_tuner import tune_performance
@@ -36,7 +36,6 @@ _PERMALINKS = {
     + _FENIX_NIGHTLY_BUILDS.format(architecture="armeabi-v7a"),
     "fenix_nightly_arm64_v8a": _ROOT_URL
     + _FENIX_NIGHTLY_BUILDS.format(architecture="arm64-v8a"),
-    # The two following aliases are used for Fenix multi-commit testing in CI
     "fenix_nightlysim_multicommit_arm64_v8a": None,
     "fenix_nightlysim_multicommit_armeabi_v7a": None,
     "gve_nightly_aarch64": _ROOT_URL
@@ -50,6 +49,26 @@ _PERMALINKS = {
     "refbrow_nightly_api16": _ROOT_URL
     + _REFBROW_BUILDS.format(architecture="armeabi-v7a"),
 }
+
+
+# Device state that changes performance results between devices of the same
+# model: the firmware, the CPU and memory frequency limits and governors, and
+# the animation and refresh rate settings (vendors store some of these in
+# different settings namespaces).
+_DEVICE_DETAILS_SCRIPT = (
+    "for p in ro.build.fingerprint ro.build.date ro.soc.model; do"
+    ' echo "$p=$(getprop $p)"; done;'
+    " for d in /sys/devices/system/cpu/cpufreq/policy*; do"
+    ' echo "cpufreq ${d##*/}: governor=$(cat $d/scaling_governor)'
+    " min=$(cat $d/scaling_min_freq) max=$(cat $d/scaling_max_freq)"
+    ' hw_max=$(cat $d/cpuinfo_max_freq)"; done;'
+    " for d in /sys/class/devfreq/*; do"
+    ' echo "devfreq ${d##*/}: governor=$(cat $d/governor)'
+    ' min=$(cat $d/min_freq) max=$(cat $d/max_freq)"; done;'
+    " for ns in global secure system; do settings list $ns |"
+    " grep -i -E 'anim|refresh_rate|reduce_motion' | sed \"s/^/$ns /\"; done;"
+    " dumpsys thermalservice | grep -m1 'Thermal Status'; true"
+)
 
 
 class DeviceError(Exception):
@@ -158,9 +177,9 @@ class AndroidDevice(Layer):
 
     def skip_app_onboarding(self, package_id):
         """
-        We skip onboarding for focus in measure_start_up.py because it's stateful
-        and needs to be called for every cold start intent.
-        Onboarding only visibly gets in the way of our MAIN test results.
+        Starts the Fenix App activity once with performancetest set so that
+        onboarding is skipped. Onboarding only visibly gets in the way of our
+        MAIN test results.
         """
         # This sets mutable state we only need to pass this flag once, before we start the test
         self.device.shell(
@@ -276,6 +295,8 @@ class AndroidDevice(Layer):
         if self.clear_logcat:
             self.device.clear_logcat()
 
+        # Before the installation, which can boost the CPU frequencies.
+        self.log_device_details()
         self.install_application(self.get_arg("android-install-apk"))
 
         if self.get_arg("android-perf-tuning", False):
@@ -297,3 +318,13 @@ class AndroidDevice(Layer):
         self.info(f"- Activity: {self.android_activity}")
         self.info(f"- Intent: {self.get_arg('android_intent')}")
         return metadata
+
+    def log_device_details(self):
+        try:
+            details = self.device.shell_output(_DEVICE_DETAILS_SCRIPT)
+        except (ADBError, ADBTimeoutError) as e:
+            self.warning(f"Could not read the device details: {e}")
+            return
+        self.info("Device details:")
+        for line in details.splitlines():
+            self.info(f"- {line}")

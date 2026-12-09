@@ -30,6 +30,8 @@ const lazy = XPCOMUtils.declareLazy({
   setGenerationRunError:
     "moz-src:///browser/components/aiwindow/models/memories/Memories.sys.mjs",
   openAIEngine: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
+  DigestManager:
+    "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
   JourneyManager:
     "moz-src:///browser/components/aiwindow/models/memories/journeys/JourneyManager.sys.mjs",
   JourneyStore:
@@ -468,11 +470,15 @@ export class MemoriesSchedulers {
 
       runStepsDone = true;
 
-      // Generate novel journey metadata.
+      // Journeys and digests are independent features, so a failure in one
+      // does not skip the other. Their errors are rethrown once both have run.
+      const featureErrors = [];
+
       const postMergeMemories = await lazy.MemoriesManager.getAllMemories({
         includeSoftDeleted: false,
       });
       if (postMergeMemories.length) {
+        // Generate novel journey metadata.
         lazy.console.debug("Generating novel journey metadata...");
         /** @type {import("./MemoriesConstants.sys.mjs").JourneysGenerationRunStats} */
         const journeyStats = {};
@@ -488,7 +494,7 @@ export class MemoriesSchedulers {
             lazy.GENERATION_RUN_ERROR_STAGE.OTHER,
             error
           );
-          throw error;
+          featureErrors.push(error);
         } finally {
           // No outcome means the run was skipped for an unsupported locale
           if (journeyStats.outcome) {
@@ -500,10 +506,33 @@ export class MemoriesSchedulers {
           }
         }
         lazy.console.debug("Journey metadata generation complete.");
+
+        // Generate digest suggestions.
+        lazy.console.debug("Generating digest suggestions...");
+        try {
+          await lazy.DigestManager.generateAndPersistDigestSuggestions();
+          lazy.console.debug("Digest suggestion generation complete.");
+        } catch (error) {
+          featureErrors.push(error);
+        }
       } else {
         lazy.console.debug(
-          "No eligible memories; skipping journey metadata generation."
+          "No eligible memories; skipping journey metadata and digest suggestion generation."
         );
+      }
+
+      if (featureErrors.length) {
+        // Rethrow the feature error that sets the longest backoff and log the rest
+        const error =
+          featureErrors.find(e => lazy.openAIEngine.is429Error(e)) ??
+          featureErrors.find(e => lazy.openAIEngine.isRetryableError(e)) ??
+          featureErrors[0];
+        for (const other of featureErrors) {
+          if (other !== error) {
+            lazy.console.error("Memories feature generation failed", other);
+          }
+        }
+        throw error;
       }
     } catch (error) {
       if (runStats && !runStepsDone) {
@@ -531,7 +560,25 @@ export class MemoriesSchedulers {
           error
         );
       } else {
-        lazy.console.error("Memories pipeline failed", error);
+        lazy.console.error(
+          `Memories pipeline failed; deferring next memories run by ${Math.floor(
+            MEMORIES_SCHEDULER_COOLDOWN_MS / (60 * 60 * 1000)
+          )}h.`,
+          error
+        );
+        // Permanent failures (e.g. ML engine creation) won't clear on the next
+        // tick, so wait out the full cooldown rather than retrying every tick.
+        this.#lastGenerationMs = Date.now();
+        try {
+          await lazy.MemoriesManager.setLastGenerationRunTimestamp(
+            this.#lastGenerationMs
+          );
+        } catch (persistError) {
+          lazy.console.error(
+            "Failed to persist last generation run timestamp",
+            persistError
+          );
+        }
       }
     } finally {
       if (runStats) {

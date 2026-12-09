@@ -11,7 +11,7 @@ const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
   ClientEnvironmentBase:
-    "resource://gre/modules/components-utils/ClientEnvironment.sys.mjs",
+    "moz-src:///toolkit/components/utils/ClientEnvironment.sys.mjs",
   Database: "resource://services-settings/Database.sys.mjs",
   IDBHelpers: "resource://services-settings/IDBHelpers.sys.mjs",
   KintoHttpClient: "resource://services-common/kinto-http-client.sys.mjs",
@@ -770,7 +770,7 @@ export class RemoteSettingsClient extends EventEmitter {
         try {
           const imported = await this._importJSONDump();
           // The worker only returns an integer. List the imported records to build the sync event.
-          if (imported > 0) {
+          if (imported >= 0) {
             lazy.console.debug(
               `${this.identifier} ${imported} records loaded from JSON dump`
             );
@@ -1020,7 +1020,7 @@ export class RemoteSettingsClient extends EventEmitter {
     if (/Timeout/.test(e.message)) {
       return new RemoteSettingsClient.TimeoutError(e);
     }
-    if (/HTTP 5??/.test(e.message)) {
+    if (/HTTP 5\d\d/.test(e.message)) {
       return new RemoteSettingsClient.BackendError(e);
     }
     if (/Backoff/.test(e.message)) {
@@ -1114,6 +1114,8 @@ export class RemoteSettingsClient extends EventEmitter {
 
     // Merge remote records with local ones and serialize as canonical JSON.
     const serialized = await lazy.RemoteSettingsWorker.canonicalStringify(
+      this.bucketName,
+      this.collectionName,
       records,
       timestamp
     );
@@ -1146,6 +1148,9 @@ export class RemoteSettingsClient extends EventEmitter {
         return;
       }
       // Try next signature.
+      lazy.console.debug(
+        `${this.identifier}, signature verification failed. Try next.`
+      );
       thrownErrors.push(
         new InvalidSignatureError(this.identifier, x5u, this.signerName)
       );
@@ -1279,14 +1284,12 @@ export class RemoteSettingsClient extends EventEmitter {
       );
     }
 
-    await this.db.importChanges(metadata, remoteTimestamp, remoteRecords, {
-      clear: retry,
-    });
-
-    // Read the new local data, after updating.
-    const newLocal = await this.db.list();
-    const newRecords = newLocal.map(r => this._cleanLocalFields(r));
-    // And verify the signature on what is now stored.
+    // Compute the new local data in memory, and verify its signature before
+    // storing anything, so that unverified records are never readable.
+    const newRecords = this._mergeChanges(
+      retry || !hasLocalData ? [] : localRecords,
+      remoteRecords
+    );
     if (this.verifySignature) {
       try {
         await this.validateCollectionSignature(
@@ -1298,13 +1301,6 @@ export class RemoteSettingsClient extends EventEmitter {
         lazy.console.error(
           `${this.identifier} Signature failed ${retry ? "again" : ""} ${e}`
         );
-
-        // Any verification failure, invalid signature, malformed signature,
-        // or a failed x5u cert-chain fetch, must roll back the records just
-        // imported above, which are still unverified.
-        if (!hasLocalData) {
-          lazy.console.debug(`${this.identifier} No previous data to restore`);
-        }
 
         let localTrustworthy = false;
         if (hasLocalData) {
@@ -1319,20 +1315,11 @@ export class RemoteSettingsClient extends EventEmitter {
         }
 
         if (localTrustworthy) {
-          // The data we had before syncing is valid: restore it, dropping the
-          // unverified records imported above.
-          lazy.console.debug(`${this.identifier} restore previous local data`);
-          await this.db.importChanges(
-            localMetadata,
-            localTimestamp,
-            localRecords,
-            {
-              clear: true, // clear before importing.
-            }
-          );
+          // The data we had before syncing is valid, and was left untouched.
+          lazy.console.debug(`${this.identifier} keep previous local data`);
         } else if (!retry) {
-          // Signature failed, clear local DB because it contains
-          // bad data (local + remote changes).
+          // Signature failed, and the local data is not trustworthy either:
+          // clear local DB.
           lazy.console.debug(`${this.identifier} clear local data`);
           await this.db.clear();
           // Local data was tampered, throw and it will retry from empty DB.
@@ -1353,6 +1340,10 @@ export class RemoteSettingsClient extends EventEmitter {
     } else {
       lazy.console.warn(`${this.identifier} has signature disabled`);
     }
+
+    await this.db.importChanges(metadata, remoteTimestamp, remoteRecords, {
+      clear: retry,
+    });
 
     // We build a sync result, based on remote changes.
     const syncResult = {
@@ -1503,5 +1494,32 @@ export class RemoteSettingsClient extends EventEmitter {
       delete result[key];
     }
     return result;
+  }
+
+  /**
+   * Apply the remote changes to the local records, the same way
+   * `Database.importChanges()` would: tombstones are removed first, then
+   * other records are created or overwritten.
+   *
+   * @param {object[]} localRecords
+   * @param {object[]} remoteRecords
+   * @returns {object[]} the resulting list of records, without local fields,
+   *   sorted by id like `Database.list()`.
+   */
+  _mergeChanges(localRecords, remoteRecords) {
+    const byId = new Map(localRecords.map(r => [r.id, r]));
+    for (const r of remoteRecords) {
+      if (r.deleted) {
+        byId.delete(r.id);
+      }
+    }
+    for (const r of remoteRecords) {
+      if (!r.deleted) {
+        byId.set(r.id, r);
+      }
+    }
+    return Array.from(byId.values(), r => this._cleanLocalFields(r)).sort(
+      (a, b) => (a.id < b.id ? -1 : 1)
+    );
   }
 }

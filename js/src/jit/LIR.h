@@ -11,6 +11,7 @@
 #include "mozilla/Array.h"
 #include "mozilla/Attributes.h"
 #include "mozilla/Casting.h"
+#include "mozilla/HashFunctions.h"
 
 #include "jit/Bailouts.h"
 #include "jit/FixedList.h"
@@ -2184,7 +2185,9 @@ bool LDefinition::isSafepointGCType(LNode* ins) const {
 class LIRGraph {
   struct ValueHasher {
     using Lookup = Value;
-    static HashNumber hash(const Value& v) { return HashNumber(v.asRawBits()); }
+    static HashNumber hash(const Value& v) {
+      return mozilla::HashGeneric(v.asRawBits());
+    }
     static bool match(const Value& lhs, const Value& rhs) { return lhs == rhs; }
   };
 
@@ -2318,8 +2321,6 @@ AnyRegister LAllocation::toAnyRegister() const {
 #elif defined(JS_CODEGEN_MIPS64)
 #  include "jit/mips-shared/LIR-mips-shared.h"
 #  include "jit/mips64/LIR-mips64.h"
-#elif defined(JS_CODEGEN_WASM32)
-#  include "jit/wasm32/LIR-wasm32.h"
 #elif defined(JS_CODEGEN_NONE)
 #  include "jit/none/LIR-none.h"
 #else

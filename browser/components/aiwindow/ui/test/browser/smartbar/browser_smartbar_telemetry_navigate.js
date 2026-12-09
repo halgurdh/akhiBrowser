@@ -3,21 +3,19 @@
 
 "use strict";
 
-let win;
 let expectedModel;
 
 add_setup(async function () {
   expectedModel = await setupSmartbarTelemetry();
-  win = await openSharedAIWindow();
 });
 
 describe("Smartbar navigate and search telemetry", () => {
+  const page = useSharedAIWindow();
+  useTelemetry();
   let browser;
 
-  beforeEach(async () => {
-    await resetTelemetry();
-    await openOnlyAIWindowTab(win);
-    browser = win.gBrowser.selectedBrowser;
+  beforeEach(() => {
+    browser = page.browser;
   });
 
   describe("when a URL is submitted", () => {
@@ -28,7 +26,7 @@ describe("Smartbar navigate and search telemetry", () => {
     });
 
     it("records navigate_submit for the Enter key", async () => {
-      await submitSmartbar(browser);
+      await submitSmartbar(browser, { action: null });
 
       const events = Glean.smartWindow.navigateSubmit.testGetValue();
       Assert.equal(events.length, 1, "Should have one navigate_submit event");
@@ -63,7 +61,7 @@ describe("Smartbar navigate and search telemetry", () => {
     });
 
     it("records navigate_submit for the submit button", async () => {
-      await submitSmartbar(browser, { useButton: true });
+      await submitSmartbar(browser, { useButton: true, action: null });
 
       const events = Glean.smartWindow.navigateSubmit.testGetValue();
       Assert.equal(events.length, 1, "Should have one navigate_submit event");
@@ -81,7 +79,7 @@ describe("Smartbar navigate and search telemetry", () => {
       await typeInSmartbar(browser, "search for cats");
       await waitForSmartbarAction(browser, "search");
 
-      await submitSmartbar(browser, { useButton: true });
+      await submitSmartbar(browser, { useButton: true, action: null });
 
       const events = Glean.smartWindow.searchSubmit.testGetValue();
       Assert.equal(events.length, 1, "Should have one search_submit event");
@@ -123,7 +121,7 @@ describe("Smartbar navigate and search telemetry", () => {
       // Picking the action only locks the button; submit it to run the search.
       await waitForSmartbarAction(browser, "search");
 
-      await submitSmartbar(browser, { useButton: true });
+      await submitSmartbar(browser, { useButton: true, action: null });
 
       const previewEvents =
         Glean.smartWindow.intentChangePreview.testGetValue();

@@ -231,6 +231,7 @@ function isPreloadRequest(channel) {
     type == Ci.nsIContentPolicy.TYPE_INTERNAL_SCRIPT_PRELOAD ||
     type == Ci.nsIContentPolicy.TYPE_INTERNAL_MODULE_PRELOAD ||
     type == Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGE_PRELOAD ||
+    type == Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGESET_PRELOAD ||
     type == Ci.nsIContentPolicy.TYPE_INTERNAL_STYLESHEET_PRELOAD ||
     type == Ci.nsIContentPolicy.TYPE_INTERNAL_FONT_PRELOAD ||
     type == Ci.nsIContentPolicy.TYPE_INTERNAL_JSON_PRELOAD ||
@@ -243,15 +244,19 @@ function isPreloadRequest(channel) {
  *
  * @param {nsIChannel} channel
  * @returns {object}
- *          - loadingDocumentUri {string} uri of the document which created the
- *            channel
+ *          - loadingDocumentUri {string|null} uri of the document which
+ *            created the channel
  *          - type {string} cause type as string
  */
 function getCauseDetails(channel) {
+  const { loadingPrincipal } = channel.loadInfo;
+  const principalURI = loadingPrincipal?.URI;
+  // Resolves null principals (e.g. sandboxed documents) to their precursor.
+  const loadingDocumentUri =
+    principalURI &&
+    WebExtensionPolicy.getURLForMatching(loadingPrincipal, principalURI);
   return {
-    loadingDocumentUri: channel.loadInfo.loadingPrincipal
-      ? channel.loadInfo.loadingPrincipal.spec
-      : null,
+    loadingDocumentUri: loadingDocumentUri?.spec ?? null,
     type: getChannelCauseType(channel),
   };
 }

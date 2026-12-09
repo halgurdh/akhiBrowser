@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+@file:OptIn(ExperimentalGeckoViewApi::class)
+
 package mozilla.components.browser.engine.gecko
 
 import android.app.Activity
@@ -233,7 +235,6 @@ class GeckoEngineTest {
         assertEquals("Gecko", GeckoEngine(context, runtime = runtime).name())
     }
 
-    @OptIn(ExperimentalGeckoViewApi::class)
     @Test
     fun settings() {
         val defaultSettings = DefaultSettings()
@@ -406,7 +407,6 @@ class GeckoEngineTest {
         }
     }
 
-    @OptIn(ExperimentalGeckoViewApi::class)
     @Test
     fun `WHEN safe browsing simulation settings are set via DefaultSettings THEN they must be propagated to contentBlockingSettings`() {
         val contentBlockingSettings = ContentBlocking.Settings.Builder().build()
@@ -2250,20 +2250,80 @@ class GeckoEngineTest {
                 runtime,
             )
         var result: WebExtension? = null
-        val expected = IOException()
+        // GeckoView reports errors other than InstallException as a plain Exception.
+        val expected = Exception("Dummy error")
+        var message: String? = null
         var throwable: Throwable? = null
 
         engine.updateWebExtension(
             extension,
             onSuccess = { result = it },
-            onError = { _, e -> throwable = e },
+            onError = { m, e ->
+                message = m
+                throwable = e
+            },
         )
         updateExtensionResult.completeExceptionally(expected)
 
         shadowOf(getMainLooper()).idle()
 
         assertSame(expected, throwable!!.cause)
+        assertEquals("java.lang.Exception: Dummy error", message)
         assertNull(result)
+    }
+
+    @Test
+    fun `update web extension failure describes why the update failed`() {
+        val runtime = mock<GeckoRuntime>()
+        val extensionController: WebExtensionController = mock()
+
+        val updateExtensionResult = GeckoResult<GeckoWebExtension>()
+        whenever(extensionController.update(any())).thenReturn(updateExtensionResult)
+        whenever(runtime.webExtensionController).thenReturn(extensionController)
+
+        val engine = GeckoEngine(context, runtime = runtime)
+        val extension =
+            mozilla.components.browser.engine.gecko.webextension.GeckoWebExtension(
+                mockNativeWebExtension(),
+                runtime,
+            )
+        var message: String? = null
+
+        engine.updateWebExtension(extension, onError = { m, _ -> message = m })
+        updateExtensionResult.completeExceptionally(mockGeckoInstallException(ERROR_POSTPONED, "0.0.2"))
+
+        shadowOf(getMainLooper()).idle()
+
+        assertEquals(
+            "The extension postponed the update until it reloads or the app restarts (version 0.0.2, InstallException: -101)",
+            message,
+        )
+    }
+
+    @Test
+    fun `update web extension failure with an undescribed error code includes the version and code`() {
+        val runtime = mock<GeckoRuntime>()
+        val extensionController: WebExtensionController = mock()
+
+        val updateExtensionResult = GeckoResult<GeckoWebExtension>()
+        whenever(extensionController.update(any())).thenReturn(updateExtensionResult)
+        whenever(runtime.webExtensionController).thenReturn(extensionController)
+
+        val engine = GeckoEngine(context, runtime = runtime)
+        val extension =
+            mozilla.components.browser.engine.gecko.webextension.GeckoWebExtension(
+                mockNativeWebExtension(),
+                runtime,
+            )
+        var message: String? = null
+
+        engine.updateWebExtension(extension, onError = { m, _ -> message = m })
+        // GeckoWebExtensionException.describeUpdateError only describes common error codes, not ERROR_FILE_ACCESS.
+        updateExtensionResult.completeExceptionally(mockGeckoInstallException(ERROR_FILE_ACCESS, "0.0.2"))
+
+        shadowOf(getMainLooper()).idle()
+
+        assertEquals("version 0.0.2, InstallException: -4", message)
     }
 
     @Test
@@ -4819,7 +4879,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.registerPrefForObservation(
             anyString(),
             onSuccess = { onSuccessCalled = true },
@@ -4853,7 +4912,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.registerPrefsForObservation(
             anyList<String>(),
             onSuccess = { onSuccessCalled = true },
@@ -4886,7 +4944,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.registerPrefForObservation(
             anyString(),
             onSuccess = { onSuccessCalled = true },
@@ -4919,7 +4976,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.registerPrefsForObservation(
             anyList<String>(),
             onSuccess = { onSuccessCalled = true },
@@ -4953,7 +5009,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.unregisterPrefForObservation(
             anyString(),
             onSuccess = { onSuccessCalled = true },
@@ -4987,7 +5042,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.unregisterPrefsForObservation(
             anyList<String>(),
             onSuccess = { onSuccessCalled = true },
@@ -5020,7 +5074,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.unregisterPrefForObservation(
             anyString(),
             onSuccess = { onSuccessCalled = true },
@@ -5053,7 +5106,6 @@ class GeckoEngineTest {
                 geckoPreferenceAccessor = geckoPreferenceAccessor,
             )
 
-        @kotlin.OptIn(ExperimentalAndroidComponentsApi::class)
         engine.unregisterPrefsForObservation(
             anyList<String>(),
             onSuccess = { onSuccessCalled = true },
@@ -5546,9 +5598,13 @@ class GeckoEngineTest {
         return blockingData
     }
 
-    private fun mockGeckoInstallException(errorCode: Int): GeckoInstallException {
+    private fun mockGeckoInstallException(
+        errorCode: Int,
+        extensionVersion: String? = null,
+    ): GeckoInstallException {
         val exception = object : GeckoInstallException() {}
         ReflectionUtils.setField(exception, "code", errorCode)
+        ReflectionUtils.setField(exception, "extensionVersion", extensionVersion)
         return exception
     }
 }

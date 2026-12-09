@@ -23,9 +23,8 @@ class MediaEngineWebRTC : public MediaEngine {
   // before invoking Shutdown on this class.
   void Shutdown() override;
 
-  void EnumerateDevices(dom::MediaSourceEnum, MediaSinkEnum,
+  void EnumerateDevices(dom::MediaSourceEnum, MediaSinkEnum, bool,
                         nsTArray<RefPtr<MediaDevice>>*) override;
-  void InvalidateDesktopCaptureDeviceCache(dom::MediaSourceEnum) override;
   RefPtr<MediaEngineSource> CreateSource(const MediaDevice* aDevice) override;
   RefPtr<MediaEngineSource> CreateSourceFrom(const MediaEngineSource* aSource,
                                              const MediaDevice*) override;
@@ -41,6 +40,7 @@ class MediaEngineWebRTC : public MediaEngine {
                              nsTArray<RefPtr<MediaDevice>>*);
   void EnumerateMicrophoneDevices(nsTArray<RefPtr<MediaDevice>>*);
   void EnumerateSpeakerDevices(nsTArray<RefPtr<MediaDevice>>*);
+  void InvalidateDesktopCaptureDeviceCache(dom::MediaSourceEnum);
 
   void DeviceListChanged() { mDeviceListChangeEvent.Notify(); }
 

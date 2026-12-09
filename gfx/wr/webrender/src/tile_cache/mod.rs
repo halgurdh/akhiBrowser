@@ -2914,7 +2914,7 @@ impl TileCacheInstance {
                 if !pic_coverage_rect.is_empty() {
                     // Mark that we need the backdrop-filter chain this render depends on so
                     // that we don't skip it during the prepare pass
-                    scratch.frame.required_backdrop_chains.insert(pic_index);
+                    scratch.frame.require_backdrop_chain(pic_index);
 
                     // A backdrop drawn by its own primitives depends on everything
                     // in the region its filters sample, not just what's under the
@@ -3102,7 +3102,8 @@ impl TileCacheInstance {
                 | ClipItemKind::RoundedRectangle { .. }
                 | ClipItemKind::Border { .. }
                 | ClipItemKind::Image { .. }
-                | ClipItemKind::Path { .. } => Some(clip_instance.clip_rect),
+                | ClipItemKind::Path { .. }
+                | ClipItemKind::Stroke { .. } => Some(clip_instance.clip_rect),
             };
             let clip_scratch = match clip_local_rect {
                 Some(rect) => self.corners_cache.compute_to_scratch(

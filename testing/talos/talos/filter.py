@@ -16,7 +16,7 @@ Each filter is a simple function, but it also have attached a special
   filters = filter.ignore_first.prepare(1) + filter.median.prepare()
 
   for filter in filters:
-      data = filter(data)
+      data = filter.apply(data)
   # data is filtered
 """
 
@@ -168,7 +168,8 @@ def dromaeo_chunks(series, size):
 @define_filter
 def geometric_mean(series):
     """
-    geometric_mean: http://en.wikipedia.org/wiki/Geometric_mean
+    geometric mean of (x + 1), minus 1:
+    http://en.wikipedia.org/wiki/Geometric_mean
     """
     total = 0
     for i in series:

@@ -42,7 +42,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   AboutNewTabParent: "resource:///actors/AboutNewTabParent.sys.mjs",
   AdsClient: "resource://newtab/lib/AdsClient.sys.mjs",
   ClientEnvironmentBase:
-    "resource://gre/modules/components-utils/ClientEnvironment.sys.mjs",
+    "moz-src:///toolkit/components/utils/ClientEnvironment.sys.mjs",
   ClientID: "resource://gre/modules/ClientID.sys.mjs",
   ContextId: "moz-src:///browser/modules/ContextId.sys.mjs",
   ExtensionSettingsStore:
@@ -62,8 +62,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 export const PREF_IMPRESSION_ID = "impressionId";
 export const TELEMETRY_PREF = "telemetry";
-export const PREF_UNIFIED_ADS_SPOCS_ENABLED = "unifiedAds.spocs.enabled";
-export const PREF_UNIFIED_ADS_TILES_ENABLED = "unifiedAds.tiles.enabled";
 const PREF_ENDPOINTS = "discoverystream.endpoints";
 const PREF_SHOW_SPONSORED_STORIES = "showSponsored";
 const PREF_SHOW_SPONSORED_TOPSITES = "showSponsoredTopSites";
@@ -641,22 +639,6 @@ export class TelemetryFeed {
     return lazy.ClientEnvironmentBase;
   }
 
-  get canSendUnifiedAdsSpocCallbacks() {
-    const unifiedAdsSpocsEnabled = this._prefs.get(
-      PREF_UNIFIED_ADS_SPOCS_ENABLED
-    );
-
-    return unifiedAdsSpocsEnabled && this.SHOW_SPONSORED_STORIES_ENABLED;
-  }
-
-  get canSendUnifiedAdsTilesCallbacks() {
-    const unifiedAdsTilesEnabled = this._prefs.get(
-      PREF_UNIFIED_ADS_TILES_ENABLED
-    );
-
-    return unifiedAdsTilesEnabled && this.SHOW_SPONSORED_TOPSITES_ENABLED;
-  }
-
   get telemetryClientId() {
     Object.defineProperty(this, "telemetryClientId", {
       value: lazy.ClientID.getClientID(),
@@ -699,7 +681,14 @@ export class TelemetryFeed {
         lazy.ContextId.requestSynchronously()
       );
     }
-    Glean.newtab.locale.set(Services.locale.appLocaleAsBCP47);
+    /**
+     * @backward-compat { version 164 }
+     * Bug 2098563 renamed Services.locale.appLocaleAsBCP47 as .appLocale
+     */
+    const appLocale =
+      // @ts-expect-error
+      Services.locale.appLocale ?? Services.locale.appLocaleAsBCP47;
+    Glean.newtab.locale.set(appLocale);
   }
 
   getOrCreateImpressionId() {
@@ -1669,7 +1658,7 @@ export class TelemetryFeed {
       return;
     }
 
-    if (data.reporting_url && this.canSendUnifiedAdsTilesCallbacks) {
+    if (data.reporting_url && this.SHOW_SPONSORED_TOPSITES_ENABLED) {
       if (this._adsClient) {
         this.sendMacCallbackEvent(data.reporting_url, type);
       } else {
@@ -1805,6 +1794,13 @@ export class TelemetryFeed {
       case "EXPLORE_MORE_THEMES_CLICK": {
         Glean.newtab.appearanceExploreMoreThemesClick.record({
           newtab_visit_id: session.session_id,
+        });
+        break;
+      }
+      case "CUSTOM_WIDGETS_CLICK": {
+        Glean.newtab.widgetsCustomWidgetsClick.record({
+          newtab_visit_id: session.session_id,
+          button: action.data.button,
         });
         break;
       }
@@ -2064,7 +2060,7 @@ export class TelemetryFeed {
           );
           this.#pairDwellWithClick(dwellToken, releasedContentData);
           if (shim) {
-            if (this.canSendUnifiedAdsSpocCallbacks) {
+            if (this.SHOW_SPONSORED_STORIES_ENABLED) {
               if (this._adsClient) {
                 // Send callback event via MAC
                 this.sendMacCallbackEvent(shim, "click");
@@ -3499,7 +3495,7 @@ export class TelemetryFeed {
       );
 
       if (tile.shim) {
-        if (this.canSendUnifiedAdsSpocCallbacks) {
+        if (this.SHOW_SPONSORED_STORIES_ENABLED) {
           if (this._adsClient) {
             // Send callback event via MAC
             this.sendMacCallbackEvent(tile.shim, "impression");

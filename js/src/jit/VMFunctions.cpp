@@ -1212,12 +1212,18 @@ JSObject* CreateGeneratorFromFrame(JSContext* cx, BaselineFrame* frame) {
 }
 
 JSObject* CreateGenerator(JSContext* cx, HandleFunction callee,
-                          HandleScript script, HandleObject environmentChain,
-                          HandleObject args) {
-  Rooted<ArgumentsObject*> argsObj(
-      cx, args ? &args->as<ArgumentsObject>() : nullptr);
-  return AbstractGeneratorObject::create(cx, callee, script, environmentChain,
-                                         argsObj);
+                          HandleObject environmentChain, HandleValue args) {
+  MOZ_ASSERT(args.isObject() || args.isNull());
+  Rooted<ArgumentsObject*> argsObj(cx);
+  if (args.isObject()) {
+    argsObj = &args.toObject().as<ArgumentsObject>();
+  }
+  return AbstractGeneratorObject::create(cx, callee, environmentChain, argsObj);
+}
+
+JSObject* CreateModuleGenerator(JSContext* cx, Handle<ModuleObject*> module,
+                                HandleObject environmentChain) {
+  return AbstractGeneratorObject::create(cx, module, environmentChain);
 }
 
 bool ResumeGeneratorFromJit(JSContext* cx, HandleObject obj, HandleValue value,
@@ -2447,7 +2453,6 @@ static bool TryAddOrSetNativeObjectProperty(JSContext* cx,
 
   *optimized = true;
   uint32_t resultSlot = 0;
-  size_t numDynamic = obj->numDynamicSlots();
   bool res = AddDataPropertyToNativeObjectNoHooks(cx, obj, keyRoot, value,
                                                   &resultSlot);
 
@@ -2457,9 +2462,12 @@ static bool TryAddOrSetNativeObjectProperty(JSContext* cx,
         !Watchtower::watchesPropertyAdd(obj)) {
       TaggedSlotOffset offset = obj->getTaggedSlotOffset(resultSlot);
       uint32_t newCapacity = 0;
-      if (!(resultSlot < obj->numFixedSlots() ||
-            (resultSlot - obj->numFixedSlots()) < numDynamic)) {
-        newCapacity = obj->numDynamicSlots();
+      uint32_t numOldSlots =
+          NativeObject::calculateDynamicSlots(&receiverShapeRoot->asShared());
+      uint32_t numNewSlots =
+          NativeObject::calculateDynamicSlots(obj->sharedShape());
+      if (numNewSlots > numOldSlots) {
+        newCapacity = numNewSlots;
       }
       cache.set(receiverShapeRoot, obj->shape(), keyRoot, offset, newCapacity,
                 shouldPreserveWrapper);
@@ -2796,9 +2804,9 @@ bool DoStringToInt64(JSContext* cx, HandleString str, uint64_t* res) {
   return true;
 }
 
-bool PreserveWrapper(JSContext* cx, JSObject* obj) {
+void PreserveWrapper(JSContext* cx, JSObject* obj) {
   AutoUnsafeCallWithABI unsafe;
-  return cx->zone()->preserveWrapper(obj);
+  cx->zone()->preserveWrapper(obj);
 }
 
 template <EqualityKind Kind>

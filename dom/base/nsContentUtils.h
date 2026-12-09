@@ -289,9 +289,12 @@ enum class FluentResourceFile : uint8_t {
   DOM_DEPRECATIONS,
   DOM_DIALOGS,
   DOM_FORM_VALIDATION,
+  DOM_ACCESSIBLE,
+  TOOLKIT_KEYS,
   _COUNT
 };
 
+enum class AltText : bool { Exclude, Include };
 }  // namespace mozilla::dom
 
 /**
@@ -1691,6 +1694,7 @@ class nsContentUtils {
    * Returns true if the content policy type is any of:
    *   * TYPE_INTERNAL_SCRIPT_PRELOAD
    *   * TYPE_INTERNAL_IMAGE_PRELOAD
+   *   * TYPE_INTERNAL_IMAGESET_PRELOAD
    *   * TYPE_INTERNAL_STYLESHEET_PRELOAD
    */
   static bool IsPreloadType(nsContentPolicyType aType);
@@ -2282,6 +2286,14 @@ class nsContentUtils {
   static bool AppendNodeTextContent(const nsINode* aNode, bool aDeep,
                                     nsACString& aResult,
                                     const mozilla::fallible_t&);
+
+  /**
+   * Collect HTML-aware text content, optionally including image alternative
+   * text. https://html.spec.whatwg.org/#get-html-aware-text-content
+   */
+  static void GetHTMLAwareTextContent(const mozilla::dom::Element& aElement,
+                                      mozilla::dom::AltText aAltText,
+                                      nsAString& aResult);
 
   /**
    * Utility method that checks if a given node has any non-empty children. This
@@ -3866,8 +3878,6 @@ class nsContentUtils {
       bool* aDefaultAction = nullptr,
       ChromeOnlyDispatch = ChromeOnlyDispatch::eNo);
 
-  static void InitializeModifierStrings();
-
   static void DropFragmentParsers();
 
   static void DestroyClassNameArray(void* aData);
@@ -4026,12 +4036,6 @@ class nsContentUtils {
    */
   static bool sFragmentParsingActive;
 
-  static nsString* sShiftText;
-  static nsString* sControlText;
-  static nsString* sCommandOrWinText;
-  static nsString* sAltText;
-  static nsString* sModifierSeparator;
-
   // Alternate data mime types, used by the ScriptLoader to register and read
   // the bytecode out of the nsCacheInfoChannel.
   static nsCString* sJSScriptBytecodeMimeType;
@@ -4111,6 +4115,9 @@ nsContentUtils::InternalContentPolicyTypeToExternal(nsContentPolicyType aType) {
 
     case nsIContentPolicy::TYPE_INTERNAL_TEXT_PRELOAD:
       return ExtContentPolicy::TYPE_TEXT;
+
+    case nsIContentPolicy::TYPE_INTERNAL_IMAGESET_PRELOAD:
+      return ExtContentPolicy::TYPE_IMAGESET;
 
     case nsIContentPolicy::TYPE_INVALID:
     case nsIContentPolicy::TYPE_OTHER:

@@ -173,6 +173,7 @@ class SearchTest : BaseTest(LaunchConfig(isPocketEnabled = false)) {
                 .mozVerify(ToolbarSelectors.SEARCH_ENGINE_SELECTOR_ICON(searchEngine))
                 .mozEnterText("mozilla ", SearchBarSelectors.TOOLBAR_IN_EDIT_MODE)
                 .mozPressEnter(SearchBarSelectors.TOOLBAR_IN_EDIT_MODE)
+                .mozWaitUntilAbsent(SearchBarSelectors.TOOLBAR_IN_EDIT_MODE)
 
             on.browserPage.navigateToPage().verifyUrl("mozilla")
 
@@ -200,10 +201,10 @@ class SearchTest : BaseTest(LaunchConfig(isPocketEnabled = false)) {
 
         on.mainMenu.navigateToPage().mozClick(MainMenuSelectors.BOOKMARK_THIS_PAGE_BUTTON)
 
-        on.browserPage.navigateToPage()
-
+        // Bookmarking drops back onto the browser, but PageStateTracker still reads MainMenuPage,
+        // so navigateToPage() would flake on a stale start state. Click the menu button directly.
+        on.browserPage.mozClick(HomeSelectors.MAIN_MENU_BUTTON_UIAUTOMATOR)
         on.mainMenu
-            .navigateToPage()
             .mozClick(MainMenuSelectors.BOOKMARKS_BUTTON)
             .mozVerify(BookmarksSelectors.BOOKMARK_ITEM_URL("https://duckduckgo.com/?t=fpas&q=firefox"))
     }
@@ -545,24 +546,13 @@ class SearchTest : BaseTest(LaunchConfig(isPocketEnabled = false)) {
     fun verifyTheUIOfTheAddressBarInFocusModeTest() {
         val searchTerm = "android"
         val searchEngineName = "TestSearchEngine"
+
+        setUpMockTrendingSearchEngine(searchEngineName)
+
         composeRule.activityRule.applySettingsExceptions {
             it.showAddressBarInFocusMode = true
+            it.isTrendingSearchSuggestionsEnabled = true
         }
-
-        // Trending suggestions are fetched live from the engine, so real Google returns non-deterministic
-        // content (and an empty list on any fetch miss). Point a custom engine's trending endpoint at the
-        // mock server, which returns a fixed set, so the rows can actually be asserted. isGeneral = true so
-        // the engine stands in for the general default (Google): it keeps the unified URL-bar placeholder
-        // and the recent-search suggestions a specific engine would otherwise suppress.
-        appContext.components.settings.trendingSearchSuggestionsEnabled = true
-        val trendingUrl =
-            "http://localhost:${searchMockServerRule.server.port}/${SearchDispatcher.TRENDING_SEARCHES_PATH}"
-        MockBrowserDataHelper.setCustomSearchEngine(
-            searchMockServerRule.server,
-            searchEngineName,
-            trendingUrl = trendingUrl,
-            isGeneral = true,
-        )
 
         // Seed the recent search directly: a live search only registers as "recent" once its tab accrues view
         // time (recorded when the tab is backgrounded), so driving it through navigateToPage races the moment
@@ -579,5 +569,76 @@ class SearchTest : BaseTest(LaunchConfig(isPocketEnabled = false)) {
             .mozVerify(SearchBarSelectors.TRENDING_SEARCHES_HEADER(searchEngineName))
             .mozVerifyAnyContainsText(SearchBarSelectors.SEARCH_SUGGESTION, SearchDispatcher.TRENDING_SEARCHES.first())
             .mozVerifyAnyContainsText(SearchBarSelectors.SEARCH_SUGGESTION, SearchDispatcher.TRENDING_SEARCHES.last())
+    }
+
+    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/4349538
+    @Critical
+    @Test
+    fun verifyHomepageItemSelectionFromTrendingViewTest() {
+        val searchEngineName = "TestSearchEngine"
+        val trendingSearch = SearchDispatcher.TRENDING_SEARCHES.first()
+
+        setUpMockTrendingSearchEngine(searchEngineName)
+
+        composeRule.activityRule.applySettingsExceptions {
+            it.isTrendingSearchSuggestionsEnabled = true
+            it.isHomepageTrendingRecentSearchEnabled = true
+        }
+
+        on.searchBar
+            .navigateToPage()
+            .mozVerify(SearchBarSelectors.TRENDING_SEARCHES_HEADER(searchEngineName))
+            .mozVerifyAnyContainsText(SearchBarSelectors.SEARCH_SUGGESTION, trendingSearch)
+            .mozClick(SearchBarSelectors.SEARCH_SUGGESTION_WITH_TEXT(trendingSearch))
+        on.browserPage.verifyUrl(trendingSearch).verifyPageContent("Page content: 4")
+    }
+
+    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/4349552
+    @Critical
+    @Test
+    fun verifyHomepageItemSelectionFromTrendingViewInPrivateModeTest() {
+        val searchEngineName = "TestSearchEngine"
+        val trendingSearch = SearchDispatcher.TRENDING_SEARCHES.first()
+
+        setUpMockTrendingSearchEngine(searchEngineName)
+
+        composeRule.activityRule.applySettingsExceptions {
+            it.isTrendingSearchSuggestionsEnabled = true
+            it.shouldShowSearchSuggestionsInPrivate = true
+            it.isHomepageTrendingRecentSearchEnabled = true
+        }
+
+        on.home.navigateToPage()
+        on.home.mozClick(HomeSelectors.PRIVATE_BROWSING_BUTTON)
+
+        on.searchBar
+            .navigateToPage()
+            .mozVerify(SearchBarSelectors.TRENDING_SEARCHES_HEADER(searchEngineName))
+            .mozVerifyAnyContainsText(SearchBarSelectors.SEARCH_SUGGESTION, trendingSearch)
+            .mozClick(SearchBarSelectors.SEARCH_SUGGESTION_WITH_TEXT(trendingSearch))
+        on.browserPage
+            .verifyUrl(trendingSearch)
+            .verifyTabCounter("1", isPrivateBrowsingEnabled = true)
+            .verifyPageContent("Page content: 4")
+    }
+
+    /**
+     * Sets [name] as a custom general search engine whose trending-suggestions endpoint points at the mock server.
+     *
+     * Trending suggestions are fetched live from the engine, so the real default (Google) returns non-deterministic
+     * content — and an empty list on any fetch miss. Pointing the trending endpoint at the mock server, which returns a
+     * fixed set, is what makes the trending rows assertable. isGeneral = true so the engine stands in for the general
+     * default: it keeps the unified URL-bar placeholder and the recent-search suggestions that a topic-specific engine
+     * would otherwise suppress.
+     */
+    private fun setUpMockTrendingSearchEngine(name: String) {
+        val trendingUrl =
+            "http://localhost:${searchMockServerRule.server.port}/${SearchDispatcher.TRENDING_SEARCHES_PATH}"
+        MockBrowserDataHelper.setCustomSearchEngine(
+            searchMockServerRule.server,
+            name,
+            trendingUrl = trendingUrl,
+            isGeneral = true,
+        )
     }
 }

@@ -20,6 +20,11 @@
             "type": "object",
             "properties": {},
             "additionalProperties": { "type": "any" }
+          },
+          {
+            "name": "waitForContentClassifier",
+            "type": "boolean",
+            "optional": true
           }
         ]
       },
@@ -153,6 +158,22 @@
           {
             "type": "number",
             "name": "resolution"
+          }
+        ]
+      },
+      {
+        "name": "waitForTopLevelRemoteAccessibleDoc",
+        "type": "function",
+        "async": true,
+        "description": "Waits until the parent process has the accessible of the given tab's top-level remote document, with the given URL and at least one child. Returns the child count.",
+        "parameters": [
+          {
+            "type": "number",
+            "name": "tabId"
+          },
+          {
+            "type": "string",
+            "name": "url"
           }
         ]
       },

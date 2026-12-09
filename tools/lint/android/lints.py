@@ -499,7 +499,12 @@ def lint(_paths, config, **lintargs):
             ):
                 continue
             err = {
-                "level": issue.get("severity").lower(),
+                # mozlint fails on every level but warning, informational findings included.
+                "level": (
+                    "error"
+                    if issue.get("severity") in ("Error", "Fatal")
+                    else "warning"
+                ),
                 "rule": issue.get("id"),
                 "message": issue.get("message"),
                 "path": location.get("file"),
@@ -513,10 +518,14 @@ def lint(_paths, config, **lintargs):
     # The included Gradle plugin builds carry the AndroidX lint-gradle checks and
     # each emit their own lint report.
     for plugin in (
-        "gradle/plugins/conventions",
+        "android-components/plugins/config",
         "android-components/plugins/dependencies",
         "android-components/plugins/publicsuffixlist",
         "fenix/plugins/apksize",
+        "gradle/plugins/android-test-keep-rules",
+        "gradle/plugins/apilint/apilint",
+        "gradle/plugins/conventions",
+        "gradle/plugins/nimbus-gradle-plugin",
     ):
         report = os.path.join(gradle_build, plugin, "reports/lint-results.xml")
         if os.path.exists(report):
@@ -603,7 +612,8 @@ def parse_lint_report(config, subdir, lint_reports, lint_modules, **lintargs):
                     .get("region", {})
                     .get("startColumn"),
                     "message": issue.get("message", {}).get("text"),
-                    "level": level,
+                    # SARIF reports informational findings as "note".
+                    "level": "error" if level == "error" else "warning",
                 }
                 if (key := tuple(err.values())) in seen:
                     continue

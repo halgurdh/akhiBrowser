@@ -12,9 +12,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mozilla.components.support.base.log.logger.Logger
 import org.mozilla.fenix.datastore.CustomizedMenuRecord
@@ -220,6 +220,26 @@ class MenuCustomizationRepository(
 }
 
 /**
+ * Whether the customizations of the sections and of their items, which the menu button highlight depends on, were read.
+ * They are waited for only if [isMenuCustomizationScreenEnabled]. Always `true` without a repository.
+ */
+fun MenuCustomizationRepository?.isMenuHighlightCustomizationRead(isMenuCustomizationScreenEnabled: Boolean): Boolean =
+    this == null ||
+        !isMenuCustomizationScreenEnabled ||
+        (customizedMenuInfo.value != null && customizedSectionsInfo.value != null)
+
+/**
+ * Observe the structure of the menu, waiting for it to be read if [enabled], or `null`, meaning the default, if this
+ * repository is `null`.
+ */
+fun MenuCustomizationRepository?.customizedMenuInfoFlow(enabled: Boolean): Flow<CustomizedMenuInfo?> =
+    when {
+        this == null -> flowOf(null)
+        enabled -> customizedMenuInfo.filterNotNull()
+        else -> customizedMenuInfo
+    }
+
+/**
  * The items of each menu section as customized by the user, keyed by section id, or no customization if [enabled] is
  * `false`, this repository is `null` or the customization was not read yet.
  */
@@ -227,14 +247,14 @@ fun MenuCustomizationRepository?.customizedSectionsInfoIfEnabled(enabled: Boolea
     if (enabled) this?.customizedSectionsInfo?.value.orEmpty() else emptyMap()
 
 /**
- * Observe the items of each menu section as customized by the user, keyed by section id, with no customization if
- * [enabled] is `false`, this repository is `null` or the customization was not read yet.
+ * Observe the items of each menu section as customized by the user, keyed by section id, waiting for the customization
+ * to be read, with no customization if [enabled] is `false` or this repository is `null`.
  */
 fun MenuCustomizationRepository?.customizedSectionsInfoFlow(
     enabled: Boolean
 ): Flow<Map<String, CustomizedSectionInfo>> =
     if (enabled && this != null) {
-        customizedSectionsInfo.map { it.orEmpty() }
+        customizedSectionsInfo.filterNotNull()
     } else {
         flowOf(emptyMap())
     }

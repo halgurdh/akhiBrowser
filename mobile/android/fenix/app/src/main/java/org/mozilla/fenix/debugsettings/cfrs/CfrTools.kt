@@ -24,10 +24,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import mozilla.components.compose.base.annotation.FlexibleWindowPreview
 import mozilla.components.compose.base.button.OutlinedButton
+import mozilla.components.compose.base.list.SwitchListItem
 import mozilla.components.compose.base.theme.PreviewThemeProvider
 import mozilla.components.compose.base.theme.Theme
 import org.mozilla.fenix.R
-import org.mozilla.fenix.compose.list.SwitchListItem
 import org.mozilla.fenix.theme.FirefoxTheme
 
 /**
@@ -78,7 +78,7 @@ private fun ResetCfrTool(cfrToolsStore: CfrToolsStore) {
                 text = stringResource(R.string.debug_drawer_cfr_tools_reset_cfr_timestamp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                cfrToolsStore.dispatch(CfrToolsAction.ResetLastCFRTimestampButtonClicked)
+                cfrToolsStore.dispatch(CfrToolsAction.ResetLastCfrTimestampButtonClicked)
             }
         }
 

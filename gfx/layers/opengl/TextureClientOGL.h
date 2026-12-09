@@ -31,6 +31,7 @@ namespace layers {
 #ifdef MOZ_WIDGET_ANDROID
 
 class AndroidHardwareBuffer;
+class AndroidImageReader;
 
 class AndroidSurfaceTextureData : public TextureData {
  public:
@@ -95,15 +96,6 @@ class AndroidHardwareBufferTextureData : public TextureData {
 
   TextureFlags GetTextureFlags() const override;
 
-  Maybe<uint64_t> GetBufferId() const override;
-
-  UniqueFileHandle GetAcquireFence() override;
-
-  AndroidHardwareBufferTextureData* AsAndroidHardwareBufferTextureData()
-      override {
-    return this;
-  }
-
   AndroidHardwareBuffer* GetBuffer() { return mAndroidHardwareBuffer; }
 
  protected:
@@ -157,6 +149,10 @@ class AndroidImageReaderImageTextureData : public TextureData {
   const layers::AndroidMediaCodecFrameId mFrameId;
   const gfx::IntSize mSize;
   const bool mHasAlpha;
+  // TextureChild retains this data through actor destruction, so this keeps
+  // the reader alive until the host takes its own reference. Null in RDD,
+  // which has no compositor-side reader.
+  const RefPtr<AndroidImageReader> mImageReader;
 };
 
 #endif  // MOZ_WIDGET_ANDROID

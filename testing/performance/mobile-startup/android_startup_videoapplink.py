@@ -1,9 +1,11 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+import hashlib
 import os
 import pathlib
 import re
+import ssl
 import subprocess
 import sys
 import time
@@ -21,7 +23,9 @@ from mozperftest.profiler import PROFILERS, ProfilingMediator
 """
 Homeview:
 An error of greater than 0.0002 indicates we have 1 icon, any less than this startup is done
-Else(newssite(cvne), shopify (cvne), tab-restore):
+newssite(cvne), shopify (cvne):
+An error of greater than 0.003 indicates we have the loading bar present, any less than this startup is done
+tab-restore:
 An error of greater than 0.001 indicates we have the loading bar present, any less than this startup is done
 """
 PERFHERDER_NAMES = {
@@ -46,7 +50,7 @@ CROP_TOP, CROP_BOTTOM, CROP_LEFT, CROP_RIGHT = (
     0,
     20,
 )
-SUPPORTED_DEVICES = {"SM-A556E": "a55", "Pixel 6": "p6", "SM-S921B": "s24"}
+SUPPORTED_DEVICES = {"Pixel 6": "p6", "SM-S921B": "s24"}
 CRITICAL_METRICS = {("newssite_applink_startup", "SM-A55")}
 VALID_IMAGES_DIR = "testing/performance/mobile-startup/expected_startup_screenshots"
 ERROR_THRESHOLD = 8  # This is the lower bound for the high pass filter to remove noise
@@ -54,12 +58,16 @@ MAX_STARTUP_TIME = 25000  # 25000ms = 25 seconds
 PROD_CHRM = "chrome-m"
 PROD_FENIX = "fenix"
 
-# SHA-256 fingerprint of testing/raptor/browsertime/utils/http2-cert.pem,
-# used for cert_override.txt so Fenix trusts the local HTTPS server.
-SERVER_CERT_FINGERPRINT = (
-    "55:31:7E:DD:E2:BA:47:5B:E4:FF:93:19:F6:5B:EA:74:"
-    "97:BF:46:21:D0:2D:A5:64:8C:C8:3E:C3:3B:64:EC:E6"
-)
+# The certificate served by newssite-setup.sh. Its fingerprint goes into
+# cert_override.txt so Fenix trusts the local HTTPS server.
+SERVER_CERT = "testing/raptor/browsertime/utils/http2-cert.pem"
+
+
+def get_device_type(device_model):
+    # The CI A55 pool has several model variants (SM-A556E, SM-A556B, ...).
+    if "a55" in device_model.lower():
+        return "a55"
+    return SUPPORTED_DEVICES.get(device_model)
 
 
 class InvalidLastFrame(Exception):
@@ -92,16 +100,21 @@ class ImageAnalzer:
             self.package_and_activity = (
                 "org.mozilla.fenix/org.mozilla.fenix.IntentReceiverActivity"
             )
+            self.launcher_activity = "org.mozilla.fenix/org.mozilla.fenix.App"
         elif self.browser == PROD_CHRM:
             self.package_and_activity = (
                 "com.android.chrome/com.google.android.apps.chrome.IntentDispatcher"
             )
+            self.launcher_activity = (
+                "com.android.chrome/com.google.android.apps.chrome.Main"
+            )
         else:
             raise Exception("Bad browser name")
         self.nav_start_command = f"am start-activity -W -n {self.package_and_activity} -a android.intent.action.VIEW -d "
-        self.view_intent_command = (
-            f"am start-activity -W -n {self.package_and_activity} -a "
-            f"android.intent.action.VIEW"
+        # The intent that tapping the launcher icon sends.
+        self.launcher_intent_command = (
+            f"am start-activity -W -n {self.launcher_activity} -a "
+            f"android.intent.action.MAIN -c android.intent.category.LAUNCHER"
         )
         self.device.shell("mkdir -p /sdcard/Download")
         self.device.shell("settings put global window_animation_scale 1")
@@ -143,6 +156,10 @@ class ImageAnalzer:
         )  # enabling notifications for android
         if self.test != "homeview_startup":
             self.create_background_tabs()
+        # End the session the way a user does, by going to the home screen,
+        # so that the app can save state such as its startup caches.
+        self.device.shell("input keyevent KEYCODE_HOME")
+        time.sleep(2)
         self.device.shell(f"am force-stop {self.package_name}")
         # Extra delay needed to avoid shutdown thread active during startup
         time.sleep(3)
@@ -171,11 +188,11 @@ class ImageAnalzer:
             return
 
         profile_dir = f"{data_dir}/{profiles[0]}"
+        der = ssl.PEM_cert_to_DER_cert(pathlib.Path(SERVER_CERT).read_text())
+        fingerprint = hashlib.sha256(der).digest().hex(":").upper()
         # cert_override.txt format: host:port, hash algorithm OID, fingerprint.
         # OID.2.16.840.1.101.3.4.2.1 is SHA-256.
-        override_line = (
-            f"localhost:8000\tOID.2.16.840.1.101.3.4.2.1\t{SERVER_CERT_FINGERPRINT}\t"
-        )
+        override_line = f"localhost:8000\tOID.2.16.840.1.101.3.4.2.1\t{fingerprint}\t"
         self.device.shell_output(
             f"echo '{override_line}' > {profile_dir}/cert_override.txt"
         )
@@ -224,7 +241,7 @@ class ImageAnalzer:
         if self.test == "cold_view_nav_end":
             self.load_page_to_test_startup()
         elif self.test in ["mobile_restore", "homeview_startup"]:
-            self.open_browser_with_view_intent()
+            self.open_browser_with_launcher_intent()
 
         # Stop Profilers if enabled.
         self.profiler.stop(os.environ["TESTING_DIR"], run)
@@ -276,11 +293,9 @@ class ImageAnalzer:
 
     def get_page_loaded_time(self, iteration):
         """
-        Returns the index of the frame where the main image on the shopify demo page is displayed
-        for the first time.
-        Specifically, we find the index of the first frame whose image is within an error of 20
-        compared to the final frame, via binary search. The binary search assumes that the error
-        compared to the final frame decreases monotonically in the captured frames.
+        Returns the index of the first frame of the final stable run: scans backwards from the
+        last frame until the error compared to the last frame exceeds self.acceptable_error,
+        and returns the frame after that one.
         """
         final_frame_index = self.video.get(cv2.CAP_PROP_FRAME_COUNT) - 1
         final_frame = self.get_image(final_frame_index)
@@ -321,8 +336,8 @@ class ImageAnalzer:
         self.device.shell(self.nav_start_command + self.test_url)
         time.sleep(5)
 
-    def open_browser_with_view_intent(self):
-        self.device.shell(self.view_intent_command)
+    def open_browser_with_launcher_intent(self):
+        self.device.shell(self.launcher_intent_command)
         time.sleep(5)
 
     def process_cpu_info(self, run):
@@ -388,8 +403,8 @@ class ImageAnalzer:
             )
 
     def validate_end_frame(self, frame_to_check):
-        if SUPPORTED_DEVICES.get(self.device_model, False):
-            device = SUPPORTED_DEVICES.get(self.device_model)
+        device = get_device_type(self.device_model)
+        if device:
             filename = f"{self.browser}-{self.test}"
             if self.test == "cold_view_nav_end":
                 if "shopify" in self.test_url:

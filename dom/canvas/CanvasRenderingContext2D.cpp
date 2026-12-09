@@ -1663,16 +1663,6 @@ void CanvasRenderingContext2D::RestoreClipsAndTransformToTarget() {
   // Restore clips and transform.
   mTarget->SetTransform(Matrix());
 
-  if (mTarget->GetBackendType() == gfx::BackendType::CAIRO) {
-    // Cairo doesn't play well with huge clips. When given a very big clip it
-    // will try to allocate big mask surface without taking the target
-    // size into account which can cause OOM. See bug 1034593.
-    // This limits the clip extents to the size of the canvas.
-    // A fix in Cairo would probably be preferable, but requires somewhat
-    // invasive changes.
-    mTarget->PushClipRect(gfx::Rect(0, 0, mWidth, mHeight));
-  }
-
   for (auto& style : mStyleStack) {
     for (auto& clipOrTransform : style.clipsAndTransforms) {
       if (clipOrTransform.IsClip()) {
@@ -2245,13 +2235,6 @@ void CanvasRenderingContext2D::ReturnTarget(bool aForceReset) {
             mTarget->PopClip();
           }
         }
-      }
-
-      if (mTarget->GetBackendType() == gfx::BackendType::CAIRO) {
-        // With the cairo backend we pushed an extra clip rect which we have to
-        // balance out here. See the comment in
-        // RestoreClipsAndTransformToTarget.
-        mTarget->PopClip();
       }
 
       mTarget->SetTransform(Matrix());
@@ -3322,9 +3305,7 @@ class CanvasUserSpaceMetrics final : public UserSpaceMetricsWithSize {
 };
 
 void CanvasRenderingContext2D::UpdateFilter(bool aFlushIfNeeded) {
-  const bool writeOnly = IsWriteOnly() ||
-                         (mCanvasElement && mCanvasElement->IsWriteOnly()) ||
-                         (mOffscreenCanvas && mOffscreenCanvas->IsWriteOnly());
+  const bool writeOnly = IsWriteOnly();
 
   RefPtr<PresShell> presShell = GetPresShell();
   if (!mOffscreenCanvas && (!presShell || presShell->IsDestroying())) {
@@ -6838,7 +6819,7 @@ already_AddRefed<ImageData> CanvasRenderingContext2D::GetImageData(
 
   // Check only if we have a canvas element; if we were created with a docshell,
   // then it's special internal use.
-  if (IsWriteOnly() ||
+  if (IsWriteOnly(false /* aCheckCanvas */) ||
       (mCanvasElement && !mCanvasElement->CallerCanRead(aSubjectPrincipal)) ||
       (mOffscreenCanvas &&
        !mOffscreenCanvas->CallerCanRead(aSubjectPrincipal))) {

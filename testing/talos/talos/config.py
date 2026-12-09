@@ -117,7 +117,7 @@ def convert_url(config, url):
 @validator
 def fix_xperf(config):
     # BBB: remove doubly-quoted xperf values from command line
-    # (needed for buildbot)
+    # (the xperf suite in talos.json passes a quoted path)
     # https://bugzilla.mozilla.org/show_bug.cgi?id=704654#c43
     if config["xperf_path"]:
         xperf_path = config["xperf_path"]
@@ -170,8 +170,10 @@ def determine_local_symbols_path(config):
         and config["develop"]
         and "MOZ_DEVELOPER_OBJ_DIR" in os.environ
     ):
-        config["symbols_path"] = os.path.join(
-            os.environ["MOZ_DEVELOPER_OBJ_DIR"], "dist", "crashreporter-symbols"
+        config["symbols_path"] = str(
+            pathlib.Path(
+                os.environ["MOZ_DEVELOPER_OBJ_DIR"], "dist", "crashreporter-symbols"
+            )
         )
 
 
@@ -412,7 +414,7 @@ def get_browser_config(config):
 def suites_conf():
     import json
 
-    with open(os.path.join(os.path.dirname(utils.here), "talos.json")) as f:
+    with open(pathlib.Path(utils.here).parent / "talos.json") as f:
         return json.load(f)["suites"]
 
 

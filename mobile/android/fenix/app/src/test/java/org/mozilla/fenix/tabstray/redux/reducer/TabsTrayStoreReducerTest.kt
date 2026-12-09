@@ -522,13 +522,13 @@ class TabsTrayStoreReducerTest {
     }
 
     @Test
-    fun `WHEN DismissInactiveTabsCFR THEN showInactiveTabsCFR is set to false`() {
+    fun `WHEN DismissInactiveTabsCfr THEN showInactiveTabsCFR is set to false`() {
         val initialState = TabsTrayState(inactiveTabs = TabsTrayState.InactiveTabsState(showCFR = true))
 
         val resultState =
             TabsTrayReducer.reduce(
                 initialState,
-                TabsTrayAction.DismissInactiveTabsCFR,
+                TabsTrayAction.DismissInactiveTabsCfr,
             )
 
         assertFalse(resultState.inactiveTabs.showCFR)
@@ -571,6 +571,7 @@ class TabsTrayStoreReducerTest {
                         privateTabs = expectedPrivateTabs,
                         selectedPrivateItemIndex = expectedSelectedPrivateTabIndex,
                         tabGroups = expectedTabGroups,
+                        tabGroupsEnabled = true,
                     )
             )
         val expectedState =
@@ -589,6 +590,7 @@ class TabsTrayStoreReducerTest {
                         selectedItemIndex = expectedSelectedPrivateTabIndex,
                     ),
                 tabGroupState = TabsTrayState.TabGroupState(groups = expectedTabGroups),
+                config = TabsTrayState.TabsTrayConfig(tabGroupsEnabled = true),
                 hasTabDataLoaded = true,
             )
         val resultState = TabsTrayReducer.reduce(state = initialState, action = action)

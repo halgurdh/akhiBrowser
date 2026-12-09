@@ -195,7 +195,7 @@ export class PdfJsParent extends JSWindowActorParent {
 
     if (
       !Services.prefs.prefHasUserValue("pdfjs.enableAltText") &&
-      !Services.locale.appLocaleAsBCP47.startsWith("en") &&
+      !Services.locale.appLocale.startsWith("en") &&
       Services.prefs.getBoolPref("pdfjs.enableAltText", true)
     ) {
       Services.prefs.setBoolPref("pdfjs.enableAltText", false);
@@ -843,11 +843,11 @@ export class PdfJsParent extends JSWindowActorParent {
           this._lastNotFoundStringLength = data.rawQuery.length;
 
           if (searchLengthened && !data.entireWord) {
-            playSound("not-found");
+            playSound("not-found", browser.documentGlobal);
           }
           break;
         case Ci.nsITypeAheadFind.FIND_WRAPPED:
-          playSound("wrapped");
+          playSound("wrapped", browser.documentGlobal);
           break;
         case Ci.nsITypeAheadFind.FIND_PENDING:
           break;

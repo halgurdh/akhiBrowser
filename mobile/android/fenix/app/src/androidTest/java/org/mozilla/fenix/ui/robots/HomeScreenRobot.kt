@@ -2,12 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.graphics.drawable.ColorDrawable
 import android.util.Log
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -34,7 +33,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import androidx.core.content.ContextCompat
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions
 import androidx.test.espresso.assertion.PositionAssertions.isPartiallyBelow
@@ -60,10 +58,8 @@ import org.mozilla.fenix.helpers.MatcherHelper.itemWithClassNameAndIndex
 import org.mozilla.fenix.helpers.MatcherHelper.itemWithDescription
 import org.mozilla.fenix.helpers.MatcherHelper.itemWithResId
 import org.mozilla.fenix.helpers.MatcherHelper.itemWithResIdAndIndex
-import org.mozilla.fenix.helpers.MatcherHelper.itemWithResIdContainingText
 import org.mozilla.fenix.helpers.TestAssetHelper.waitingTime
 import org.mozilla.fenix.helpers.TestAssetHelper.waitingTimeLong
-import org.mozilla.fenix.helpers.TestAssetHelper.waitingTimeShort
 import org.mozilla.fenix.helpers.TestHelper.appName
 import org.mozilla.fenix.helpers.TestHelper.mDevice
 import org.mozilla.fenix.helpers.TestHelper.openMainMenuAndAwaitBottomSheet
@@ -136,7 +132,7 @@ class HomeScreenRobot(private val composeTestRule: ComposeTestRule) {
 
         composeTestRule.waitUntil(timeoutMillis) {
             val actualBg = activity.window?.decorView?.background ?: return@waitUntil false
-            val expectedBg = ContextCompat.getDrawable(activity, expectedDrawableRes) ?: return@waitUntil false
+            val expectedBg = AppCompatResources.getDrawable(activity, expectedDrawableRes) ?: return@waitUntil false
 
             when {
                 // If both are ColorDrawables, strictly compare their actual color integers
@@ -294,10 +290,6 @@ class HomeScreenRobot(private val composeTestRule: ComposeTestRule) {
         Log.i(TAG, "verifyTopSiteContextMenuRemoveButton: Trying to verify that the \"Remove\" menu button exists")
         this@HomeScreenRobot.composeTestRule.contextMenuItemRemove().assertExists()
         Log.i(TAG, "verifyTopSiteContextMenuRemoveButton: Verified that the \"Remove\" menu button exists")
-    }
-
-    fun verifyTopSiteContextMenuUrlErrorMessage() {
-        assertUIObjectExists(itemContainingText(getStringResource(R.string.top_sites_edit_dialog_url_error)))
     }
 
     fun verifyContinueSectionIsDisplayed() {
@@ -971,24 +963,14 @@ class HomeScreenRobot(private val composeTestRule: ComposeTestRule) {
             Log.i(TAG, "editTopSite: Trying to click the \"Edit\" menu button")
             composeTestRule.contextMenuItemEdit().performClick()
             Log.i(TAG, "editTopSite: Clicked the \"Edit\" menu button")
-            itemWithResId("$packageName:id/top_site_title").also {
-                Log.i(TAG, "editTopSite: Waiting for $waitingTimeShort ms for top site name text box to exist")
-                it.waitForExists(waitingTimeShort)
-                Log.i(TAG, "editTopSite: Waited for $waitingTimeShort ms for top site name text box to exist")
-                Log.i(TAG, "editTopSite: Trying to set top site name text box text to: $title")
-                it.setText(title)
-                Log.i(TAG, "editTopSite: Top site name text box text was set to: $title")
-            }
-            itemWithResId("$packageName:id/top_site_url").also {
-                Log.i(TAG, "editTopSite: Waiting for $waitingTimeShort ms for top site url text box to exist")
-                it.waitForExists(waitingTimeShort)
-                Log.i(TAG, "editTopSite: Waited for $waitingTimeShort ms for top site url text box to exist")
-                Log.i(TAG, "editTopSite: Trying to set top site url text box text to: $url")
-                it.setText(url)
-                Log.i(TAG, "editTopSite: Top site url text box text was set to: $url")
-            }
+            Log.i(TAG, "editTopSite: Trying to set top site name text box text to: $title")
+            composeTestRule.onNodeWithTag(TopSitesTestTag.SHORTCUT_DIALOG_NAME).performTextReplacement(title)
+            Log.i(TAG, "editTopSite: Top site name text box text was set to: $title")
+            Log.i(TAG, "editTopSite: Trying to set top site url text box text to: $url")
+            composeTestRule.onNodeWithTag(TopSitesTestTag.SHORTCUT_DIALOG_URL).performTextReplacement(url)
+            Log.i(TAG, "editTopSite: Top site url text box text was set to: $url")
             Log.i(TAG, "editTopSite: Trying to click the \"Save\" dialog button")
-            itemWithResIdContainingText("android:id/button1", "Save").click()
+            composeTestRule.onNodeWithTag(TopSitesTestTag.SHORTCUT_DIALOG_SAVE).performClick()
             Log.i(TAG, "editTopSite: Clicked the \"Save\" dialog button")
 
             HomeScreenRobot(composeTestRule).interact()
@@ -1081,7 +1063,7 @@ class HomeScreenRobot(private val composeTestRule: ComposeTestRule) {
                 "openRecentlyVisitedSearchGroupHistoryList: Clicked recently visited search group with title: $title",
             )
 
-            HistoryRobot().interact()
+            HistoryRobot(composeTestRule).interact()
             return HistoryRobot.Transition(composeTestRule)
         }
 

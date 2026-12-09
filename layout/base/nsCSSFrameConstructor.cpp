@@ -37,6 +37,7 @@
 #include "mozilla/StaticPrefs_browser.h"
 #include "mozilla/StaticPrefs_layout.h"
 #include "mozilla/StaticPrefs_mathml.h"
+#include "mozilla/StaticPrefs_svg.h"
 #include "mozilla/dom/BindContext.h"
 #include "mozilla/dom/BrowsingContext.h"
 #include "mozilla/dom/CharacterData.h"
@@ -74,6 +75,7 @@
 #include "nsIFrameInlines.h"
 #include "nsIObjectLoadingContent.h"
 #include "nsIPopupContainer.h"
+#include "nsIPrincipal.h"
 #include "nsIScriptError.h"
 #include "nsImageFrame.h"
 #include "nsInlineFrame.h"
@@ -667,6 +669,12 @@ class MOZ_STACK_CLASS nsFrameConstructorState {
   nsFrameConstructorState(PresShell* aPresShell,
                           decltype(ForRepeatingTableHeaders));
 
+  enum { ForReplicatedFixedFrames };
+  nsFrameConstructorState(PresShell* aPresShell,
+                          decltype(ForReplicatedFixedFrames),
+                          nsPageContentFrame* aPageContentFrame,
+                          nsContainerFrame* aPageCanvasFrame);
+
   ~nsFrameConstructorState();
 
   // Process the frame insertions for all the out-of-flow nsAbsoluteItems.
@@ -774,41 +782,39 @@ class MOZ_STACK_CLASS nsFrameConstructorState {
                                            nsFrameState* aPlaceholderType);
 
  private:
-  enum class UseTopLayerList : bool { No, Yes };
-
   nsFrameConstructorState(PresShell* aPresShell,
                           nsContainerFrame* aFixedContainingBlock,
                           nsContainerFrame* aAbsoluteContainingBlock,
                           nsContainerFrame* aFloatContainingBlock,
-                          UseTopLayerList aUseTopLayerList);
+                          nsContainerFrame* aTopLayerAbsoluteContainingBlock,
+                          nsContainerFrame* aRealFixedContainingBlock);
 };
 
 nsFrameConstructorState::nsFrameConstructorState(
     PresShell* aPresShell, nsContainerFrame* aFixedContainingBlock,
     nsContainerFrame* aAbsoluteContainingBlock,
     nsContainerFrame* aFloatContainingBlock)
-    : nsFrameConstructorState(aPresShell, aFixedContainingBlock,
-                              aAbsoluteContainingBlock, aFloatContainingBlock,
-                              UseTopLayerList::Yes) {}
+    : nsFrameConstructorState(
+          aPresShell, aFixedContainingBlock, aAbsoluteContainingBlock,
+          aFloatContainingBlock,
+          aPresShell->FrameConstructor()->GetDocElementContainingBlock(),
+          aPresShell->FrameConstructor()
+              ->GetDocElementFixedPosContainingBlock()) {}
 
 nsFrameConstructorState::nsFrameConstructorState(
     PresShell* aPresShell, nsContainerFrame* aFixedContainingBlock,
     nsContainerFrame* aAbsoluteContainingBlock,
-    nsContainerFrame* aFloatContainingBlock, UseTopLayerList aUseTopLayerList)
+    nsContainerFrame* aFloatContainingBlock,
+    nsContainerFrame* aTopLayerAbsoluteContainingBlock,
+    nsContainerFrame* aRealFixedContainingBlock)
     : mPresContext(aPresShell->GetPresContext()),
       mPresShell(aPresShell),
       mFrameConstructor(aPresShell->FrameConstructor()),
       mFloatedList(aFloatContainingBlock),
       mAbsoluteList(aAbsoluteContainingBlock),
-      mTopLayerAbsoluteList(aUseTopLayerList == UseTopLayerList::Yes
-                                ? static_cast<nsContainerFrame*>(
-                                      mFrameConstructor->GetCanvasFrame())
-                                : nullptr),
+      mTopLayerAbsoluteList(aTopLayerAbsoluteContainingBlock),
       mAncestorFixedList(aFixedContainingBlock),
-      mRealFixedList(aUseTopLayerList == UseTopLayerList::Yes
-                         ? static_cast<nsContainerFrame*>(
-                               mFrameConstructor->GetRootFrame())
-                         : nullptr),
+      mRealFixedList(aRealFixedContainingBlock),
       // See PushAbsoluteContaningBlock below
       mFrameState(aPresShell->GetDocument()->GetLayoutHistoryState()),
       mCreatingExtraFrames(false),
@@ -818,17 +824,34 @@ nsFrameConstructorState::nsFrameConstructorState(
     if (aFixedContainingBlock == aAbsoluteContainingBlock) {
       return &mAbsoluteList;
     }
-    if (aAbsoluteContainingBlock == mRealFixedList.mContainingBlock) {
+    if (aAbsoluteContainingBlock == mRealFixedList.mContainingBlock ||
+        aFixedContainingBlock == mRealFixedList.mContainingBlock) {
       return &mRealFixedList;
     }
+    // We should put all the elements belonging to a CB in the same list,
+    // regardless of where they come from.
+    MOZ_ASSERT(mRealFixedList.mContainingBlock !=
+               mAncestorFixedList.mContainingBlock);
     return &mAncestorFixedList;
   }();
 }
 
 nsFrameConstructorState::nsFrameConstructorState(
     PresShell* aPresShell, decltype(ForRepeatingTableHeaders))
-    : nsFrameConstructorState(aPresShell, nullptr, nullptr, nullptr,
-                              UseTopLayerList::No) {}
+    : nsFrameConstructorState(aPresShell, nullptr, nullptr, nullptr, nullptr,
+                              nullptr) {
+  mCreatingExtraFrames = true;
+}
+
+nsFrameConstructorState::nsFrameConstructorState(
+    PresShell* aPresShell, decltype(ForReplicatedFixedFrames),
+    nsPageContentFrame* aPageContentFrame, nsContainerFrame* aPageCanvasFrame)
+    : nsFrameConstructorState(
+          aPresShell, aPageContentFrame, nullptr,
+          aPresShell->FrameConstructor()->GetRootElementFrame(),
+          aPageCanvasFrame, aPageContentFrame) {
+  mCreatingExtraFrames = true;
+}
 
 nsFrameConstructorState::~nsFrameConstructorState() {
   MOZ_COUNT_DTOR(nsFrameConstructorState);
@@ -903,6 +926,15 @@ void nsFrameConstructorState::MaybePushFloatContainingBlock(
 #ifdef DEBUG
   mFloatCBCandidate = aFloatCBCandidate;
 #endif
+}
+
+nsContainerFrame* nsCSSFrameConstructor::GetDocElementFixedPosContainingBlock()
+    const {
+  if (mCanvasFrame != mDocElementContainingBlock) {
+    MOZ_ASSERT(mDocElementContainingBlock->GetParent()->IsPageContentFrame());
+    return mDocElementContainingBlock->GetParent();
+  }
+  return static_cast<nsContainerFrame*>(GetRootFrame());
 }
 
 void nsFrameConstructorState::PushFloatContainingBlock(
@@ -2549,9 +2581,10 @@ nsIFrame* nsCSSFrameConstructor::ConstructDocElementFrame(
   // changing nsCanvasFrame (and a whole lot of other potentially unknown code)
   // to look at the last child to find the root frame rather than the first
   // child.
-  ConstructAnonymousContentForRoot(state, mCanvasFrame,
+  ConstructAnonymousContentForRoot(state, mDocElementContainingBlock,
                                    mRootElementFrame->GetContent(), frameList);
-  mCanvasFrame->AppendFrames(FrameChildListID::Principal, std::move(frameList));
+  mDocElementContainingBlock->AppendFrames(FrameChildListID::Principal,
+                                           std::move(frameList));
 
   return newFrame;
 }
@@ -2797,9 +2830,8 @@ void nsCSSFrameConstructor::SetUpDocElementContainingBlock(
 }
 
 void nsCSSFrameConstructor::ConstructAnonymousContentForRoot(
-    nsFrameConstructorState& aState, nsContainerFrame* aCanvasFrame,
+    nsFrameConstructorState& aState, nsCanvasFrame* aCanvasFrame,
     nsIContent* aDocElement, nsFrameList& aFrameList) {
-  NS_ASSERTION(aCanvasFrame->IsCanvasFrame(), "aFrame should be canvas frame!");
   MOZ_ASSERT(mRootElementFrame->GetContent() == aDocElement);
 
   AutoTArray<nsIAnonymousContentCreator::ContentInfo, 4> anonymousItems;
@@ -3340,6 +3372,12 @@ nsCSSFrameConstructor::FindDataByTag(const Element& aElement,
 }
 
 #define SUPPRESS_FCDATA() FrameConstructionData(nullptr, FCDATA_SUPPRESS_FRAME)
+auto nsCSSFrameConstructor::FrameConstructionData::Suppress()
+    -> const FrameConstructionData* {
+  static constexpr auto sSuppress = SUPPRESS_FCDATA();
+  return &sSuppress;
+}
+
 #define SIMPLE_INT_CREATE(_int, _func) \
   {int32_t(_int), FrameConstructionData(_func)}
 #define SIMPLE_INT_CHAIN(_int, _func) \
@@ -3405,9 +3443,7 @@ nsCSSFrameConstructor::FindHTMLData(const Element& aElement,
       if (aParentFrame && aParentFrame->StyleDisplay()->EffectiveAppearance() ==
                               StyleAppearance::Textfield) {
         // Suppress button-box pseudo-elements with appearance: textfield.
-        static constexpr FrameConstructionData sSuppressData =
-            SUPPRESS_FCDATA();
-        return &sSuppressData;
+        return FrameConstructionData::Suppress();
       }
       break;
     }
@@ -3419,9 +3455,8 @@ nsCSSFrameConstructor::FindHTMLData(const Element& aElement,
       SIMPLE_TAG_CHAIN(img, nsCSSFrameConstructor::FindImgData),
       SIMPLE_TAG_CHAIN(mozgeneratedcontentimage,
                        nsCSSFrameConstructor::FindGeneratedImageData),
-      {nsGkAtoms::br,
-       {NS_NewBRFrame, FCDATA_IS_LINE_PARTICIPANT | FCDATA_IS_LINE_BREAK}},
-      SIMPLE_TAG_CREATE(wbr, NS_NewWBRFrame),
+      SIMPLE_TAG_CHAIN(br, nsCSSFrameConstructor::FindBRData),
+      SIMPLE_TAG_CHAIN(wbr, nsCSSFrameConstructor::FindWBRData),
       SIMPLE_TAG_CHAIN(button, nsCSSFrameConstructor::FindHTMLButtonData),
       SIMPLE_TAG_CHAIN(input, nsCSSFrameConstructor::FindInputData),
       SIMPLE_TAG_CREATE(textarea, &nsCSSFrameConstructor::ConstructTextControl),
@@ -3464,6 +3499,27 @@ nsCSSFrameConstructor::FindGeneratedImageData(const Element& aElement,
   static constexpr FrameConstructionData sImgData(
       NS_NewImageFrameForGeneratedContentIndex);
   return &sImgData;
+}
+
+const nsCSSFrameConstructor::FrameConstructionData*
+nsCSSFrameConstructor::FindBRData(const Element& aElement,
+                                  ComputedStyle& aStyle) {
+  if (aStyle.ShouldSuppressLineBreak()) {
+    return FrameConstructionData::Suppress();
+  }
+  static constexpr FrameConstructionData sBRData{
+      NS_NewBRFrame, FCDATA_IS_LINE_PARTICIPANT | FCDATA_IS_LINE_BREAK};
+  return &sBRData;
+}
+
+const nsCSSFrameConstructor::FrameConstructionData*
+nsCSSFrameConstructor::FindWBRData(const Element& aElement,
+                                   ComputedStyle& aStyle) {
+  if (aStyle.ShouldSuppressLineBreak()) {
+    return FrameConstructionData::Suppress();
+  }
+  static constexpr FrameConstructionData sWBRData(NS_NewWBRFrame);
+  return &sWBRData;
 }
 
 const nsCSSFrameConstructor::FrameConstructionData*
@@ -3838,6 +3894,15 @@ void nsCSSFrameConstructor::ConstructFrameFromItemInternal(
       !(bits & FCDATA_SKIP_FRAMESET)) {
     aItem.mContent->SetPrimaryFrame(primaryFrame);
     ActiveLayerTracker::TransferActivityToFrame(aItem.mContent, primaryFrame);
+  } else if (aState.mCreatingExtraFrames &&
+             primaryFrame->IsStickyPositioned() &&
+             StickyScrollContainer::CanBeStickyPositioned(primaryFrame)) {
+    // Register non-primary sticky frames here, because
+    // nsIFrame::HandlePrimaryFrameStyleChange() won't register them.
+    if (auto* ssc = StickyScrollContainer::GetOrCreateForFrame(
+            primaryFrame, StickyScrollContainer::IncludeFixedPosCB::Yes)) {
+      ssc->AddFrame(primaryFrame);
+    }
   }
 }
 
@@ -4638,7 +4703,6 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
                                    ComputedStyle& aStyle) {
   MOZ_ASSERT(aElement.IsSVGElement());
 
-  static constexpr FrameConstructionData sSuppressData = SUPPRESS_FCDATA();
   static constexpr FrameConstructionData sContainerData =
       SIMPLE_SVG_FCDATA(NS_NewSVGContainerFrame);
 
@@ -4656,8 +4720,15 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
         tag == nsGkAtoms::textPath || tag == nsGkAtoms::a ||
         tag == nsGkAtoms::foreignObject || tag == nsGkAtoms::svgSwitch ||
         tag == nsGkAtoms::view) {
-      return &sSuppressData;
+      return FrameConstructionData::Suppress();
     }
+  }
+
+  if (tag == nsGkAtoms::foreignObject && XRE_IsParentProcess() &&
+      !StaticPrefs::svg_foreignObject_parent_process_enabled()) {
+    MOZ_ASSERT(!aElement.NodePrincipal()->IsSystemPrincipal(),
+               "Don't use foreignObject in the parent process, it won't work");
+    return FrameConstructionData::Suppress();
   }
 
   // XXXbz should this really be based on the tag of the parent frame's content?
@@ -4684,12 +4755,12 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
     // it's hard to tell.
     //
     // We don't currently handle any UI for desc/title/metadata
-    return &sSuppressData;
+    return FrameConstructionData::Suppress();
   }
 
   // We don't need frames for animation elements
   if (aElement.IsSVGAnimationElement()) {
-    return &sSuppressData;
+    return FrameConstructionData::Suppress();
   }
 
   if (tag == nsGkAtoms::svg && !parentIsSVG) {
@@ -4719,7 +4790,7 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
       // so don't create frames for descendants of <text> with failing
       // attributes.  We need frames not to be created so that text layout
       // is correct.
-      return &sSuppressData;
+      return FrameConstructionData::Suppress();
     }
     // If we're not inside <text>, create an SVGContainerFrame (which is a
     // frame that doesn't render) so that paint servers can still be referenced,
@@ -4734,7 +4805,7 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
                                               do_QueryFrame(aParentFrame));
   bool stop = (tag == nsGkAtoms::stop);
   if ((parentIsGradient && !stop) || (!parentIsGradient && stop)) {
-    return &sSuppressData;
+    return FrameConstructionData::Suppress();
   }
 
   // Prevent bad frame types being children of filters or parents of filter
@@ -4743,7 +4814,7 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
   bool parentIsFilter = aParentFrame && aParentFrame->IsSVGFilterFrame();
   if ((parentIsFilter && !aElement.IsSVGFilterPrimitiveElement()) ||
       (!parentIsFilter && aElement.IsSVGFilterPrimitiveElement())) {
-    return &sSuppressData;
+    return FrameConstructionData::Suppress();
   }
 
   // Prevent bad frame types being children of filter primitives or parents of
@@ -4756,7 +4827,7 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
        !aElement.IsSVGFilterPrimitiveChildElement()) ||
       (!parentIsFEContainerFrame &&
        aElement.IsSVGFilterPrimitiveChildElement())) {
-    return &sSuppressData;
+    return FrameConstructionData::Suppress();
   }
 
   // Special cases for text/tspan/textPath, because the kind of frame
@@ -4770,7 +4841,7 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
     // subtrees, because TextCorrespondenceRecorder in the SVG text code doesn't
     // really know how to deal with it. This kinda sucks. :(
     if (aParentFrame && aParentFrame->GetContent() != aElement.GetParent()) {
-      return &sSuppressData;
+      return FrameConstructionData::Suppress();
     }
 
     // We don't use ConstructInline because we want different behavior
@@ -4787,9 +4858,9 @@ nsCSSFrameConstructor::FindSVGData(const Element& aElement,
     } else if (tag == nsGkAtoms::tspan || tag == nsGkAtoms::a) {
       return &sTSpanData;
     }
-    return &sSuppressData;
+    return FrameConstructionData::Suppress();
   } else if (tag == nsGkAtoms::tspan || tag == nsGkAtoms::textPath) {
-    return &sSuppressData;
+    return FrameConstructionData::Suppress();
   }
 
   static constexpr FrameConstructionDataByTag sSVGData[] = {
@@ -7320,7 +7391,6 @@ nsIFrame* nsCSSFrameConstructor::CreateContinuingTableFrame(
 
       nsFrameConstructorState state(
           mPresShell, nsFrameConstructorState::ForRepeatingTableHeaders);
-      state.mCreatingExtraFrames = true;
 
       ComputedStyle* const headerFooterComputedStyle = rowGroupFrame->Style();
       headerFooterFrame = static_cast<nsTableRowGroupFrame*>(
@@ -7548,7 +7618,6 @@ nsresult nsCSSFrameConstructor::ReplicateFixedFrames(
     return NS_ERROR_UNEXPECTED;
   }
 
-  nsFrameList fixedPlaceholders;
   nsIFrame* firstFixed =
       prevPageContentFrame->GetChildList(FrameChildListID::Absolute)
           .FirstChild();
@@ -7560,46 +7629,43 @@ nsresult nsCSSFrameConstructor::ReplicateFixedFrames(
   // This should not normally be possible (because fixed-pos elements should
   // be absolute containers) but fixed-pos tables currently aren't abs-pos
   // containers.
-  nsFrameConstructorState state(mPresShell, aParentFrame, nullptr,
-                                mRootElementFrame);
-  state.mCreatingExtraFrames = true;
-
-  // We can't use an ancestor filter here, because we're not going to
-  // be usefully recurring down the tree.  This means that other
-  // places in frame construction can't assume a filter is
-  // initialized!
+  nsFrameConstructorState state(
+      mPresShell, nsFrameConstructorState::ForReplicatedFixedFrames,
+      aParentFrame, canvasFrame);
 
   // Iterate across fixed frames and replicate each whose placeholder is a
   // descendant of aFrame. (We don't want to explicitly copy placeholders that
   // are within fixed frames, because that would cause duplicates on the new
   // page - bug 389619)
+  nsFrameList fixedPlaceholders;
   for (nsIFrame* fixed = firstFixed; fixed; fixed = fixed->GetNextSibling()) {
     nsIFrame* prevPlaceholder = fixed->GetPlaceholderFrame();
-    if (prevPlaceholder && nsLayoutUtils::IsProperAncestorFrame(
-                               prevCanvasFrame, prevPlaceholder)) {
-      // We want to use the same style as the primary style frame for
-      // our content
-      nsIContent* content = fixed->GetContent();
-      ComputedStyle* computedStyle =
-          nsLayoutUtils::GetStyleFrame(content)->Style();
-      ItemFlags flags{ItemFlag::AllowPageBreak};
-      if (fixed->HasAnyStateBits(NS_FRAME_GENERATED_CONTENT)) {
-        flags += ItemFlag::IsGeneratedContent;
-      }
-      AutoFrameConstructionItemList items(this);
-      AddFrameConstructionItemsInternal(state, content, canvasFrame, true,
-                                        computedStyle, flags, items);
-      ConstructFramesFromItemList(state, items, canvasFrame,
-                                  /* aParentIsWrapperAnonBox = */ false,
-                                  fixedPlaceholders);
+    if (!prevPlaceholder || !nsLayoutUtils::IsProperAncestorFrame(
+                                prevCanvasFrame, prevPlaceholder)) {
+      continue;
     }
+    // We want to use the same style as the primary style frame for
+    // our content
+    nsIContent* content = fixed->GetContent();
+    ComputedStyle* computedStyle =
+        nsLayoutUtils::GetStyleFrame(content)->Style();
+    ItemFlags flags{ItemFlag::AllowPageBreak};
+    if (fixed->HasAnyStateBits(NS_FRAME_GENERATED_CONTENT)) {
+      flags += ItemFlag::IsGeneratedContent;
+    }
+    AutoFrameConstructionItemList items(this);
+    AddFrameConstructionItemsInternal(state, content, canvasFrame, true,
+                                      computedStyle, flags, items);
+    ConstructFramesFromItemList(state, items, canvasFrame,
+                                /* aParentIsWrapperAnonBox = */ false,
+                                fixedPlaceholders);
   }
 
   // Add the placeholders to our primary child list.
   // XXXbz this is a little screwed up, since the fixed frames will have
   // broken auto-positioning. Oh, well.
-  NS_ASSERTION(!canvasFrame->PrincipalChildList().FirstChild(),
-               "leaking frames; doc root continuation must be empty");
+  MOZ_ASSERT(canvasFrame->PrincipalChildList().IsEmpty(),
+             "leaking frames; doc root continuation must be empty");
   canvasFrame->SetInitialChildList(FrameChildListID::Principal,
                                    std::move(fixedPlaceholders));
   return NS_OK;

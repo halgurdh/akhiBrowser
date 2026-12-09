@@ -24,8 +24,8 @@ autofill-delete-payment-method-os-prompt-windows = { -brand-short-name } is tryi
 autofill-delete-payment-method-os-prompt-other = { -brand-short-name } is trying to delete stored payment method information.
 
 # The button leads users to Form Autofill browser preferences.
-credit-card-doorhanger-options-button =
-    .title = Form autofill options
+credit-card-doorhanger-options-button-2 =
+    .tooltiptext = Form autofill options
 
 ## The credit card capture doorhanger
 
@@ -145,13 +145,6 @@ autofill-card-network-mastercard = MasterCard
 autofill-card-network-mir = MIR
 autofill-card-network-unionpay = Union Pay
 autofill-card-network-visa = Visa
-
-# Used in autofill drop down suggestion to indicate what other categories Form Autofill will attempt to fill.
-autofill-category-address = address
-autofill-category-name = name
-autofill-category-organization = organization
-autofill-category-tel = phone
-autofill-category-email = email
 
 # This string is used in drop down suggestion when users try to autofill credit
 # card on an insecure website (without https).

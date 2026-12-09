@@ -5,7 +5,7 @@ subsuite = "mozbuild"
 
 ["action/test_check_binary.py"]
 
-["action/test_dumpsymbols.py"]
+["action/test_check_elfhack.py"]
 
 ["action/test_fat_aar.py"]
 
@@ -34,6 +34,10 @@ subsuite = "mozbuild"
 ["action/test_process_install_manifest.py"]
 
 ["action/test_run_cargo.py"]
+
+["action/test_test_archive.py"]
+
+["action/test_rust_artifact_hashes.py"]
 
 ["action/test_tooltool.py"]
 

@@ -274,20 +274,24 @@ class nsContainerFrame : public nsSplittableFrame {
    *
    * @param aStatus The reflow statuses of any reflowed absolute children will
    * be merged into aStatus; aside from that, this method won't modify aStatus.
+   * @param aOldSize Our size before this reflow, if it is known and the
+   * containing block's size can't change without our size changing. Without
+   * it, the containing block is assumed to have changed size.
    */
   void ReflowAbsoluteFrames(nsPresContext* aPresContext,
                             ReflowOutput& aDesiredSize,
                             const ReflowInput& aReflowInput,
-                            nsReflowStatus& aStatus);
+                            nsReflowStatus& aStatus,
+                            const Maybe<nsSize>& aOldSize = Nothing());
 
   /**
    * A convenience method to call ReflowAbsoluteFrames() and
    * FinishAndStoreOverflow().
    */
-  void FinishReflowWithAbsoluteFrames(nsPresContext* aPresContext,
-                                      ReflowOutput& aDesiredSize,
-                                      const ReflowInput& aReflowInput,
-                                      nsReflowStatus& aStatus);
+  void FinishReflowWithAbsoluteFrames(
+      nsPresContext* aPresContext, ReflowOutput& aDesiredSize,
+      const ReflowInput& aReflowInput, nsReflowStatus& aStatus,
+      const Maybe<nsSize>& aOldSize = Nothing());
 
   // ==========================================================================
   /* Overflow containers are continuation frames that hold overflow. They
@@ -907,6 +911,13 @@ class nsContainerFrame : public nsSplittableFrame {
    * @return true if we should avoid a page/column break in this frame.
    */
   bool ShouldAvoidBreakInside(const ReflowInput& aReflowInput) const;
+
+  /**
+   * @return true if we can report InlineBreakBefore to our parent, in order to
+   * get pushed to the next page/column (e.g. to propagate a forced break-before
+   * from our first child).
+   */
+  bool CanBreakBefore(const ReflowInput& aReflowInput) const;
 
   /**
    * To be called by |BuildDisplayLists| of this class or derived classes to add

@@ -157,6 +157,23 @@ class SharedContext {
   bool inWith_ : 1;
   bool inClass_ : 1;
 
+  // The following flags are only used for the use counters added in bug
+  // 2100579, and can likely be removed along with that telemetry in bug
+  // 2100581.
+
+  // For arrow functions, whether the arrow is inside the body of a class
+  // defined within the nearest enclosing non-arrow function or script.
+  bool inNestedClassBody_ : 1;
+
+  // For arrow functions, whether the arrow is inside the heritage of a class
+  // defined within the nearest enclosing non-arrow function or script.
+  bool inNestedClassHeritage_ : 1;
+
+  // For eval and arrow functions, whether super() calls refer to a derived
+  // class constructor outside the compilation, through the body of a class
+  // nested in that constructor.
+  bool evalSuperCallInNestedClassBody_ : 1;
+
   // See `strict()` below.
   bool localStrict : 1;
 
@@ -249,6 +266,11 @@ class SharedContext {
   bool allowArguments() const { return allowArguments_; }
   bool inWith() const { return inWith_; }
   bool inClass() const { return inClass_; }
+  bool inNestedClassBody() const { return inNestedClassBody_; }
+  bool inNestedClassHeritage() const { return inNestedClassHeritage_; }
+  bool evalSuperCallInNestedClassBody() const {
+    return evalSuperCallInNestedClassBody_;
+  }
 
   bool hasExplicitUseStrict() const { return hasExplicitUseStrict_; }
   void setExplicitUseStrict() { hasExplicitUseStrict_ = true; }
@@ -318,6 +340,7 @@ enum class InlinedFieldValueKind : uint8_t {
   Undefined,
   EmptyArray,
   EmptyObject,
+  StaticRead,
 };
 
 struct InlinedField {
@@ -326,6 +349,9 @@ struct InlinedField {
   InlinedFieldValueKind valueKind;
   // Only meaningful when valueKind is Number.
   double initialValue;
+  // Only meaningful when valueKind is StaticRead
+  TaggedParserAtomIndex staticMember;
+  bool staticMemberIsPrivate;
 };
 
 class SuspendableContext : public SharedContext {

@@ -46,7 +46,7 @@ export const GeckoViewPictureInPictureController = {
   // `sourceDispatcher` must be the EventDispatcher of the session the video lives in: the embedder
   // identifies the tab to return to when the picture-in-picture window is expanded by which
   // session the launch event arrives on.
-  request(sourceWGP, videoRef, sourceDispatcher) {
+  request(sourceWGP, { videoRef, videoDetails }, sourceDispatcher) {
     const bc = sourceWGP.browsingContext;
     const bcGroupId = bc.group.id;
     const remoteType = sourceWGP.domProcess.remoteType;
@@ -84,6 +84,7 @@ export const GeckoViewPictureInPictureController = {
 
     sourceDispatcher.sendRequest("GeckoView:PictureInPicture:Launch", {
       placementToken: token,
+      videoDetails,
     });
 
     return promise;
@@ -110,75 +111,39 @@ export const GeckoViewPictureInPictureController = {
     return { browsingContextGroupId: bcGroupId, remoteType };
   },
 
-  // Requests picture-in-picture for the video the focused frame is playing, or otherwise for a
-  // paused video that has played, preferring a playing video in any frame over a paused one.
+  // Requests picture-in-picture for the first playing video of the session in tree order, or else its
+  // first paused video that has played.
   async requestForCurrentMedia(browser, sourceDispatcher) {
-    // The session's own browsing context only reaches the top document, whose <video> elements
-    // are the ones outside any frame, so a video in an iframe would be invisible to it and lives
-    // in another process. Focus names the frame the user last interacted with.
-    const bc = Services.focus.focusedContentBrowsingContext;
-    if (bc?.top !== browser.browsingContext) {
-      await this._requestForAnyFrame(browser, sourceDispatcher, null, null);
-      return;
-    }
-
-    const wgp = bc.currentWindowGlobal;
-    const found = await wgp
-      .getActor("GeckoViewPictureInPictureSource")
-      .sendQuery("GeckoView:PictureInPicture:FindVideo");
-    if (found && !found.paused) {
-      await this.request(wgp, found.videoRef, sourceDispatcher);
-      return;
-    }
-    await this._requestForAnyFrame(
-      browser,
-      sourceDispatcher,
-      wgp,
-      found ? { wgp, videoRef: found.videoRef } : null
+    const contexts = browser.browsingContext.getAllBrowsingContextsInSubtree();
+    const answers = await Promise.all(
+      contexts.map(async bc => {
+        const wgp = bc.currentWindowGlobal;
+        if (!wgp) {
+          return null;
+        }
+        try {
+          const video = await wgp
+            .getActor("GeckoViewPictureInPictureSource")
+            .sendQuery("GeckoView:PictureInPicture:FindVideo");
+          return video && { wgp, ...video };
+        } catch (e) {
+          // The frame navigated or went away while it was being asked.
+          return null;
+        }
+      })
+    ).then(all =>
+      // A frame may have navigated or gone away while other frames were being asked.
+      all.filter(
+        a =>
+          a &&
+          !a.wgp.isClosed &&
+          a.wgp.browsingContext?.currentWindowGlobal === a.wgp
+      )
     );
-  },
 
-  // The embedder asks from outside the page, so the user may have moved focus off the frame playing
-  // the video since starting it. Falls back to the first frame of the session, in tree order, that
-  // is playing a video, then to pausedFallback, then to the first frame with a paused video.
-  // askedWgp is a frame that was already asked and is skipped.
-  async _requestForAnyFrame(
-    browser,
-    sourceDispatcher,
-    askedWgp,
-    pausedFallback
-  ) {
-    const pausedCandidates = pausedFallback ? [pausedFallback] : [];
-    for (const bc of browser.browsingContext.getAllBrowsingContextsInSubtree()) {
-      const wgp = bc.currentWindowGlobal;
-      if (!wgp || wgp === askedWgp) {
-        continue;
-      }
-      let found;
-      try {
-        found = await wgp
-          .getActor("GeckoViewPictureInPictureSource")
-          .sendQuery("GeckoView:PictureInPicture:FindVideo");
-      } catch (e) {
-        // The frame navigated or went away while it was being asked.
-        continue;
-      }
-      if (!found) {
-        continue;
-      }
-      if (!found.paused) {
-        await this.request(wgp, found.videoRef, sourceDispatcher);
-        return;
-      }
-      pausedCandidates.push({ wgp, videoRef: found.videoRef });
-    }
-    // A candidate's frame may have navigated or gone away while later frames were being asked.
-    const fallback = pausedCandidates.find(
-      c =>
-        !c.wgp.isClosed && c.wgp.browsingContext?.currentWindowGlobal === c.wgp
-    );
-    if (fallback) {
-      await this.request(fallback.wgp, fallback.videoRef, sourceDispatcher);
+    const chosen = answers.find(a => !a.paused) ?? answers[0];
+    if (chosen) {
+      await this.request(chosen.wgp, chosen, sourceDispatcher);
     }
   },
 
@@ -192,6 +157,22 @@ export const GeckoViewPictureInPictureController = {
       "GeckoView:PictureInPicture:Close"
     );
     return Promise.resolve();
+  },
+
+  // Called when the video the window `playerBrowser` clones changes size, as when a page
+  // plays another video in the same element. Tells the embedder so it can fit the window to it.
+  onResized(playerBrowser, { videoWidth, videoHeight }) {
+    if (
+      gPiP?.state !== "active" ||
+      gPiP.playerBrowser !== playerBrowser ||
+      videoWidth <= 0 ||
+      videoHeight <= 0
+    ) {
+      return;
+    }
+    gPiP.sourceDispatcher.sendRequest("GeckoView:PictureInPicture:Resize", {
+      videoDetails: { videoWidth, videoHeight },
+    });
   },
 
   // Drops the state of the window `playerBrowser` hosts. A player that is not the active one

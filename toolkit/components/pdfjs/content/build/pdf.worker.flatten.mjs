@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.241
- * pdfjsBuild = 808186117
+ * pdfjsVersion = 7.0.359
+ * pdfjsBuild = 7c583ba16
  */
 export const __webpack_esm_ids__ = ["flatten"];
 export const __webpack_esm_modules__ = {
@@ -1048,7 +1048,7 @@ class StructTreeFlattener {
     });
   }
 }
-
+;
 
 /***/ }
 

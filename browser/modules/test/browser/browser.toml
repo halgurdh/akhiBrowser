@@ -7,6 +7,8 @@ prefs = [
 
 ["browser_BrowserDOMWindow_openURI.js"]
 
+["browser_BrowserThumbnails_windows.js"]
+
 ["browser_BrowserWindowTracker.js"]
 
 ["browser_BrowserWindowTracker_minimize.js"]
@@ -18,6 +20,11 @@ skip-if = [
 run-if = [
   "crashreporter",
 ]
+
+["browser_DataNotificationInfoBar_windows.js"]
+run-if = ["datareporting"]
+
+["browser_DevelopmentHelpers_windows.js"]
 
 ["browser_EveryWindow.js"]
 

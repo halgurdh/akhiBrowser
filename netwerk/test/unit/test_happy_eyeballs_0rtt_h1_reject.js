@@ -37,7 +37,6 @@ const override = Cc["@mozilla.org/network/native-dns-override;1"].getService(
 );
 
 const kHost = "0rtt-reject-h1.example.com";
-const kPort = 8443;
 
 let callbackServer;
 let gServerStarted = false;
@@ -124,7 +123,7 @@ add_task(
       AppConstants.MOZ_SYSTEM_NSS || !gServerStarted || mozinfo.os == "android",
   },
   async function test_he_h1_0rtt_early_data_rejected_reuses_connection() {
-    const url = `https://${kHost}:${kPort}/`;
+    const url = `https://${kHost}:${gTLSServerPort}/`;
 
     let nss = Cc["@mozilla.org/network/ssl-tokens-cache;1"].getService(
       Ci.nsISSLTokensCache
@@ -155,6 +154,7 @@ add_task(
     // and the connection was not discarded.  Without the alpnChanged guard,
     // the HET would be closed, the token evicted, and the retry would open
     // a fresh connection with resumed=false.
+    Services.fog.testResetFOG();
     const r = await fetchResult(url);
     Assert.ok(r.ok, "request must succeed after 0-RTT early-data rejection");
     Assert.equal(r.status, 200, "request must return 200");
@@ -162,6 +162,18 @@ add_task(
       r.resumed,
       true,
       "PSK must have been used — connection reused after early-data rejection"
+    );
+
+    await Services.fog.testFlushAllChildren();
+    Assert.equal(
+      Glean.network.tlsEarlyDataAccepted.rejected.testGetValue(),
+      1,
+      "rejected 0-RTT must be counted under the 'rejected' label"
+    );
+    Assert.equal(
+      Glean.network.tlsEarlyDataAccepted.accepted.testGetValue(),
+      null,
+      "no accepted 0-RTT expected for this always-reject host"
     );
 
     Services.obs.notifyObservers(null, "net:cancel-all-connections");

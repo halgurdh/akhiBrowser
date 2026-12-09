@@ -31,6 +31,7 @@ import org.mozilla.fenix.components.menu.MenuBuilder
 import org.mozilla.fenix.components.menu.MenuCustomizationRepository
 import org.mozilla.fenix.components.menu.MenuItemsRegistry
 import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration
+import org.mozilla.fenix.utils.Settings
 
 /**
  * [CustomizableMenuStore] middleware responsible with handling the user interactions for customizing the menu
@@ -40,20 +41,24 @@ import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration
  * @param registry [MenuItemsRegistry] with the providers of the items of all the sections of the browser menu.
  * @param isToolbarAtBottom Whether the toolbar is shown at the bottom of the screen.
  * @param isExpandedToolbarEnabled Whether the expanded toolbar is used.
- * @param isToolsMenuCustomizationEnabled Whether the items of the menu sections chosen by the user are shown.
  * @param scope [CoroutineScope] tied to the lifetime of the screen, on which to read the current structure.
  * @param appStore [AppStore] showing the snackbars of the screen.
  * @param cannotHideSectionMessage Localized message telling the user a section cannot be removed from the menu.
+ * @param settings [Settings] application settings updated when the browser menu differs from its default structure.
+ * @param isCustomizeMenuBannerEnabled Whether the banner promoting the menu customization may be shown, by default
+ *   whether menu customization is enabled by Nimbus or the secret setting. If not, customizing the menu leaves the
+ *   banner settings untouched.
  */
 class CustomizeMenuMiddleware(
     private val repository: MenuCustomizationRepository,
     private val registry: MenuItemsRegistry,
     private val isToolbarAtBottom: Boolean,
     private val isExpandedToolbarEnabled: Boolean,
-    private val isToolsMenuCustomizationEnabled: Boolean,
     private val scope: CoroutineScope,
     private val appStore: AppStore,
     private val cannotHideSectionMessage: String,
+    private val settings: Settings,
+    private val isCustomizeMenuBannerEnabled: Boolean = settings.isMenuCustomizationScreenEnabled,
 ) : Middleware<CustomizableMenuState, CustomizableMenuAction> {
     override fun invoke(
         store: Store<CustomizableMenuState, CustomizableMenuAction>,
@@ -101,6 +106,9 @@ class CustomizeMenuMiddleware(
         repository.save(newMenuInfo)
 
         val isCustomized = isCustomized(newMenuInfo, repository.customizedSectionsInfo.value.orEmpty())
+        if (isCustomizeMenuBannerEnabled && isCustomized) {
+            settings.shouldShowCustomizeMenuBanner = false
+        }
         if (isCustomized != store.state.isCustomized) {
             store.dispatch(CustomizationStatusChanged(isCustomized))
         }
@@ -117,25 +125,23 @@ class CustomizeMenuMiddleware(
         customization: CustomizedMenuInfo,
         sectionsCustomization: Map<String, CustomizedSectionInfo>,
     ) {
-        val itemsCustomization = if (isToolsMenuCustomizationEnabled) sectionsCustomization else emptyMap()
-        val sections = BrowserMenuConfiguration.allSections(itemsCustomization)
+        val sections = BrowserMenuConfiguration.allSections(sectionsCustomization)
         val groups = MenuBuilder(registry, sections).menuStructure.first().associateBy { it.id }
         val shownSections =
-            BrowserMenuConfiguration.sections(isToolbarAtBottom, isExpandedToolbarEnabled, customization)
+            BrowserMenuConfiguration.customizableSections(isToolbarAtBottom, isExpandedToolbarEnabled, customization)
         val hiddenSections = BrowserMenuConfiguration.hiddenSections(customization)
+        val isCustomized = isCustomized(customization, sectionsCustomization)
+        if (isCustomizeMenuBannerEnabled && isCustomized) {
+            settings.shouldShowCustomizeMenuBanner = false
+        }
 
         store.dispatch(
             Update(
                 items = (shownSections + hiddenSections).mapNotNull { groups[it.id] },
                 mandatoryGroupIds = BrowserMenuConfiguration.REQUIRED_SECTION_IDS,
                 hiddenGroupIds = hiddenSections.map { it.id }.toSet(),
-                isCustomized = isCustomized(customization, sectionsCustomization),
-                editableGroupIds =
-                    if (isToolsMenuCustomizationEnabled) {
-                        BrowserMenuConfiguration.ITEMS_CUSTOMIZABLE_SECTION_IDS
-                    } else {
-                        emptySet()
-                    },
+                isCustomized = isCustomized,
+                editableGroupIds = BrowserMenuConfiguration.ITEMS_CUSTOMIZABLE_SECTION_IDS,
             )
         )
     }
@@ -143,22 +149,13 @@ class CustomizeMenuMiddleware(
     private fun isCustomized(
         customization: CustomizedMenuInfo,
         sectionsCustomization: Map<String, CustomizedSectionInfo>,
-    ): Boolean {
-        val default = BrowserMenuConfiguration.defaultMenuInfo(isToolbarAtBottom, isExpandedToolbarEnabled)
-        val shownSections =
-            BrowserMenuConfiguration.sections(isToolbarAtBottom, isExpandedToolbarEnabled, customization)
-        val defaultShownSections = BrowserMenuConfiguration.sections(isToolbarAtBottom, isExpandedToolbarEnabled)
-
-        return shownSections.map { it.id } != defaultShownSections.map { it.id } ||
-            customization.hiddenSectionIds.toSet() != default.hiddenSectionIds.toSet() ||
-            customization.isNavigationSectionMoved ||
-            isToolsMenuCustomizationEnabled && sectionsCustomization.isCustomized()
-    }
-
-    private fun Map<String, CustomizedSectionInfo>.isCustomized(): Boolean {
-        val defaults = BrowserMenuConfiguration.defaultSectionsInfo()
-        return any { (sectionId, sectionInfo) -> sectionInfo != defaults[sectionId] }
-    }
+    ) =
+        BrowserMenuConfiguration.isCustomized(
+            customizationInfo = customization,
+            isToolbarAtBottom = isToolbarAtBottom,
+            isExpandedToolbarEnabled = isExpandedToolbarEnabled,
+            customizedSectionsInfo = sectionsCustomization,
+        )
 
     private fun resetToDefault(store: Store<CustomizableMenuState, CustomizableMenuAction>) = scope.launch {
         repository.reset()

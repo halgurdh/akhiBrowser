@@ -12,6 +12,7 @@ import mozilla.components.concept.engine.EngineSession.TrackingProtectionPolicy.
 import mozilla.components.concept.engine.content.blocking.Tracker
 import mozilla.components.concept.engine.history.HistoryItem
 import mozilla.components.concept.engine.manifest.WebAppManifest
+import mozilla.components.concept.engine.media.PictureInPictureVideoDetails
 import mozilla.components.concept.engine.media.RecordingDevice
 import mozilla.components.concept.engine.mediasession.MediaSession
 import mozilla.components.concept.engine.pageextraction.ContentParams
@@ -161,8 +162,16 @@ abstract class EngineSession(private val delegate: Observable<Observer> = Observ
          *
          * @param session the session cloning the video, ready to be rendered in the picture-in-picture window. The
          *   observer taking ownership must close it if it is not shown.
+         * @param videoDetails details of the video.
          */
-        fun onEnterPictureInPicture(session: EngineSession) = Unit
+        fun onEnterPictureInPicture(session: EngineSession, videoDetails: PictureInPictureVideoDetails) = Unit
+
+        /**
+         * The video shown in the picture-in-picture window changed size.
+         *
+         * @param videoDetails details of the video at its new size.
+         */
+        fun onPictureInPictureResized(videoDetails: PictureInPictureVideoDetails) = Unit
 
         /**
          * The engine is done with a [requestPictureInPicture] call, whether the window is showing the video by then or
@@ -172,6 +181,9 @@ abstract class EngineSession(private val delegate: Observable<Observer> = Observ
 
         /** The picture-in-picture window opened for this session should be closed. */
         fun onExitPictureInPicture() = Unit
+
+        /** The page has a video this session can show in a picture-in-picture window. Called once per page load. */
+        fun onPictureInPictureAvailable() = Unit
 
         /**
          * Based on the webpage current state the toolbar should be expanded to it's full height previously specified in

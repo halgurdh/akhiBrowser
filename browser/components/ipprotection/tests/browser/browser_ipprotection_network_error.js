@@ -10,6 +10,9 @@ const { ERRORS } = ChromeUtils.importESModule(
 const { IPPNetworkUtils } = ChromeUtils.importESModule(
   "moz-src:///toolkit/components/ipprotection/IPPNetworkUtils.sys.mjs"
 );
+const { AUTH_ERRORS } = ChromeUtils.importESModule(
+  "moz-src:///toolkit/components/ipprotection/IPPAuthProvider.sys.mjs"
+);
 
 /**
  * Tests that the panel does not show the network error when opened while offline.
@@ -179,6 +182,49 @@ add_task(async function test_network_error_when_activating_offline() {
 });
 
 /**
+ * Tests that failing to reach the VPN service while online shows the generic
+ * error rather than the network error.
+ */
+add_task(async function test_generic_error_when_service_unreachable_online() {
+  setupService({
+    isReady: true,
+    proxyPass: { error: AUTH_ERRORS.NETWORK_ERROR, usage: null },
+  });
+  IPProtectionService.updateState();
+  await waitForProxyState(IPPProxyStates.READY);
+
+  Assert.ok(!IPPNetworkUtils.isOffline, "The browser should be online");
+
+  let button = document.getElementById(IPProtectionWidget.WIDGET_ID);
+  let content = await openPanel({
+    isReady: true,
+  });
+  content.statusCardEl.actionButtonEl.click();
+
+  await TestUtils.waitForCondition(
+    () => !!content.state.error,
+    "Panel should show an error after failed activation"
+  );
+
+  Assert.equal(
+    content.state.error,
+    ERRORS.GENERIC,
+    "Panel should show the generic error"
+  );
+  Assert.ok(
+    button.classList.contains("ipprotection-error"),
+    "Toolbar button should show the error icon"
+  );
+  Assert.ok(
+    !button.classList.contains("ipprotection-network-error"),
+    "Toolbar button should not show the network error icon"
+  );
+
+  await closePanel();
+  cleanupService();
+});
+
+/**
  * Tests that switching to offline mode while the VPN is on shows the network
  * error, and that turning the VPN off afterwards clears it.
  */
@@ -224,6 +270,38 @@ add_task(async function test_network_error_work_offline_while_active() {
 
   Services.io.offline = false;
 
+  await closePanel();
+  cleanupService();
+});
+
+/**
+ * Tests that the VPN comes back up after leaving offline mode.
+ */
+add_task(async function test_default_mode_recovers_after_offline() {
+  setupService({
+    isReady: true,
+  });
+  IPProtectionService.updateState();
+  await waitForProxyState(IPPProxyStates.READY);
+
+  let content = await openPanel({
+    isReady: true,
+  });
+  content.statusCardEl.actionButtonEl.click();
+  await waitForProxyState(IPPProxyStates.ACTIVE);
+
+  Services.io.offline = true;
+  await waitForProxyState(IPPProxyStates.ERROR);
+
+  Services.io.offline = false;
+  await waitForProxyState(IPPProxyStates.ACTIVE);
+  Assert.ok(
+    IPPProxyManager.isDefaultModeActive,
+    "The proxy should be back up in the default mode"
+  );
+  Assert.ok(!content.state.error, "Panel error should be cleared");
+
+  await IPPProxyManager.stop();
   await closePanel();
   cleanupService();
 });
@@ -441,6 +519,25 @@ async function waitForErrorPageTitle(browser) {
   });
 }
 
+/**
+ * Waits for the panel to open on its own. Call it before the action opening
+ * the panel.
+ *
+ * @returns {Promise<Element>} the panel content
+ */
+async function waitForPanelOpened() {
+  await Promise.all([
+    waitForPanelEvent(document, "popupshown"),
+    BrowserTestUtils.waitForEvent(document, "IPProtection:Init"),
+  ]);
+  const content = PanelMultiView.getViewNode(
+    document,
+    IPProtectionWidget.PANEL_ID
+  ).querySelector(IPProtectionPanel.CONTENT_TAGNAME);
+  await content.updateComplete;
+  return content;
+}
+
 function clickCardButton(tab, id) {
   return SpecialPowers.spawn(tab.linkedBrowser, [id], buttonId => {
     content.document
@@ -511,6 +608,9 @@ async function setupVPNErrorTest({
     },
 
     async [Symbol.asyncDispose]() {
+      if (IPProtection.getPanel(window)?.active) {
+        await closePanel();
+      }
       for (const tab of tabs) {
         BrowserTestUtils.removeTab(tab);
       }
@@ -643,6 +743,47 @@ add_task(async function test_try_again_restarts_connection_in_its_mode() {
 });
 
 /**
+ * Tests that trying again from the panel on an included site restarts the
+ * failed connection for included sites only.
+ */
+add_task(async function test_panel_try_again_restarts_in_inclusion_mode() {
+  await using test = await setupVPNErrorTest({
+    failingPass: true,
+    includedSites: ["https://example.com"],
+  });
+  const { tab } = await test.openErrorPage("https://example.com/");
+  await BrowserTestUtils.switchTab(gBrowser, tab);
+
+  let content = await openPanel();
+  await TestUtils.waitForCondition(
+    () => content.state.error === ERRORS.GENERIC,
+    "Panel should show the error on the included site"
+  );
+  await content.updateComplete;
+  Assert.ok(content.tryAgainButtonEl, "Try again button should be present");
+
+  setupService({
+    isReady: true,
+    proxyPass: { status: 200, error: undefined, pass: makePass() },
+  });
+  const active = waitForProxyState(IPPProxyStates.ACTIVE);
+  content.tryAgainButtonEl.click();
+  await active;
+  Assert.equal(
+    IPPProxyManager.mode,
+    IPPMode.MODE_INCLUSION,
+    "The retry should keep the inclusion mode"
+  );
+
+  await TestUtils.waitForCondition(
+    () => !content.state.error,
+    "Panel error should clear once the connection is up"
+  );
+
+  await closePanel();
+});
+
+/**
  * Tests that trying again while the VPN still fails keeps the traffic held
  * and the VPN error page shown.
  */
@@ -664,6 +805,97 @@ add_task(async function test_failed_try_again_keeps_error_page() {
     await reloaded,
     "fp-neterror-vpn-error-title",
     "The site should still not load without the VPN"
+  );
+});
+
+/**
+ * Tests that trying again from the VPN error page opens the panel in its
+ * trying again state, and returns it to the error when the reconnect fails.
+ */
+add_task(async function test_error_page_try_again_opens_panel_retrying() {
+  await using test = await setupVPNErrorTest({
+    failingPass: true,
+    includedSites: ["https://example.com"],
+  });
+  const { tab } = await test.openErrorPage("https://example.com/");
+  await BrowserTestUtils.switchTab(gBrowser, tab);
+
+  const sandbox = sinon.createSandbox();
+  const { promise, resolve } = Promise.withResolvers();
+  const startStub = sandbox.stub(IPPProxyManager, "start").returns(promise);
+
+  const opened = waitForPanelOpened();
+  await clickCardButton(tab, "tryAgainButton");
+  const content = await opened;
+  await TestUtils.waitForCondition(
+    () => startStub.called,
+    "Trying again should start the reconnect"
+  );
+
+  Assert.equal(
+    content.statusBoxEl.titleEl.getAttribute("data-l10n-id"),
+    "ipprotection-connection-status-trying-again-title-1",
+    "The panel should say the VPN is trying again"
+  );
+  Assert.ok(
+    content.tryAgainButtonEl.disabled,
+    "Try again button should be disabled while retrying"
+  );
+
+  resolve({ started: false, error: ERRORS.GENERIC });
+  await TestUtils.waitForCondition(
+    () => !content.state.isRetrying,
+    "Retry should finish"
+  );
+  await content.updateComplete;
+
+  Assert.equal(
+    content.statusBoxEl.titleEl.getAttribute("data-l10n-id"),
+    "ipprotection-connection-status-blocked-error-title-2",
+    "The panel should return to the error after the reconnect fails"
+  );
+  Assert.ok(
+    !content.tryAgainButtonEl.disabled,
+    "Try again button should be enabled after the reconnect fails"
+  );
+
+  sandbox.restore();
+});
+
+/**
+ * Tests that a reconnect from the VPN error page that fails for real leaves
+ * the panel on the error.
+ */
+add_task(async function test_error_page_failed_try_again_keeps_panel_error() {
+  await using test = await setupVPNErrorTest({
+    failingPass: true,
+    includedSites: ["https://example.com"],
+  });
+  const { tab } = await test.openErrorPage("https://example.com/");
+  await BrowserTestUtils.switchTab(gBrowser, tab);
+
+  const opened = waitForPanelOpened();
+  const failed = waitForProxyState(IPPProxyStates.ACTIVATING).then(() =>
+    waitForProxyState(IPPProxyStates.ERROR)
+  );
+  await clickCardButton(tab, "tryAgainButton");
+  const content = await opened;
+  await failed;
+  await TestUtils.waitForCondition(
+    () => !content.state.isRetrying,
+    "Retry should finish"
+  );
+  await content.updateComplete;
+
+  Assert.equal(
+    content.state.error,
+    ERRORS.GENERIC,
+    "The panel should still show the error"
+  );
+  Assert.equal(
+    content.statusBoxEl.titleEl.getAttribute("data-l10n-id"),
+    "ipprotection-connection-status-blocked-error-title-2",
+    "The panel should show the error title"
   );
 });
 

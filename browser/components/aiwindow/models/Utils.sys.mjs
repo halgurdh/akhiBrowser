@@ -192,6 +192,7 @@ export const MODEL_FEATURES = Object.freeze({
   MEMORIES_QUALITY_AND_SENSITIVITY_FILTER_USER:
     "memories-quality-and-sensitivity-filter-user",
   MEMORIES_MERGE: "memories-merge",
+  DIGEST_SUGGESTION_GENERATION: "digest-suggestion-generation",
   // memories usage features
   MEMORIES_MESSAGE_CLASSIFICATION_SYSTEM:
     "memories-message-classification-system",
@@ -208,10 +209,6 @@ export const MODEL_FEATURES = Object.freeze({
   AGENT_MONITOR_SETUP: "agent-monitor-setup",
   // search agent
   SEARCH_ANSWER_GENERATION: "search-answer-generation",
-  // Exa /answers service. Not Remote Settings-backed — the model and service
-  // type are pinned by the search flow — so it has no FEATURE_MAJOR_VERSIONS
-  // entry; it only names the engine and its telemetry.
-  SEARCH_ANSWERS: "search-answers",
   // aitab structured-page generation
   AITAB: "aitab",
   // widget generation
@@ -228,7 +225,6 @@ export const SERVICE_TYPES = Object.freeze({
   MEMORIES: "memories",
   AGENT: "agent",
   CONVERSATION_STARTERS: "convo-starters",
-  SW_ANSWER: "sw-answer",
   WIDGET_GENERATION: "widget-generation",
 });
 
@@ -256,11 +252,9 @@ export const PURPOSES = Object.freeze({
  * - Update this constant
  * - Ensure Remote Settings has configs for the new major version
  * - Old clients will continue using old major version
- *
- * Keep ui/test/browser/head.js MOCK_RS_RECORDS aligned with this table.
  */
 export const FEATURE_MAJOR_VERSIONS = Object.freeze({
-  [MODEL_FEATURES.CHAT]: 12,
+  [MODEL_FEATURES.CHAT]: 13,
   [MODEL_FEATURES.SMART_FORM_FILL]: 2,
   [MODEL_FEATURES.TITLE_GENERATION]: 2,
   [MODEL_FEATURES.TAB_GROUP_NAMING]: 2,
@@ -277,6 +271,7 @@ export const FEATURE_MAJOR_VERSIONS = Object.freeze({
   [MODEL_FEATURES.MEMORIES_MERGE]: 1,
   [MODEL_FEATURES.MEMORIES_QUALITY_AND_SENSITIVITY_FILTER_SYSTEM]: 1,
   [MODEL_FEATURES.MEMORIES_QUALITY_AND_SENSITIVITY_FILTER_USER]: 1,
+  [MODEL_FEATURES.DIGEST_SUGGESTION_GENERATION]: 1,
   // memories usage feature versions
   [MODEL_FEATURES.MEMORIES_MESSAGE_CLASSIFICATION_SYSTEM]: 1,
   [MODEL_FEATURES.MEMORIES_MESSAGE_CLASSIFICATION_USER]: 1,
@@ -292,8 +287,8 @@ export const FEATURE_MAJOR_VERSIONS = Object.freeze({
   // search agent
   [MODEL_FEATURES.SEARCH_ANSWER_GENERATION]: 1,
   // aitab structured-page generation. Paired with the `version` major in
-  // models/aitab/component_schema.json (AITab.loadAssets rejects a mismatch).
-  // Bump both, plus the aitab records in the packaged dump, in one patch.
+  // models/aitab/component_schema.json (AITabValidation.loadAssets rejects a mismatch).
+  // Bump both in one patch, once the packaged dump has the matching records.
   [MODEL_FEATURES.AITAB]: 2,
 });
 

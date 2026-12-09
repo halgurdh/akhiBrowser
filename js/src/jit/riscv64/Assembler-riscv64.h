@@ -239,7 +239,10 @@ class Assembler : public AssemblerShared,
 
   void flush() { m_buffer.flushPool(); }
   void flushBuffer() { m_buffer.flushPool(); }
-  void flushBufferIfDue() { flushBuffer(); }
+
+  // Like flushBuffer(), but only give veneers to the branches about to go out
+  // of range. There is no constant pool, so this may emit nothing at all.
+  void flushBufferIfDue() { m_buffer.flushPool(0); }
 
   void enterNoPool(size_t maxInst, size_t maxNewDeadlines = 0) {
     m_buffer.enterNoPool(maxInst, maxNewDeadlines);
@@ -525,6 +528,16 @@ class Assembler : public AssemblerShared,
     return imm == (imm << 16) >> 16;
   }
 
+  // Loads a sign-extended 39-bit immediate using 4 instructions, so that it can
+  // be modified later to any other such immediate. Only usable for pointers
+  // when the address space is no wider than 39 bits, see
+  // RVFlags::HasSmallAddressSpace.
+  BufferOffset li_ptr_short(Register rd, int64_t imm);
+
+  static constexpr bool IsShortLiPtrImmediate(int64_t imm) {
+    return imm == (imm << 25) >> 25;
+  }
+
   void SignExtendByte(Register rd, Register rs) {
     if (HasZbbExtension()) {
       sext_b(rd, rs);
@@ -563,12 +576,14 @@ class Assembler : public AssemblerShared,
   }
 
  protected:
-  // Load the value from the six instruction sequence starting at |instr|.
+  // Load the value from the li_ptr or li_ptr_short instruction sequence
+  // starting at |instr|.
   //
   // Also see Assembler::li_ptr.
   static uintptr_t LoadLiPtrInstructions(Instruction* instr);
 
-  // Updates the six instruction sequence to load |value| into a register.
+  // Updates the li_ptr or li_ptr_short instruction sequence to load |value|
+  // into a register.
   //
   // Also see Assembler::li_ptr.
   static void UpdateLiPtrInstructions(Instruction* instr, uintptr_t value);

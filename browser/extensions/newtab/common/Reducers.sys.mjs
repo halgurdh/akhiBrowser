@@ -59,7 +59,7 @@ export const INITIAL_STATE = {
       ready: false,
       positions: [
         // {position: 0, assignedPartner: "amp"},
-        // {position: 1, assignedPartner: "moz-sales"},
+        // {position: 1, assignedPartner: "frec-boost"},
       ],
     },
   },
@@ -253,6 +253,7 @@ export const INITIAL_STATE = {
     components: [],
   },
   ExtensionWidgets: {},
+  ExtensionWidgetAbout: null,
   PrivacyWidget: {
     initialized: false,
     // Count of trackers blocked today, fetched by PrivacyFeed.
@@ -277,6 +278,8 @@ export const INITIAL_STATE = {
     countArg: null,
     // SpecialMessageAction for the message's CTA button (null → no button).
     cta: null,
+    // Fluent id for that button's label.
+    ctaL10nId: null,
     // When set, the count readout shows "{countCeiling}+" (the daily-cap render).
     countCeiling: null,
     // Pending count-up celebration awarded by PrivacyFeed, or null. Shaped
@@ -1467,6 +1470,18 @@ function ExtensionWidgets(prevState = INITIAL_STATE.ExtensionWidgets, action) {
   }
 }
 
+function ExtensionWidgetAbout(
+  prevState = INITIAL_STATE.ExtensionWidgetAbout,
+  action
+) {
+  switch (action.type) {
+    case at.WIDGETS_EXTENSIONS_ABOUT_RESPONSE:
+      return action.data;
+    default:
+      return prevState;
+  }
+}
+
 export const reducers = {
   TopSites,
   App,
@@ -1488,6 +1503,7 @@ export const reducers = {
   Weather,
   ExternalComponents,
   ExtensionWidgets,
+  ExtensionWidgetAbout,
   PrivacyWidget,
   PictureOfTheDay,
   RecentSearches,

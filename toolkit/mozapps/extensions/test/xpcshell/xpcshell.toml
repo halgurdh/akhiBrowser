@@ -15,6 +15,10 @@ run-if = [
   "os != 'android'", # Extension import is a desktop-only feature.
 ]
 
+["test_AMGuardApprovals.js"]
+
+["test_AMRemoteSettings_startup.js"]
+
 ["test_AbuseReporter.js"]
 
 ["test_AddonRepository.js"]
@@ -46,10 +50,7 @@ run-if = [
 
 ["test_ModelHubProvider.js"]
 run-if = [
-  "appname != 'thunderbird'", # Disabled in extensions.manifest
-]
-skip-if = [
-  "os == 'android'", # ModelHubProvider.sys.mjs is not included on Android
+  "os != 'android' && appname != 'thunderbird'", # Android: ModelHubProvider.sys.mjs is not included. Thunderbird: disabled in extensions.manifest.
 ]
 
 ["test_ProductAddonChecker.js"]
@@ -63,9 +64,6 @@ head = "head_addons.js head_amremotesettings.js"
 ["test_QuarantinedDomains_AddonWrapper.js"]
 
 ["test_XPIStates.js"]
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 
 ["test_XPIcancel.js"]
 
@@ -159,14 +157,14 @@ tags = "webextensions"
 ["test_getInstallSourceFromHost.js"]
 
 ["test_gmpProvider.js"]
-skip-if = [
-  "appname != 'firefox'",
-  "os == 'android'", # GMPProvider.sys.mjs is not included on Android
+run-if = [
+  "os != 'android' && appname == 'firefox'", # Android: GMPProvider.sys.mjs is not included. Non-Firefox apps: extensions.manifest excludes it for Thunderbird.
 ]
 
 ["test_harness.js"]
 
 ["test_hidden.js"]
+requesttimeoutfactor = 2  # Slow on debug: each extension launches its own extension process
 
 ["test_install.js"]
 
@@ -183,6 +181,7 @@ skip-if = [
 ["test_installtrigger_deprecation.js"]
 prefs = ["dom.security.https_first=false"]
 head = "head_addons.js head_amremotesettings.js"
+requesttimeoutfactor = 2  # Slow on tsan and debug: each of its 8 content pages starts its own content process
 
 ["test_isDebuggable.js"]
 
@@ -193,9 +192,6 @@ head = "head_addons.js head_amremotesettings.js"
 ["test_locale.js"]
 
 ["test_moved_extension_metadata.js"]
-skip-if = [
-  "true", # bug 1777900
-]
 
 ["test_no_addons.js"]
 
@@ -222,14 +218,8 @@ head = "head_addons.js head_compat.js"
 run-if = [
   "os != 'android'", # Fails due to missing /bin/ln; extension proxy files are not used on Android.
 ]
-skip-if = [
-  "require_signing",
-]
 
 ["test_recommendations.js"]
-skip-if = [
-  "require_signing",
-]
 
 ["test_recordException.js"]
 
@@ -243,9 +233,6 @@ run-if = [
 ["test_reinstall_disabled_addon.js"]
 
 ["test_reload.js"]
-skip-if = [
-  "os == 'win'", # There's a problem removing a temp file without manually clearing the cache on Windows
-]
 tags = "webextensions"
 
 ["test_remote_pref_telemetry.js"]
@@ -264,28 +251,14 @@ skip-if = [
 ]
 
 ["test_shutdown_early.js"]
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 
 ["test_sideload_scopes.js"]
 head = "head_addons.js head_sideload.js"
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 
 ["test_sideloads.js"]
 
 ["test_sideloads_after_rebuild.js"]
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 head = "head_addons.js head_sideload.js"
-
-["test_signed_inject.js"]
-skip-if = [
-  "true", # Bug 1394122
-]
 
 ["test_signed_install.js"]
 
@@ -297,25 +270,18 @@ run-if = [
 ["test_signed_long.js"]
 
 ["test_signed_updatepref.js"]
-skip-if = [
-  "require_signing",
-]
 
 ["test_signed_verify.js"]
 
 ["test_signed_verify_timer.js"]
 
 ["test_sitePermsAddonProvider.js"]
-skip-if = [
-  "appname == 'thunderbird'", # Disabled in extensions.manifest
-  "os == 'android'", # bug 1790084: SitePermsAddonProvider.sys.mjs not included yet on Android
+run-if = [
+  "os != 'android' && appname != 'thunderbird'", # Android: bug 1790084, SitePermsAddonProvider.sys.mjs not included yet. Thunderbird: disabled in extensions.manifest.
 ]
 
 ["test_startup.js"]
 head = "head_addons.js head_sideload.js"
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 
 ["test_startupTimeline.js"]
 
@@ -351,9 +317,6 @@ head = "head_addons.js head_system_addons.js"
 head = "head_addons.js head_system_addons.js"
 
 ["test_system_startupprefs.js"]
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 head = "head_addons.js head_system_addons.js"
 
 ["test_system_update_blank.js"]
@@ -396,9 +359,6 @@ head = "head_addons.js head_system_addons.js"
 head = "head_addons.js head_system_addons.js"
 
 ["test_system_upgrades.js"]
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 head = "head_addons.js head_system_addons.js"
 
 ["test_temporary.js"]
@@ -427,15 +387,7 @@ run-if = [
 ["test_update_compatmode.js"]
 head = "head_addons.js head_compat.js"
 
-["test_update_ignorecompat.js"]
-skip-if = [
-  "true", # Bug 676922 Bug 1437697
-]
-
 ["test_update_isPrivileged.js"]
-skip-if = [
-  "condprof", # Bug 1769184 - by design for now
-]
 
 ["test_update_noSystemAddonUpdate.js"]
 head = "head_addons.js head_system_addons.js"
@@ -484,20 +436,20 @@ tags = "webextensions"
 
 ["test_webextension_langpack.js"]
 tags = "webextensions"
-skip-if = [
-  "os == 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
+run-if = [
+  "os != 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
 ]
 
 ["test_webextension_langpack_update_locales.js"]
 tags = "webextensions"
-skip-if = [
-  "os == 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
+run-if = [
+  "os != 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
 ]
 
 ["test_webextension_theme.js"]
 tags = "webextensions"
-skip-if = [
-  "os == 'android'", # Non-extension add-ons are not supported on Android, but test installs static theme.
+run-if = [
+  "os != 'android'", # Non-extension add-ons are not supported on Android, but test installs static theme.
 ]
 
 ["test_xpi_relocated_location.js"]

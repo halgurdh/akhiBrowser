@@ -33,7 +33,11 @@ import org.mozilla.gecko.util.ThreadUtils;
 
 /** Autofill functionality for forms and input fields. */
 public class Autofill {
-  /** Public constructor for Autofill. */
+  /**
+   * @deprecated Not meant to be instantiated. This constructor will become private.
+   */
+  @Deprecated
+  @DeprecationSchedule(id = "private-api-constructors", version = 167)
   public Autofill() {}
 
   private static final boolean DEBUG = false;
@@ -1184,7 +1188,7 @@ public class Autofill {
     @Override
     public void handleMessage(
         final String event, final GeckoBundle message, final EventCallback callback) {
-      Log.d(LOGTAG, "handleMessage " + event);
+      if (DEBUG) Log.d(LOGTAG, "handleMessage " + event);
       if ("GeckoView:AddAutofill".equals(event)) {
         addNode(message.getBundle("node"), callback);
       } else if ("GeckoView:StartAutofill".equals(event)) {

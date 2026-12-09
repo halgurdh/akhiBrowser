@@ -135,10 +135,14 @@
         <item name="mozacPromptLoginEditTextCursorColor">@color/prompt_login_edit_text_cursor_color_normal_theme</item>
         <item name="awesomeBarIndicatorColor">@color/search_suggestion_indicator_icon_color_normal_theme</item>
         <item name="awesomeBarIndicatorBookmarkColor">@color/search_suggestion_indicator_icon_bookmark_color_normal_theme</item>
+        <item name="customizeMenuBannerShadowColor">@color/customize_menu_banner_shadow_normal_theme</item>
+        <item name="customizeMenuBannerScreenColor">@color/customize_menu_banner_screen_normal_theme</item>
+        <item name="customizeMenuBannerNotchColor">@color/customize_menu_banner_notch_normal_theme</item>
+        <item name="customizeMenuBannerCardColor">@color/customize_menu_banner_card_normal_theme</item>
+        <item name="customizeMenuBannerPanelColor">@color/customize_menu_banner_panel_normal_theme</item>
 
         <!-- Shared widget colors -->
         <item name="mozac_primary_text_color">@color/fx_mobile_on_surface</item>
-        <item name="mozac_caption_text_color">@color/fx_mobile_on_surface_variant</item>
         <item name="mozac_widget_favicon_background_color">@color/fx_mobile_layer_color_2</item>
         <item name="mozac_widget_favicon_border_color">@color/fx_mobile_outline_variant</item>
 
@@ -232,7 +236,6 @@
         <item name="android:colorControlNormal">@color/fx_mobile_oled_on_surface</item>
 
         <item name="mozac_primary_text_color">@color/fx_mobile_oled_on_surface</item>
-        <item name="mozac_caption_text_color">@color/fx_mobile_oled_on_surface_variant</item>
         <item name="mozac_widget_favicon_border_color">@color/fx_mobile_oled_outline_variant</item>
         <item name="mozac_ic_private_mode_circle_fill_icon_color">@color/fx_mobile_oled_on_surface</item>
 
@@ -362,6 +365,8 @@
         <item name="android:textColorPrimary">@color/state_list_text_color</item>
         <item name="android:textColorSecondary">@color/secondary_state_list_text_color</item>
         <item name="materialAlertDialogTheme">@style/BaseDialogStyle.Private</item>
+        <!-- Background of plain AppCompat AlertDialogs, e.g. androidx.biometric's fingerprint dialog. -->
+        <item name="colorBackgroundFloating">?attr/colorSurfaceContainerHigh</item>
         <item name="android:windowEnableSplitTouch">false</item>
         <item name="android:splitMotionEvents">false</item>
         <item name="bottomSheetDialogTheme">@style/BottomSheetPrivate</item>
@@ -460,10 +465,14 @@
         <item name="mozacPromptLoginEditTextCursorColor">@color/prompt_login_edit_text_cursor_color_private_theme</item>
         <item name="awesomeBarIndicatorColor">@color/photonGreen60</item>
         <item name="awesomeBarIndicatorBookmarkColor">@color/photonBlue40</item>
+        <item name="customizeMenuBannerShadowColor">@color/customize_menu_banner_shadow_dark_theme</item>
+        <item name="customizeMenuBannerScreenColor">@color/customize_menu_banner_screen_dark_theme</item>
+        <item name="customizeMenuBannerNotchColor">@color/customize_menu_banner_notch_dark_theme</item>
+        <item name="customizeMenuBannerCardColor">@color/customize_menu_banner_card_dark_theme</item>
+        <item name="customizeMenuBannerPanelColor">@android:color/transparent</item>
 
         <!-- Shared widget colors -->
         <item name="mozac_primary_text_color">@color/fx_mobile_private_on_surface</item>
-        <item name="mozac_caption_text_color">@color/fx_mobile_private_on_surface_variant</item>
         <item name="mozac_widget_favicon_background_color">@color/photonInk50</item>
         <item name="mozac_widget_favicon_border_color">@color/photonInk50</item>
 

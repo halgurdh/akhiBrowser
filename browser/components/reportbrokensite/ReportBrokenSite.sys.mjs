@@ -10,7 +10,9 @@ const MINIMUM_DESCRIPTION_LENGTH = 10;
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
-  SafeBrowsing: "resource://gre/modules/SafeBrowsing.sys.mjs",
+  getMozRemoteImageURL: "moz-src:///toolkit/modules/FaviconUtils.sys.mjs",
+  SafeBrowsing:
+    "moz-src:///toolkit/components/url-classifier/SafeBrowsing.sys.mjs",
 });
 
 export class ViewState {
@@ -21,6 +23,7 @@ export class ViewState {
   #reportSentView;
 
   #reportURL;
+  #stopTrackingFavicon;
   currentTabURL;
   currentTabWebcompatDetailsPromise;
 
@@ -197,6 +200,50 @@ export class ViewState {
   resetURLToCurrentTab() {
     const { currentURI } = this.#doc.documentGlobal.gBrowser.selectedBrowser;
     this.url = this.currentTabURL = URL.fromURI(currentURI);
+  }
+
+  updateFaviconFromCurrentTab() {
+    const { mIconURL } = this.#doc.documentGlobal.gBrowser.selectedBrowser;
+    const favicon = mIconURL
+      ? lazy.getMozRemoteImageURL(mIconURL, { size: 16 })
+      : "";
+    for (const input of this.urlInputs) {
+      input.favicon = favicon;
+    }
+  }
+
+  /**
+   * Keeps the URL inputs' favicon in step with the selected tab's until the
+   * given panel is hidden, as the tab's icon can arrive after the panel opens.
+   */
+  trackCurrentTabFavicon(panel) {
+    if (this.#stopTrackingFavicon) {
+      return;
+    }
+    const { gBrowser } = this.#doc.documentGlobal;
+    const onTabAttrModified = ({ target, detail }) => {
+      if (target == gBrowser.selectedTab && detail.changed.includes("image")) {
+        this.updateFaviconFromCurrentTab();
+      }
+    };
+    gBrowser.tabContainer.addEventListener(
+      "TabAttrModified",
+      onTabAttrModified
+    );
+    const onPopupHidden = event => {
+      if (event.target == panel) {
+        this.#stopTrackingFavicon();
+      }
+    };
+    this.#stopTrackingFavicon = () => {
+      gBrowser.tabContainer.removeEventListener(
+        "TabAttrModified",
+        onTabAttrModified
+      );
+      panel.removeEventListener("popuphidden", onPopupHidden);
+      this.#stopTrackingFavicon = null;
+    };
+    panel.addEventListener("popuphidden", onPopupHidden);
   }
 
   focusInput(view, input) {
@@ -632,6 +679,13 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
       input.addEventListener("blur", e => this.#saveURLInputSelectionRange(e));
     }
 
+    // Panel chrome isn't focusable, so clicking it doesn't blur the URL input.
+    for (const view of [state.mainPanelview, state.detailsPanelview]) {
+      view.addEventListener("mousedown", e =>
+        this.#blurURLInputOnClickElsewhere(e)
+      );
+    }
+
     state.mainPanelview.addEventListener("ViewShowing", e =>
       this.#onMainViewShowing(e)
     );
@@ -680,6 +734,10 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
     const cmd = document.getElementById("cmd_reportBrokenSite");
     const allowedByPolicy = Services.policies.isAllowed("feedbackCommands");
     cmd.toggleAttribute("hidden", !allowedByPolicy);
+    const app = document.documentGlobal.PanelMultiView.getViewNode(
+      document,
+      "appMenu-report-broken-site-button"
+    );
     // Note that this element does not exist until the protections popup is actually opened.
     const prot = document.getElementById(
       "protections-popup-report-broken-site-button"
@@ -692,10 +750,12 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
     }
     if (canReportUrl) {
       cmd.removeAttribute("disabled");
+      app.removeAttribute("disabled");
       prot?.removeAttribute("disabled");
       trustPanelButton?.removeAttribute("disabled");
     } else {
       cmd.setAttribute("disabled", "true");
+      app.setAttribute("disabled", "true");
       prot?.setAttribute("disabled", "true");
       trustPanelButton?.setAttribute("disabled", "true");
     }
@@ -779,6 +839,16 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
       target.input.selectionStart,
       target.input.selectionEnd,
     ];
+  }
+
+  #blurURLInputOnClickElsewhere({ target }) {
+    const { activeElement } = target.documentGlobal.document;
+    if (
+      activeElement?.nodeName == "html:url-input" &&
+      !activeElement.contains(target)
+    ) {
+      activeElement.requestBlur();
+    }
   }
 
   #resetURLInputsOrCloseOnEscapePress(event) {
@@ -955,6 +1025,8 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
     } else if (!state.currentTabURL) {
       state.resetURLToCurrentTab();
     }
+    state.updateFaviconFromCurrentTab();
+    state.trackCurrentTabFavicon(target.closest("panel"));
 
     this.#recordGleanEvent("opened", { source });
 
@@ -997,10 +1069,6 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
         state.screenshot = info.tabInfo?.screenshot?.value;
         state.noBlockedTrackers =
           !info?.antitracking?.blockedOrigins?.value?.length;
-        const faviconDataURL = info?.tabInfo?.favicon?.value ?? "";
-        for (const input of state.urlInputs) {
-          input.favicon = faviconDataURL;
-        }
         return info;
       })
       ?.catch(err => {
@@ -1221,8 +1289,7 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
           .getElementById("trustpanel-popup-multiView")
           .showSubView(ReportBrokenSite.MAIN_PANELVIEW_ID, target);
         break;
-      // Open the "Report Broken Site" menu from the "Help and Report" subview.
-      case "appMenu_help_reportBrokenSite":
+      case "appMenu-report-broken-site-button":
         documentGlobal.PanelUI.showSubView(
           ReportBrokenSite.MAIN_PANELVIEW_ID,
           target

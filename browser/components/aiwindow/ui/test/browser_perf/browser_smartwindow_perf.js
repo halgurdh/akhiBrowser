@@ -71,7 +71,7 @@ const { EngineProcess } = ChromeUtils.importESModule(
   "chrome://global/content/ml/EngineProcess.sys.mjs"
 );
 const { MemoryStore } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/services/MemoryStore.sys.mjs"
+  "moz-src:///browser/components/aiwindow/models/memories/MemoryStore.sys.mjs"
 );
 const { ProfilerTestUtils } = ChromeUtils.importESModule(
   "resource://testing-common/ProfilerTestUtils.sys.mjs"
@@ -227,7 +227,7 @@ async function runTurn(browser, text) {
     async (prompt, timeoutMs) => {
       const aiWindow = content.document.querySelector("ai-window");
       const bar = await ContentTaskUtils.waitForCondition(() => {
-        const el = aiWindow.shadowRoot.querySelector("#ai-window-smartbar");
+        const el = aiWindow.smartbar;
         return el && el.inputField && el;
       }, "Wait for the smartbar");
       bar.value = prompt.slice(0, -1);
@@ -258,7 +258,7 @@ async function runTurn(browser, text) {
   // The action dropdown keeps focus, so the input is refocused before Enter.
   await SpecialPowers.spawn(browser, [], async () => {
     const aiWindow = content.document.querySelector("ai-window");
-    const bar = aiWindow.shadowRoot.querySelector("#ai-window-smartbar");
+    const bar = aiWindow.smartbar;
     bar.inputField.focus();
     await ContentTaskUtils.waitForCondition(
       () => bar.matches(":focus-within"),
@@ -369,7 +369,7 @@ async function runScenario(scenario) {
     }
     const baseline = markerBaseline();
 
-    await AIWindowTestUtils.withServer({ streamChunks: CHUNKS }, async () => {
+    await MockOpenAIServer.withServer({ streamChunks: CHUNKS }, async () => {
       // A warm window has already answered something.
       if (scenario.windowState === "warm") {
         await runTurn(browser, "hello there, what is this?");

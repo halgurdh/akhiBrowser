@@ -7,6 +7,8 @@ import { createMentionsPlugin } from "chrome://browser/content/multilineeditor/p
 import { createCommandsPlugin } from "chrome://browser/content/multilineeditor/plugins/CommandsPlugin.mjs";
 import {
   AGENT_COMMAND_ITEMS,
+  getAgentCommandKeyword,
+  matchAgentCommands,
   parseAgentCommand,
 } from "chrome://browser/content/aiwindow/modules/AgentCommands.mjs";
 import UrlbarPrefs from "chrome://browser/content/urlbar/UrlbarContentPrefs.mjs";
@@ -33,8 +35,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindowUI.sys.mjs",
   MENTION_TYPE:
     "moz-src:///browser/components/urlbar/SmartbarMentionsPanelSearch.sys.mjs",
-  MonitorUIUtils:
-    "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs",
+  SmartWindowAvailability:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowAvailability.sys.mjs",
   SkippableTimer: "moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs",
   SmartbarMentionsPanelSearch:
     "moz-src:///browser/components/urlbar/SmartbarMentionsPanelSearch.sys.mjs",
@@ -59,10 +61,7 @@ const COMMAND_TRIGGER = "inline-command";
  * @returns {boolean}
  */
 function isAgentCommandAvailable() {
-  return (
-    UrlbarPrefs.get("browser.smartwindow.agent.enabled") &&
-    lazy.MonitorUIUtils.isMonitorRegionSupported()
-  );
+  return lazy.SmartWindowAvailability.isAvailable("agent");
 }
 
 /**
@@ -93,7 +92,7 @@ export function getAgentCommandId(value) {
 }
 
 /**
- * Command suggestions whose id starts with the typed query
+ * Command suggestions with a keyword starting with the typed query
  *
  * @param {string} query - Text typed after the "/" trigger
  * @returns {Array<{headerL10nId: string, items: Array}>} Panel groups, empty when nothing matches
@@ -102,11 +101,15 @@ function getCommandSuggestions(query) {
   if (!isAgentCommandAvailable()) {
     return [];
   }
-  const normalized = query.trim().toLowerCase();
-  // The panel keys off an id on each item, so fold the Map key into its value
-  const items = [...AGENT_COMMAND_ITEMS]
-    .filter(([id]) => id.startsWith(normalized))
-    .map(([id, command]) => ({ id, ...command }));
+  const items = matchAgentCommands(query).map(id => {
+    const { descriptionL10nId, icon } = AGENT_COMMAND_ITEMS.get(id);
+    return {
+      id,
+      label: `/${getAgentCommandKeyword(id)}`,
+      descriptionL10nId,
+      icon,
+    };
+  });
   return items.length
     ? [{ headerL10nId: "smartbar-command-tasks-header", items }]
     : [];
@@ -622,7 +625,11 @@ function setupCommandsPlugin(editorElement, panelList) {
     });
 
     onExitPalette();
-    smartbarInput.submitChat(null, `/${id}`, submitType);
+    smartbarInput.submitChat(
+      null,
+      `/${getAgentCommandKeyword(id)}`,
+      submitType
+    );
   };
 
   const handleItemSelected = e => {

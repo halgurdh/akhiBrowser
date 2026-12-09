@@ -7,8 +7,8 @@ package org.mozilla.fenix.components.menu
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import android.service.chooser.ChooserAction
+import androidx.core.net.toUri
 import com.google.zxing.WriterException
 import io.mockk.every
 import io.mockk.just
@@ -43,7 +43,7 @@ class ShareSheetLauncherTest {
 
     private val mockCacheHelper =
         mockk<CacheHelper> {
-            every { saveBitmapToCache(any(), any(), any()) } returns Uri.parse("content://cacheDir/qr_code.png")
+            every { saveBitmapToCache(any(), any(), any()) } returns "content://cacheDir/qr_code.png".toUri()
         }
     private val mockQRCodeGenerator =
         mockk<QRCodeGenerator> {
@@ -301,6 +301,22 @@ class ShareSheetLauncherTest {
         verify {
             mockShareDelegate.shareWithChooserActions(
                 text = "https://mozilla.org",
+                subject = "Mozilla",
+                actions = any(),
+            )
+        }
+    }
+
+    @Config(sdk = [34])
+    @Test
+    fun `GIVEN text WHEN showSystemShareSheet is called with a single item THEN chooser actions share is invoked with the text and url`() {
+        val items = listOf(ShareData(url = "https://mozilla.org", title = "Mozilla", private = false))
+
+        launcher.showSystemShareSheet(items = items, text = "Check this out")
+
+        verify {
+            mockShareDelegate.shareWithChooserActions(
+                text = "Check this out\nhttps://mozilla.org",
                 subject = "Mozilla",
                 actions = any(),
             )

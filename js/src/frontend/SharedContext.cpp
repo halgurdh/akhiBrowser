@@ -39,6 +39,9 @@ SharedContext::SharedContext(FrontendContext* fc, Kind kind,
       allowArguments_(true),
       inWith_(false),
       inClass_(false),
+      inNestedClassBody_(false),
+      inNestedClassHeritage_(false),
+      evalSuperCallInNestedClassBody_(false),
       localStrict(false),
       hasExplicitUseStrict_(false),
       isScriptExtraFieldCopiedToStencil(false),
@@ -48,6 +51,9 @@ SharedContext::SharedContext(FrontendContext* fc, Kind kind,
     setFlag(ImmutableFlags::IsFunction);
   } else if (kind == Kind::Module) {
     MOZ_ASSERT(!options.nonSyntacticScope);
+    MOZ_ASSERT(options.noScriptRval && options.isRunOnce &&
+                   options.forceStrictMode() && !options.allowHTMLComments,
+               "must use CompileOptions::setModule");
     setFlag(ImmutableFlags::IsModule);
   } else if (kind == Kind::Eval) {
     setFlag(ImmutableFlags::IsForEval);
@@ -95,6 +101,8 @@ EvalSharedContext::EvalSharedContext(FrontendContext* fc,
   allowSuperCall_ = compilationState.scopeContext.allowSuperCall;
   allowArguments_ = compilationState.scopeContext.allowArguments;
   thisBinding_ = compilationState.scopeContext.thisBinding;
+  evalSuperCallInNestedClassBody_ =
+      compilationState.scopeContext.superCallInNestedClassBody;
   inWith_ = compilationState.scopeContext.inWith;
 }
 
@@ -158,6 +166,9 @@ void FunctionBox::initWithEnclosingParseContext(ParseContext* enclosing,
     allowSuperCall_ = sc->allowSuperCall();
     allowArguments_ = sc->allowArguments();
     thisBinding_ = sc->thisBinding();
+    inNestedClassBody_ = enclosing->isInNestedClassBody();
+    inNestedClassHeritage_ = enclosing->isInNestedClassHeritage();
+    evalSuperCallInNestedClassBody_ = sc->evalSuperCallInNestedClassBody();
   } else {
     if (IsConstructorKind(kind)) {
       // Record this function into the enclosing class statement so that

@@ -7,6 +7,7 @@
 package mozilla.components.feature.ipprotection.store.middleware
 
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +27,7 @@ import mozilla.components.feature.ipprotection.store.state.IPProtectionState
 import mozilla.components.feature.ipprotection.store.state.ProxyRequest
 import mozilla.components.lib.state.Middleware
 import mozilla.components.lib.state.Store
+import mozilla.components.support.base.log.logger.Logger
 
 /**
  * [Middleware] that sends the proxy requests to [IPProtectionHandler], one at a time, and reports the running request
@@ -38,6 +40,8 @@ class IPProtectionEngineMiddleware(
 ) : Middleware<IPProtectionState, IPProtectionAction> {
 
     internal var handler: IPProtectionHandler? = null
+
+    private val logger = Logger("IPP:Middleware")
 
     private val requestLock = Mutex()
     private val jobs = mutableSetOf<Job>()
@@ -57,6 +61,7 @@ class IPProtectionEngineMiddleware(
     ) {
         val before = store.state
         next(action)
+        logAccountChanges(before, store.state)
 
         when (action) {
             is IPProtectionAction.ActivationAction.Toggle -> toggle(store)
@@ -64,6 +69,7 @@ class IPProtectionEngineMiddleware(
             is IPProtectionAction.LocationAction.LocationChanged -> locationChanged(store, action.location.countryCode)
 
             is IPProtectionAction.AccountAction.FinishingEnrollment -> {
+                logger.info("Enrollment finished. Success: ${action.success}")
                 if (action.success) {
                     run(store, ProxyRequest.Activate(store.state.locationState.selectedLocation.countryCode))
                 }
@@ -77,18 +83,10 @@ class IPProtectionEngineMiddleware(
 
             is IPProtectionAction.ServiceAction.ServiceStateChanged -> serviceStateChanged(store, before)
 
-            is IPProtectionAction.ProxyAction.ProxyStateChanged -> {
-                if (store.state.proxyStatus != Authorized.Active && store.state.proxyStatus != Authorized.Activating) {
-                    isProxyActive = false
-                    connectedCountryCode = null
-                }
-
-                if (store.state.serviceStatus.isUnavailableOrUnauthenticated()) {
-                    deactivateIfRunning(store, before)
-                }
-            }
+            is IPProtectionAction.ProxyAction.ProxyStateChanged -> proxyStateChanged(store, before)
 
             is IPProtectionAction.ActivationAction.ToggleFailed -> {
+                logger.info("Toggle failed. Operation: ${action.operation}")
                 if (action.operation == ActivationOperation.Deactivate && latestRequest == ProxyRequest.Deactivate) {
                     latestRequest = null
                 }
@@ -100,6 +98,7 @@ class IPProtectionEngineMiddleware(
             is IPProtectionAction.UsageAction.UsageResetPromptPending,
             is IPProtectionAction.AccountAction.AccountStateChanged,
             is IPProtectionAction.AccountAction.CheckAccount,
+            is IPProtectionAction.AccountAction.RequestAuthentication,
             is IPProtectionAction.AccountAction.AccountReadyForEnrollment,
             is IPProtectionAction.AccountAction.FinishingAuthFlow,
             is IPProtectionAction.AccountAction.AwaitingAuth,
@@ -117,16 +116,24 @@ class IPProtectionEngineMiddleware(
         }
     }
 
+    private fun logAccountChanges(before: IPProtectionState, after: IPProtectionState) {
+        if (before.accountState.status != after.accountState.status) {
+            logger.info("Account state changed from ${before.accountState.status} to ${after.accountState.status}")
+        }
+        if (before.currentAuthProvider != after.currentAuthProvider) {
+            logger.info("Auth provider changed from ${before.currentAuthProvider} to ${after.currentAuthProvider}")
+        }
+    }
+
     private fun toggle(store: Store<IPProtectionState, IPProtectionAction>) {
         if (store.state.serviceStatus != ServiceState.Ready) {
+            logger.info("Toggle ignored. Service state: ${store.state.serviceStatus}")
             return
         }
 
         when (unfinishedRequest) {
             is ProxyRequest.Activate -> cancelAndDeactivate(store)
-            ProxyRequest.Deactivate -> {
-                // no-op
-            }
+            ProxyRequest.Deactivate -> logger.info("Toggle ignored. Deactivate has not finished")
             else ->
                 when (store.state.proxyStatus) {
                     Authorized.Idle ->
@@ -134,9 +141,7 @@ class IPProtectionEngineMiddleware(
                     Authorized.Activating,
                     Authorized.Active,
                     Authorized.ConnectionError -> run(store, ProxyRequest.Deactivate)
-                    else -> {
-                        // no-op
-                    }
+                    else -> logger.info("Toggle ignored. Proxy state: ${store.state.proxyStatus}")
                 }
         }
     }
@@ -157,10 +162,26 @@ class IPProtectionEngineMiddleware(
         }
     }
 
+    private fun proxyStateChanged(store: Store<IPProtectionState, IPProtectionAction>, before: IPProtectionState) {
+        logger.info("Proxy state changed from ${before.proxyStatus} to ${store.state.proxyStatus}")
+        if (store.state.proxyStatus != Authorized.Active && store.state.proxyStatus != Authorized.Activating) {
+            isProxyActive = false
+            connectedCountryCode = null
+        }
+
+        if (
+            store.state.serviceStatus.isUnavailableOrUnauthenticated() ||
+                store.state.proxyStatus == Authorized.DataLimitReached
+        ) {
+            deactivateIfRunning(store, before)
+        }
+    }
+
     private fun serviceStateChanged(
         store: Store<IPProtectionState, IPProtectionAction>,
         before: IPProtectionState,
     ) {
+        logger.info("Service state changed from ${before.serviceStatus} to ${store.state.serviceStatus}")
         when (store.state.serviceStatus) {
             ServiceState.Uninitialized -> {
                 cancelAll()
@@ -199,6 +220,7 @@ class IPProtectionEngineMiddleware(
     }
 
     private fun cancelAll() {
+        logger.info("Cancelling ${jobs.count { it.isActive }} requests")
         jobs.toList().forEach { it.cancel() }
     }
 
@@ -208,7 +230,14 @@ class IPProtectionEngineMiddleware(
     ) {
         jobs.removeAll { it.isCompleted }
         val job = scope.launch {
+            logger.info("Waiting to send ${request.logName()}")
             requestLock.withLock {
+                if (handler == null) {
+                    logger.warn("No handler; dropping ${request.logName()}")
+                } else {
+                    logger.info("Sending ${request.logName()}")
+                }
+
                 if (request !is ProxyRequest.SwitchLocation) {
                     store.dispatch(IPProtectionAction.ActivationAction.ProxyRequestStarted(request))
                 }
@@ -218,6 +247,16 @@ class IPProtectionEngineMiddleware(
                     store.dispatch(IPProtectionAction.ActivationAction.ProxyRequestFinished)
                 }
             }
+        }
+
+        job.invokeOnCompletion { cause ->
+            val outcome =
+                when (cause) {
+                    null -> "Finished"
+                    is CancellationException -> "Cancelled"
+                    else -> "Failed"
+                }
+            logger.info("$outcome ${request.logName()}")
         }
 
         jobs += job
@@ -248,6 +287,7 @@ class IPProtectionEngineMiddleware(
 
             is ProxyRequest.SwitchLocation -> {
                 if (store.state.proxyStatus != Authorized.Active) {
+                    logger.info("SwitchLocation skipped. Proxy state: ${store.state.proxyStatus}")
                     return
                 }
 
@@ -315,6 +355,13 @@ private suspend fun IPProtectionHandler.activateAwait(countryCode: String?): Thr
 private suspend fun IPProtectionHandler.deactivateAwait(): Throwable? = suspendCancellableCoroutine { continuation ->
     deactivate { error -> continuation.resume(error) }
 }
+
+private fun ProxyRequest.logName() =
+    when (this) {
+        is ProxyRequest.Activate -> "Activate"
+        ProxyRequest.Deactivate -> "Deactivate"
+        is ProxyRequest.SwitchLocation -> "SwitchLocation"
+    }
 
 private fun ServiceState.isUnavailableOrUnauthenticated() =
     this == ServiceState.Unavailable || this == ServiceState.Unauthenticated

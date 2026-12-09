@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.net.Uri
@@ -56,16 +54,16 @@ import org.mozilla.fenix.helpers.MatcherHelper.assertUIObjectExists
 import org.mozilla.fenix.helpers.MatcherHelper.assertUIObjectIsGone
 import org.mozilla.fenix.helpers.MatcherHelper.itemWithDescription
 import org.mozilla.fenix.helpers.MatcherHelper.itemWithResId
-import org.mozilla.fenix.helpers.MatcherHelper.itemWithResIdAndText
 import org.mozilla.fenix.helpers.MatcherHelper.itemWithResIdContainingText
 import org.mozilla.fenix.helpers.SessionLoadedIdlingResource
 import org.mozilla.fenix.helpers.TestAssetHelper.waitingTime
 import org.mozilla.fenix.helpers.TestAssetHelper.waitingTimeShort
-import org.mozilla.fenix.helpers.TestHelper.appContext
 import org.mozilla.fenix.helpers.TestHelper.mDevice
 import org.mozilla.fenix.helpers.TestHelper.packageName
 import org.mozilla.fenix.helpers.TestHelper.waitForAppWindowToBeUpdated
 import org.mozilla.fenix.helpers.ext.waitNotNull
+import org.mozilla.fenix.tabhistory.ui.TAB_HISTORY_ITEM_TEST_TAG
+import org.mozilla.fenix.tabhistory.ui.TAB_HISTORY_LIST_TEST_TAG
 
 /** Implementation of Robot Pattern for the URL toolbar. */
 class NavigationToolbarRobot(private val composeTestRule: ComposeTestRule) {
@@ -248,17 +246,22 @@ class NavigationToolbarRobot(private val composeTestRule: ComposeTestRule) {
     }
 
     fun verifyTabHistorySheetIsDisplayed(isDisplayed: Boolean) {
-        assertUIObjectExists(
-            itemWithResId("$packageName:id/tabHistoryRecyclerView"),
-            exists = isDisplayed,
+        Log.i(
+            TAG,
+            "verifyTabHistorySheetIsDisplayed: Trying to verify that the tab history sheet is displayed: $isDisplayed",
         )
+        composeTestRule.waitUntil(waitingTime) {
+            composeTestRule.onAllNodesWithTag(TAB_HISTORY_LIST_TEST_TAG).fetchSemanticsNodes().isNotEmpty() ==
+                isDisplayed
+        }
+        Log.i(TAG, "verifyTabHistorySheetIsDisplayed: Verified that the tab history sheet is displayed: $isDisplayed")
     }
 
     fun verifyTabHistoryContainsWebsite(websiteUrl: String, isDisplayed: Boolean) {
-        assertUIObjectExists(
-            itemWithResIdAndText("$packageName:id/site_list_item", websiteUrl),
-            exists = isDisplayed,
-        )
+        Log.i(TAG, "verifyTabHistoryContainsWebsite: Trying to verify that tab history contains website: $websiteUrl")
+        val websiteItem = composeTestRule.onNodeWithTag("$TAB_HISTORY_ITEM_TEST_TAG.$websiteUrl")
+        if (isDisplayed) websiteItem.assertIsDisplayed() else websiteItem.assertDoesNotExist()
+        Log.i(TAG, "verifyTabHistoryContainsWebsite: Verified that the tab history contains website: $websiteUrl")
     }
 
     // Verifies that the address bar is displayed separately, or merged with the navbar in landscape mode.
@@ -839,17 +842,9 @@ private fun awesomeBar() =
     mDevice.findObject(UiSelector().resourceId("$packageName:id/mozac_browser_toolbar_edit_url_view"))
 
 private fun pressImeActionOnAwesomeBar() {
-    val context = appContext
-    val resId =
-        context.resources.getIdentifier(
-            "mozac_browser_toolbar_edit_url_view",
-            "id",
-            packageName,
-        )
-
     try {
         Log.i(TAG, "pressImeActionOnAwesomeBar: Trying pressImeActionButton via Espresso")
-        onView(withId(resId)).perform(pressImeActionButton())
+        onView(withId(toolbarR.id.mozac_browser_toolbar_edit_url_view)).perform(pressImeActionButton())
         Log.i(TAG, "pressImeActionOnAwesomeBar: Espresso IME action completed successfully")
     } catch (e: AppNotIdleException) {
         Log.w(

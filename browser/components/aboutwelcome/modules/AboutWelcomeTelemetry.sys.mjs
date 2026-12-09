@@ -10,7 +10,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   AttributionCode:
     "moz-src:///browser/components/attribution/AttributionCode.sys.mjs",
   ClientEnvironmentBase:
-    "resource://gre/modules/components-utils/ClientEnvironment.sys.mjs",
+    "moz-src:///toolkit/components/utils/ClientEnvironment.sys.mjs",
   ClientID: "resource://gre/modules/ClientID.sys.mjs",
   TelemetrySession: "resource://gre/modules/TelemetrySession.sys.mjs",
   normalizeChatLog:
@@ -76,7 +76,7 @@ export class AboutWelcomeTelemetry {
     let ping = {
       ...event,
       addon_version: Services.appinfo.appBuildID,
-      locale: Services.locale.appLocaleAsBCP47,
+      locale: Services.locale.appLocale,
       client_id: await lazy.telemetryClientId,
       browser_session_id: lazy.browserSessionId,
     };

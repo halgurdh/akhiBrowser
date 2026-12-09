@@ -13,6 +13,7 @@ transforms:
 kind-dependencies:
     - build
     - fetch
+    - toolchain
 
 task-defaults:
     optimization:
@@ -22,9 +23,10 @@ task-defaults:
         copy-attributes: true
     worker:
         env:
+            TEST_KEY: stable_key.yaml
             PIP_INDEX_URL: https://pypi.python.org/simple/
             PIP_NO_INDEX: "0"
-        max-run-time: 1200
+        max-run-time: 3600
 
     shipping-product: firefox
 
@@ -41,6 +43,8 @@ tasks:
             build:
                 - artifact: target.tar.xz
                   extract: true
+            toolchain:
+                - linux64-geckodriver
         worker-type: t-linux-docker-amd
         worker:
             docker-image:
@@ -56,13 +60,15 @@ tasks:
             cwd: '{checkout}'
             using: run-task
             command:
-                . $HOME/scripts/xvfb.sh && start_xvfb '1600x1200x24' 0 && ./mach dte-ui-test
+                . $HOME/scripts/xvfb.sh && start_xvfb '1600x1200x24' 0 && ./mach dte-ui-test --select-split diagnostic
 
     win11:
         fetches:
             build:
                 - artifact: target.zip
                   extract: true
+            toolchain:
+                - win64-geckodriver
         worker-type: win11-64-25h2-source
         treeherder:
             platform: windows2012-64/opt
@@ -72,13 +78,15 @@ tasks:
                 build_type: opt
         run:
             using: mach
-            mach: dte-ui-test
+            mach: dte-ui-test --select-split diagnostic
 
     macos:
         fetches:
             build:
                 - artifact: target.dmg
                   extract: false
+            toolchain:
+                - macosx64-geckodriver
         worker-type: t-osx-1500-m4
         treeherder:
             platform: macosx64/opt
@@ -88,4 +96,4 @@ tasks:
                 build_type: opt
         run:
             using: mach
-            mach: dte-ui-test
+            mach: dte-ui-test --select-split diagnostic

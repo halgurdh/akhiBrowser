@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.util.Log
@@ -47,7 +45,7 @@ import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags
 import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags.ADDRESSBAR_SEARCH_BOX
 import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags.SEARCH_SELECTOR
 import mozilla.components.feature.qr.R as qrR
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import org.junit.Assert.assertTrue
 import org.mozilla.fenix.R
 import org.mozilla.fenix.bookmarks.BookmarksTestTag.BOOKMARK_PLACEHOLDER
@@ -640,7 +638,7 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
                 mDevice.findObject(UiSelector().textContains("Paste")).waitForExists(waitingTime)
                 Log.i(TAG, "clickPasteText: Waited for $waitingTime ms for the \"Paste\" option to exist")
                 Log.i(TAG, "clickPasteText: Trying to click the \"Paste\" button")
-                mDevice.findObject(By.textContains("Paste")).click()
+                mDevice.findObject(textContains("Paste")).click()
                 Log.i(TAG, "clickPasteText: Clicked the \"Paste\" button")
 
                 break
@@ -688,7 +686,7 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         val normalizedExpectedText =
             normalizeWhitespace(expectedText).let {
                 when (settings.showAddressBarInFocusMode) {
-                    true -> URLStringUtils.toDisplayUrl(it).toString()
+                    true -> UrlStringUtils.toDisplayUrl(it).toString()
                     else -> it
                 }
             }

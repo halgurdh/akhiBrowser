@@ -4,6 +4,9 @@
 
 #include "DataTransfer.h"
 
+#include "js/PropertyAndElement.h"
+#include "js/PropertyDescriptor.h"
+#include "js/Proxy.h"
 #include "mozilla/BasePrincipal.h"
 #include "mozilla/BasicEvents.h"
 #include "mozilla/CheckedInt.h"
@@ -23,10 +26,12 @@
 #include "mozilla/dom/DocumentInlines.h"
 #include "mozilla/dom/Element.h"
 #include "mozilla/dom/Event.h"
+#include "mozilla/dom/EventTarget.h"
 #include "mozilla/dom/FileList.h"
 #include "mozilla/dom/IPCBlobUtils.h"
 #include "mozilla/dom/OSFileSystem.h"
 #include "mozilla/dom/Promise.h"
+#include "mozilla/dom/ScriptSettings.h"
 #include "mozilla/dom/WindowContext.h"
 #include "nsArray.h"
 #include "nsBaseClipboard.h"
@@ -213,6 +218,14 @@ DataTransfer::DataTransfer(nsISupports* aParent,
   // Order is important for DataTransfer; ensure the returned list items follow
   // the sequence specified in kNonPlainTextExternalFormats.
   AutoTArray<nsCString, std::size(kNonPlainTextExternalFormats)> typesArray;
+  // First, adding web custom formats.
+  for (const auto& flavor : flavors) {
+    if (StringBeginsWith(flavor, nsLiteralCString(kWebCustomFormatPrefix))) {
+      MOZ_ASSERT(StaticPrefs::dom_clipboard_customFormatSupport_enabled());
+      typesArray.AppendElement(flavor);
+    }
+  }
+  // Second, adding format in kNonPlainTextExternalFormats sequence.
   for (const auto& format : kNonPlainTextExternalFormats) {
     if (flavors.Contains(format)) {
       typesArray.AppendElement(format);
@@ -360,7 +373,11 @@ DataTransfer::WaitForClipboardDataSnapshotAndCreate(
       MakeRefPtr<ClipboardGetDataSnapshotCallback>(
           doc->GetScopeObject(), nsIClipboard::kGlobalClipboard);
 
-  AutoTArray<nsCString, std::size(kNonPlainTextExternalFormats)> types;
+  AutoTArray<nsCString, std::size(kNonPlainTextExternalFormats) + 1> types;
+  if (StaticPrefs::dom_clipboard_customFormatSupport_enabled()) {
+    // Adding kWebCustomFormatMapType to retrieve the web custom formats.
+    types.AppendElement(kWebCustomFormatMapType);
+  }
   types.AppendElements(
       Span<const nsLiteralCString>(kNonPlainTextExternalFormats));
 
@@ -450,6 +467,95 @@ nsIPolicyContainer* DataTransfer::GetPolicyContainer() {
 already_AddRefed<FileList> DataTransfer::GetFiles(
     nsIPrincipal& aSubjectPrincipal) {
   return mItems->Files(&aSubjectPrincipal);
+}
+
+namespace {
+
+// Identifies a page whose script only recognizes a file drag in Gecko by
+// finding application/x-moz-file in DataTransfer.types, which is no longer
+// exposed since bug 1993095. A page matches when every name in mPath, starting
+// from its global, is an own data property holding an object. Unused trailing
+// entries of mPath are null.
+struct MozFileTypeCompatSignature {
+  const char* mPath[3];
+  DeprecatedOperations mWarning;
+};
+
+const MozFileTypeCompatSignature kMozFileTypeCompatSignatures[] = {
+    // Synology DSM File Station, see bug 2035190.
+    {{"SYNO", "FileStation", nullptr},
+     DeprecatedOperations::eSynologyFileStationCompatHack},
+};
+
+// DataTransfer.types is [Pure], so this must not run page script: proxies and
+// accessor properties are rejected rather than invoked.
+JSObject* GetOwnDataPropertyObject(JSContext* aCx, JS::Handle<JSObject*> aObj,
+                                   const char* aName) {
+  if (js::IsProxy(aObj)) {
+    return nullptr;
+  }
+  JS::Rooted<Maybe<JS::PropertyDescriptor>> desc(aCx);
+  if (!JS_GetOwnPropertyDescriptor(aCx, aObj, aName, &desc)) {
+    JS_ClearPendingException(aCx);
+    return nullptr;
+  }
+  if (desc.isNothing() || !desc->isDataDescriptor() ||
+      !desc->value().isObject()) {
+    return nullptr;
+  }
+  return &desc->value().toObject();
+}
+
+}  // namespace
+
+bool DataTransfer::ShouldExposeMozFileTypeForCompat() const {
+  if (!StaticPrefs::dom_events_dataTransfer_mozFileTypeCompatHack_enabled()) {
+    return false;
+  }
+
+  if (!mItems->HasType(NS_LITERAL_STRING_FROM_CSTRING(kFileMime))) {
+    return false;
+  }
+
+  nsCOMPtr<nsIGlobalObject> global = do_QueryInterface(mParent);
+  if (!global) {
+    if (nsCOMPtr<EventTarget> target = do_QueryInterface(mParent)) {
+      global = target->GetRelevantGlobal();
+    }
+  }
+  nsPIDOMWindowInner* window = global ? global->GetAsInnerWindow() : nullptr;
+  RefPtr<Document> doc = window ? window->GetExtantDoc() : nullptr;
+  if (!doc) {
+    return false;
+  }
+
+  if (doc->NodePrincipal()->IsURIInPrefList(
+          "dom.events.dataTransfer.mozFileTypeCompatHack.disabled-domains")) {
+    return false;
+  }
+
+  AutoJSAPI jsapi;
+  if (!jsapi.Init(global)) {
+    return false;
+  }
+  JSContext* cx = jsapi.cx();
+  JS::Rooted<JSObject*> globalObj(cx, global->GetGlobalJSObject());
+  JS::Rooted<JSObject*> obj(cx);
+  for (const auto& signature : kMozFileTypeCompatSignatures) {
+    obj = globalObj;
+    for (const char* name : signature.mPath) {
+      if (!name || !obj) {
+        break;
+      }
+      obj = GetOwnDataPropertyObject(cx, obj, name);
+    }
+    if (!obj) {
+      continue;
+    }
+    doc->WarnOnceAbout(signature.mWarning);
+    return true;
+  }
+  return false;
 }
 
 void DataTransfer::GetTypes(nsTArray<nsString>& aTypes,
@@ -882,6 +988,7 @@ void DataTransfer::GetExternalClipboardFormats(const bool& aPlainTextOnly,
   // First, adding web custom formats.
   for (const auto& flavor : flavors) {
     if (StringBeginsWith(flavor, nsLiteralCString(kWebCustomFormatPrefix))) {
+      MOZ_ASSERT(StaticPrefs::dom_clipboard_customFormatSupport_enabled());
       aResult.AppendElement(flavor);
     }
   }
@@ -1343,6 +1450,25 @@ already_AddRefed<nsITransferable> DataTransfer::GetTransferable(
           transferable->AddDataFlavor(format.get());
           transferable->SetConverter(converter);
           continue;
+        }
+
+        // Per the Clipboard API spec, web custom format data is written as text
+        // after UTF-8 decoding. navigator.clipboard.write() stores it as UTF-8,
+        // which is also the encoding expected by native clipboards.
+        if (StringBeginsWith(format,
+                             nsLiteralCString(kWebCustomFormatPrefix))) {
+          if (nsCOMPtr<nsISupportsString> str =
+                  do_QueryInterface(convertedData)) {
+            nsAutoString data;
+            str->GetData(data);
+            nsCOMPtr<nsISupportsCString> cStr =
+                do_CreateInstance(NS_SUPPORTS_CSTRING_CONTRACTID);
+            if (!cStr) {
+              return nullptr;
+            }
+            cStr->SetData(NS_ConvertUTF16toUTF8(data));
+            convertedData = cStr.forget();
+          }
         }
 
         nsresult rv =

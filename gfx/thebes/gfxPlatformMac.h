@@ -41,9 +41,6 @@ class gfxPlatformMac : public gfxPlatform {
     return (gfxPlatformMac*)gfxPlatform::GetPlatform();
   }
 
-  already_AddRefed<gfxASurface> CreateOffscreenSurface(
-      const IntSize& aSize, gfxImageFormat aFormat) override;
-
   bool CreatePlatformFontList() override;
 
   void ReadSystemFontList(mozilla::dom::SystemFontList* aFontList) override;
@@ -79,6 +76,7 @@ class gfxPlatformMac : public gfxPlatform {
   uint32_t GetAntiAliasingThreshold() { return mFontAntiAliasingThreshold; }
 
   static bool CheckVariationFontSupport();
+  static bool CheckAvar2Support();
 
  protected:
   bool AccelerateLayersByDefault() override;

@@ -4702,7 +4702,7 @@ static nscoord AddIntrinsicSizeOffset(
   result = std::max(result, borderPaddingMargin);
 
   const nsStyleDisplay* disp = aFrame->StyleDisplay();
-  if (aFrame->IsThemed(disp)) {
+  if (aFrame->IsThemed()) {
     nsPresContext* pc = aFrame->PresContext();
     LayoutDeviceIntSize devSize = pc->Theme()->GetMinimumWidgetSize(
         pc, aFrame, disp->EffectiveAppearance());
@@ -8288,7 +8288,7 @@ nsRect nsLayoutUtils::GetBoxShadowRectForFrame(nsIFrame* aFrame,
   // area that we shadow to include the bounds of any native theme drawing.
   const nsStyleDisplay* styleDisplay = aFrame->StyleDisplay();
   nsITheme::Transparency transparency;
-  if (aFrame->IsThemed(styleDisplay, &transparency)) {
+  if (aFrame->IsThemed(&transparency)) {
     // For opaque (rectangular) theme widgets we can take the generic
     // border-box path with border-radius disabled.
     if (transparency != nsITheme::eOpaque) {
@@ -9799,9 +9799,13 @@ nsRect nsLayoutUtils::ComputeClipPathGeometryBox(
 /* static */
 nsPoint nsLayoutUtils::ComputeOffsetToUserSpace(nsDisplayListBuilder* aBuilder,
                                                 nsIFrame* aFrame) {
+  return ComputeOffsetToUserSpace(aBuilder->ToReferenceFrame(aFrame), aFrame);
+}
+
+nsPoint nsLayoutUtils::ComputeOffsetToUserSpace(
+    const nsPoint& aToReferenceFrame, nsIFrame* aFrame) {
   nsPoint offsetToBoundingBox =
-      aBuilder->ToReferenceFrame(aFrame) -
-      SVGIntegrationUtils::GetOffsetToBoundingBox(aFrame);
+      aToReferenceFrame - SVGIntegrationUtils::GetOffsetToBoundingBox(aFrame);
   if (!aFrame->IsSVGFrame()) {
     // Snap the offset if the reference frame is not a SVG frame, since other
     // frames will be snapped to pixel when rendering.

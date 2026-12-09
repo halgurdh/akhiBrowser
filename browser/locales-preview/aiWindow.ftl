@@ -16,21 +16,24 @@ smartwindow-monitor-panel-title = Tasks
 smartwindow-monitor-panel-new-matches = New matches
 # Label above the list of tasks the user has running
 smartwindow-monitor-panel-watching = Recent
-smartwindow-monitor-panel-empty-title = Nothing watched yet.
-smartwindow-monitor-panel-empty-description = { -brand-short-name } can keep an eye on a page and tell you the moment it changes. It only checks while { -brand-short-name } is open. Create new task below to get started.
+smartwindow-monitor-panel-empty-title = Spend less time checking
+smartwindow-monitor-panel-empty-description = Describe a change to watch for on pages you choose. { -smart-window-brand-name } will notify you when it finds it.
+# Button in the empty panel that starts a task watching the current page.
+smartwindow-monitor-panel-empty-watch =
+    .label = Watch this page
 # Shown when the task's condition was met on its last check
 smartwindow-monitor-panel-result-match = Match
 smartwindow-monitor-panel-result-no-match = No match
 # Shown when the most recent check failed, so there is no match to report.
 smartwindow-monitor-panel-result-could-not-check = Couldn’t check
-smartwindow-monitor-panel-create = Create new task
+smartwindow-monitor-panel-create = Create Task
+# Create button when the limit of active tasks has been reached. The tooltip
+# explains why the button is disabled. Paused tasks don’t count toward the limit.
+smartwindow-monitor-panel-create-at-limit = Create Task
+    .title = You’ve reached the limit of active tasks. Pause or delete one to add another.
 # Panel title while the user is filling in the create form
-smartwindow-monitor-panel-create-title = Create new task
-# Variables:
-#   $used (number) - How many tasks the user has
-#   $max (number) - The maximum number of tasks allowed
-smartwindow-monitor-panel-count = { $used } of { $max }
-smartwindow-monitor-panel-manage = Manage and view all tasks
+smartwindow-monitor-panel-create-title = Create a task
+smartwindow-monitor-panel-manage = Manage Tasks
 
 ## AI Tasks
 
@@ -88,14 +91,15 @@ ai-tasks-alert-name =
 ai-tasks-alert-alert =
   .label = Notify me when
   .placeholder = Examples: New JBL Tune 670NC headphones under $50 (not refurbished). Lasagna recipe appears on blog home.
-  .description = Describe in detail what you want to watch for.
+  .description = Describe in detail the change you want to watch for.
 # Variables:
 #   $maxPages (number) - The maximum number of webpages that can be monitored
 ai-tasks-alert-pages =
-  .label = Pages to watch ({ $maxPages } max)
-  .placeholder = Type or paste a webpage address
+  .label = Pages to watch
+  .placeholder = https://www.example.com
+  .description = Add up to { $maxPages } pages.
 ai-tasks-alert-check-label = How often to check
-ai-tasks-alert-time-label = Time
+ai-tasks-alert-time-label = Time to check
 ai-tasks-alert-day-label = Day
 
 ## Schedule Options - Strings for scheduling alert frequency
@@ -124,11 +128,11 @@ ai-tasks-alert-weekday-saturday =
 
 ## Alert Actions - Button labels for alert management
 
-ai-tasks-alert-create-button = Create task
+ai-tasks-alert-create-button = Create
 ai-tasks-alert-cancel-button = Cancel
 ai-tasks-alert-save-button = Save changes
 ai-tasks-alert-delete-button =
-  .aria-label = Delete alert
+  .aria-label = Delete task
 ai-tasks-alert-edit-button = Edit
 ai-tasks-alert-pause-button = Pause
 ai-tasks-alert-resume-button = Resume
@@ -156,7 +160,7 @@ ai-tasks-alert-required-note = * Required
 
 ai-tasks-page-title = Tasks
 ai-tasks-add-alert-button = Create task
-ai-task-page-description = { -smart-window-brand-name } can watch prices and content on pages you choose. You’ll get a desktop notification when it finds a match.
+ai-task-page-description = { -smart-window-brand-name } can watch prices and content on pages you choose. You’ll get notified when it finds a match.
 ai-tasks-no-monitors-title = { -smart-window-brand-name } tasks aren’t available in your region
 ai-tasks-no-monitors-message = Learn more <a data-l10n-name="smart-window-link">about { -smart-window-brand-name }</a>.
 ai-tasks-blocked-title = { -smart-window-brand-name } tasks are blocked in AI controls
@@ -180,12 +184,6 @@ ai-tasks-group-count = { $count }
 ai-tasks-group-show-more = Show { $count } more
 # Button below an expanded group of tasks that hides all but the first few again.
 ai-tasks-group-show-less = Show less
-# Variables:
-#   $count (number) - The number of webpages being watched
-ai-tasks-alert-watching-pages = { $count ->
-    [one] Watching { $count } webpage
-   *[other] Watching { $count } webpages
-}
 
 ## Error Messages - Validation and error messages for alert creation
 
@@ -298,9 +296,7 @@ smartwindow-agent-monitor-deleted = I’ve stopped watching { $monitorName } and
 # Shown in place of the card when the user cancels creating a task from the chat.
 smartwindow-agent-monitor-canceled = Canceled. Is there anything else I can assist you with?
 
-# Status chip and change-history rows shown on a monitor card in chat.
-smartwindow-agent-monitor-status-watching = Watching
-smartwindow-agent-monitor-status-paused = Paused
+# Change-history row on a monitor card in chat when the check did not meet the task.
 smartwindow-agent-monitor-history-no-match = Checked, didn’t meet your task. Check again later.
 
 ## Alert deletion confirmation
@@ -403,17 +399,6 @@ tab-context-create-aitab =
 tab-group-editor-action-create-aitab =
     .label = Create { -smart-page-brand-name }
 
-# Chat message that starts the conversation created by a "Create Smart Page" menu
-# entry, written in the user's voice. The URLs of the chosen tabs are appended
-# on the lines below it.
-# Variables:
-#   $tabCount (Number) - How many tabs the page is built from.
-ai-tab-create-page-prompt =
-    { $tabCount ->
-        [one] Create a { -smart-page-brand-name } from this tab:
-       *[other] Create a { -smart-page-brand-name } from these tabs:
-    }
-
 # A rating cell in a generated table, for example "4.5 / 5". Both numbers
 # arrive already formatted for the locale.
 # Variables:
@@ -426,8 +411,13 @@ ai-tab-table-rating = { $value } / { $max }
 
 # Group header for the agent task commands (for example, /watch).
 smartbar-command-tasks-header = Tasks
-# The /watch command creates a task that watches a page for changes.
-smartbar-command-watch-label = /watch
+# Comma separated list of keywords that start the watch command, which creates
+# a task that watches a page for changes. The user types a keyword after "/",
+# for example "/watch". Each keyword must be a single word with no spaces and
+# no leading "/". The first keyword is shown in the command palette. The
+# English keyword "watch" always works in addition to these, and it's fine to
+# include it, for example in English locales.
+smartbar-command-watch-keywords = watch
 smartbar-command-watch-description = Get notified when pages change
 # Footer note shown at the bottom of the command palette, hinting that more
 # task command types will be added later.
@@ -480,7 +470,23 @@ smartwindow-aitab-open-current =
 smartwindow-aitab-open-new =
     .label = Open in new tab
 
+# When the user asked for a Smart Page, this is displayed on the tab while
+# the Smart Page is created.
+smartwindow-aitab-creating-notification = Creating your page. We’ll let you know when it’s ready.
+smartwindow-aitab-creating-notification-stop =
+    .label = Stop
+# Replaces the infobar above once the page has been created.
+# Variables:
+#   $title (String) - The title of the created page.
+smartwindow-aitab-ready-notification = { $title } is ready
+smartwindow-aitab-ready-notification-open-current =
+    .label = Open in this tab
+smartwindow-aitab-ready-notification-open-new =
+    .label = Open in new tab
+
 smartwindow-aitab-response-card-title = Your { -smart-page-brand-name } is ready
+# Replaces the title above once the page has been deleted.
+smartwindow-aitab-response-card-title-deleted = { -smart-page-brand-name } deleted
 smartwindow-aitab-created-an-aitab = Created { -smart-page-brand-name }
 smartwindow-aitab-updated-an-aitab = Updated { -smart-page-brand-name }
 smartwindow-aitab-empty-chat-message = Want to make changes to your { -smart-page-brand-name }? Ask in the chat to add or remove content.
@@ -506,19 +512,11 @@ aiwindow-resume-card-tab-count =
     }
 # Variables:
 #   $text (String) - The journey title
-aiwindow-resume-card-more = More
+aiwindow-resume-card-menu =
     .aria-label = More options for { $text }
 aiwindow-resume-card-open-tabs = Open tabs
 aiwindow-resume-card-snooze = Snooze until tomorrow
-# Variables:
-#   $text (String) - The journey title
-aiwindow-resume-card-resume = Resume
-    .aria-label = Resume { $text }
-# Variables:
-#   $text (String) - The journey title being dismissed
-aiwindow-resume-card-dismiss =
-    .title = Dismiss { $text }
-    .aria-label = Dismiss { $text }
+aiwindow-resume-card-dismiss-menu = Dismiss
 
 ## Resume section
 ## Toggles between showing a couple of "Pick up where you left off" resume
@@ -590,6 +588,22 @@ smartwindow-digest-modal-edit =
 smartwindow-digest-modal-close =
     .aria-label = Close
 
+## Smart Window confirmation card
+## A card asking the user to confirm an action.
+
+smartwindow-confirmation-cancel =
+    .label = Cancel
+
+## Smart Window digest delete confirmation
+## The dialog asking the user to confirm deleting a digest.
+
+smartwindow-digest-delete-modal =
+    .aria-label = Delete this digest?
+smartwindow-digest-delete-heading = Delete this digest?
+smartwindow-digest-delete-message = This deletes the digest’s content, stops any scheduled updates, and removes it from your new tab page.
+smartwindow-digest-delete-confirm =
+    .label = Delete
+
 ## Smart Window digest toast
 ## Shown after the user creates a digest. Variables:
 ##   $title (String) - The digest's topic, for example "Nutrition research".
@@ -614,6 +628,9 @@ smartwindow-digest-toast-error-create =
 smartwindow-digest-toast-error-edit =
     .heading = Couldn’t save changes
     .message = Something went wrong. Try again.
+
+# Confirmation shown below the toolbar after the user saves changes to a digest.
+confirmation-hint-digest-updated = Digest updated
 
 ## Smart Window digest form
 ## Used to create a digest, or edit an existing one. A digest is a summary

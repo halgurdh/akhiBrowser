@@ -256,6 +256,17 @@ export class EventEmitter {
   }
 
   /**
+   * Returns the number of listeners currently registered for the given event.
+   *
+   * @param {string} event
+   *       The name of the event to count the listeners of.
+   * @returns {number}
+   */
+  count(event) {
+    return this[LISTENERS].get(event)?.size ?? 0;
+  }
+
+  /**
    * Adds the given function as a listener for the given event.
    *
    * The listener function may optionally return a Promise which
@@ -2244,7 +2255,7 @@ LocaleData.prototype = {
   },
 
   get uiLocale() {
-    return Services.locale.appLocaleAsBCP47;
+    return Services.locale.appLocale;
   },
 
   get availableLocales() {
@@ -3115,38 +3126,6 @@ function updateAllowedOrigins(policy, origins, isAdd) {
   policy.allowedOrigins = new MatchPatternSet(Array.from(patternMap.values()));
 }
 
-var GuardSets = {
-  _inits: null,
-  _defaults: [],
-
-  init(inits) {
-    this._inits = inits ?? Services.cpmm.sharedData.get("extensions/guards");
-    let def = this._inits?.get("*");
-    this._defaults = def ? [new ExtensionGuardSet(def)] : [];
-  },
-
-  /**
-   * Update enterprise guards cache and apply to all active extension.
-   */
-  updateAll(inits) {
-    this.init(inits);
-    WebExtensionPolicy.getActiveExtensions().forEach(p => this.updateFor(p));
-  },
-
-  /**
-   * Apply the current enterprise guards to a single policy.
-   *
-   * @param {WebExtensionPolicy} policy
-   */
-  updateFor(policy) {
-    if (this._inits === null) {
-      this.init();
-    }
-    let init = this._inits?.get(policy.id);
-    policy.guardSets = init ? [new ExtensionGuardSet(init)] : this._defaults;
-  },
-};
-
 export var ExtensionCommon = {
   BaseContext,
   CanOfAPIs,
@@ -3154,7 +3133,6 @@ export var ExtensionCommon = {
   ExtensionAPI,
   ExtensionAPIPersistent,
   EventEmitter,
-  GuardSets,
   LocalAPIImplementation,
   LocaleData,
   NoCloneSpreadArgs,

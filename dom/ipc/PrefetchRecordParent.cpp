@@ -7,9 +7,11 @@
 
 #include "mozilla/DebugOnly.h"
 #include "mozilla/LoadInfo.h"
+#include "mozilla/Preferences.h"
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/dom/PrefetchLog.h"
 #include "mozilla/dom/ReferrerInfo.h"
+#include "mozilla/dom/ServiceWorkerInterceptController.h"
 #include "mozilla/dom/WindowGlobalParent.h"
 #include "mozilla/glean/DomMetrics.h"
 #include "mozilla/net/NoVarySearchUtils.h"
@@ -20,6 +22,7 @@
 #include "nsICachingChannel.h"
 #include "nsIHttpChannel.h"
 #include "nsILoadInfo.h"
+#include "nsINetworkInterceptController.h"
 #include "nsMixedContentBlocker.h"
 #include "nsNetUtil.h"
 #include "nsStreamUtils.h"
@@ -48,6 +51,15 @@ void PrefetchRecordParent::Init(WindowGlobalParent* aWGP,
   if (!aWGP) {
     LOG_SPECRULES_WARN(
         ("PrefetchRecordParent::Init: this=%p wgp is null", this));
+    mState = PrefetchState::Canceled;
+    return;
+  }
+  // Enforced in the parent as well so a compromised content process cannot
+  // bypass the prefetch kill-switch checked in SpeculationRulesManager.
+  if (!Preferences::GetBool("network.prefetch-next", true)) {
+    LOG_SPECRULES(
+        ("PrefetchRecordParent::Init: this=%p network.prefetch-next is false",
+         this));
     mState = PrefetchState::Canceled;
     return;
   }
@@ -80,6 +92,7 @@ void PrefetchRecordParent::Init(WindowGlobalParent* aWGP,
     mReferrerInfo = new ReferrerInfo();
   }
   mNoVarySearchHint = aArgs.noVarySearchHint();
+  mIsImmediate = aArgs.isImmediate();
   mAnonPolicy =
       aArgs.anonymizeClientIP()
           ? PrefetchAnonymizationPolicy::AnonymousClientIPWhenCrossOrigin
@@ -118,11 +131,29 @@ void PrefetchRecordParent::Init(WindowGlobalParent* aWGP,
     PopulateIsolatedPartitionKey(isolatedAttrs);
   }
   mIsolatedPartitionKey = isolatedAttrs.mPartitionKey;
+  mFetchOriginAttributes = isolatedAttrs;
 
   if (StaticPrefs::dom_speculation_rules_prefetch_dry_run()) {
     LOG_SPECRULES(
         ("PrefetchRecordParent::Init: this=%p dry run, not fetching", this));
     mState = PrefetchState::DryRun;
+    return;
+  }
+
+  aWGP->AdmitPrefetchRecord(this);
+}
+
+void PrefetchRecordParent::StartFetch(WindowGlobalParent* aWGP) {
+  MOZ_ASSERT(mState == PrefetchState::Queued ||
+             mState == PrefetchState::Ongoing);
+  mState = PrefetchState::Ongoing;
+
+  nsCOMPtr<nsIPrincipal> docPrincipal = aWGP->DocumentPrincipal();
+  if (!docPrincipal) {
+    LOG_SPECRULES_WARN(
+        ("PrefetchRecordParent::StartFetch: this=%p docPrincipal is null",
+         this));
+    mState = PrefetchState::Canceled;
     return;
   }
 
@@ -134,8 +165,11 @@ void PrefetchRecordParent::Init(WindowGlobalParent* aWGP,
       aWGP, docPrincipal, nsIContentPolicy::TYPE_OTHER,
       nsILoadInfo::SEC_ALLOW_CROSS_ORIGIN_INHERITS_SEC_CONTEXT,
       /* aSandboxFlags */ 0);
-  loadInfo->SetOriginAttributes(isolatedAttrs);
+  loadInfo->SetOriginAttributes(mFetchOriginAttributes);
 
+  // LOAD_DOCUMENT_URI puts the channel on the non-subresource
+  // ServiceWorkerInterceptController path, so a controlling SW for the
+  // prefetched URL sees a FetchEvent for the prefetch request.
   nsresult rv = NS_NewChannelInternal(
       getter_AddRefs(mChannel), mURL, loadInfo,
       nullptr,  // aPerformanceStorage — Resource Timing entries are recorded at
@@ -143,17 +177,19 @@ void PrefetchRecordParent::Init(WindowGlobalParent* aWGP,
       nullptr,  // aLoadGroup — intentionally no load group; prefetch is
                 // fire-and-forget
       this,     // aCallbacks (provides nsIChannelEventSink)
-      nsIRequest::LOAD_BACKGROUND);
+      nsIRequest::LOAD_BACKGROUND | nsIChannel::LOAD_DOCUMENT_URI);
 
   if (NS_FAILED(rv)) {
     LOG_SPECRULES_WARN(
-        ("PrefetchRecordParent::Init: this=%p NS_NewChannelInternal failed "
-         "(0x%" PRIx32 ")",
+        ("PrefetchRecordParent::StartFetch: this=%p NS_NewChannelInternal "
+         "failed (0x%" PRIx32 ")",
          this, static_cast<uint32_t>(rv)));
     mState = PrefetchState::Canceled;
     return;
   }
 
+  bool isCrossSite = true;
+  docPrincipal->IsThirdPartyURI(mURL, &isCrossSite);
   ConfigureSecPurpose(mChannel);
   ConfigureSpeculationTags(mChannel, docPrincipal, isCrossSite);
 
@@ -169,7 +205,8 @@ void PrefetchRecordParent::Init(WindowGlobalParent* aWGP,
   rv = mChannel->AsyncOpen(this);
   if (NS_FAILED(rv)) {
     LOG_SPECRULES_WARN(
-        ("PrefetchRecordParent::Init: this=%p AsyncOpen failed (0x%" PRIx32 ")",
+        ("PrefetchRecordParent::StartFetch: this=%p AsyncOpen failed "
+         "(0x%" PRIx32 ")",
          this, static_cast<uint32_t>(rv)));
     mState = PrefetchState::Canceled;
     mChannel = nullptr;
@@ -452,12 +489,32 @@ PrefetchRecordParent::OnDataAvailable(nsIRequest* aRequest,
                                       nsIInputStream* aStream, uint64_t aOffset,
                                       uint32_t aCount) {
   mBytesReceived += aCount;
-  uint32_t maxBytes = StaticPrefs::dom_speculation_rules_max_body_bytes();
-  if (mBytesReceived > maxBytes) {
+  auto* wgp = static_cast<WindowGlobalParent*>(Manager());
+  if (wgp) {
+    wgp->AddPrefetchBytesReceived(aCount);
+  }
+  const bool totalCapExceeded = wgp && wgp->PrefetchBytesBudgetExceeded();
+  const bool bodyCapExceeded =
+      mBytesReceived > StaticPrefs::dom_speculation_rules_max_body_bytes();
+  if (bodyCapExceeded || totalCapExceeded) {
     LOG_SPECRULES_WARN(
-        ("PrefetchRecordParent::OnDataAvailable: this=%p body cap exceeded "
-         "(%" PRIu64 " > %u); canceling",
-         this, mBytesReceived, maxBytes));
+        ("PrefetchRecordParent::OnDataAvailable: this=%p %s cap exceeded "
+         "(%" PRIu64 " bytes for this record); canceling",
+         this, totalCapExceeded ? "document total" : "body", mBytesReceived));
+    if (CanSend()) {
+      (void)SendReportSizeLimitExceeded(
+          totalCapExceeded,
+          totalCapExceeded
+              ? StaticPrefs::
+                    dom_speculation_rules_max_total_bytes_per_document()
+              : StaticPrefs::dom_speculation_rules_max_body_bytes());
+    }
+    if (totalCapExceeded) {
+      glean::speculation_rules::prefetch_limited
+          .EnumGet(glean::speculation_rules::PrefetchLimitedLabel::
+                       eTotalBytesExceeded)
+          .Add();
+    }
     if (mChannel) {
       mChannel->Cancel(NS_ERROR_FILE_TOO_BIG);
     } else {
@@ -517,9 +574,13 @@ PrefetchRecordParent::OnStopRequest(nsIRequest* aRequest, nsresult aStatus) {
   mExpiryTime = TimeStamp::Now() +
                 TimeDuration::FromMilliseconds(
                     StaticPrefs::dom_speculation_rules_record_expiry_ms());
+  // The spec only checks the expiry time when a navigation looks for a match
+  // ("find a matching complete prefetch record", step 5b). An expired record
+  // is canceled instead, so it stops counting against its budget and its cache
+  // entry is released.
   NS_NewTimerWithCallback(
       getter_AddRefs(mExpiryTimer),
-      [self = RefPtr{this}](nsITimer*) { self->ReleaseCacheToken(); },
+      [self = RefPtr{this}](nsITimer*) { self->MarkCanceled(); },
       StaticPrefs::dom_speculation_rules_record_expiry_ms(),
       nsITimer::TYPE_ONE_SHOT, "PrefetchRecordParent::Expiry"_ns);
 
@@ -531,6 +592,7 @@ PrefetchRecordParent::OnStopRequest(nsIRequest* aRequest, nsresult aStatus) {
   // Step 6: trigger a prefetch status updated event ("ready").
   FirePrefetchStatusUpdated(true);
   wgp->NotifyPrefetchStateChanged(this);
+  wgp->PumpPrefetchQueue();
 
   LOG_SPECRULES(
       ("PrefetchRecordParent::OnStopRequest: this=%p completed", this));
@@ -546,6 +608,14 @@ PrefetchRecordParent::GetInterface(const nsIID& aIID, void** aResult) {
     *aResult = static_cast<nsIChannelEventSink*>(this);
     return NS_OK;
   }
+  if (aIID.Equals(NS_GET_IID(nsINetworkInterceptController))) {
+    if (!mInterceptController) {
+      mInterceptController = new ServiceWorkerInterceptController();
+    }
+    nsCOMPtr<nsINetworkInterceptController> controller = mInterceptController;
+    *aResult = controller.forget().take();
+    return NS_OK;
+  }
   return NS_ERROR_NO_INTERFACE;
 }
 
@@ -558,6 +628,14 @@ PrefetchRecordParent::AsyncOnChannelRedirect(
   LOG_SPECRULES(
       ("PrefetchRecordParent::AsyncOnChannelRedirect: this=%p flags=%u", this,
        aFlags));
+  // Service-worker interception emits an internal redirect to
+  // InterceptedHttpChannel with the same URL; skip the prefetch-record
+  // bookkeeping (redirect chain, Sec-Purpose, cross-site checks) since
+  // the hop is synthetic and keeps the record on the same URL.
+  if (aFlags & nsIChannelEventSink::REDIRECT_INTERNAL) {
+    aCb->OnRedirectVerifyCallback(NS_OK);
+    return NS_OK;
+  }
   FillResponseOnLastEntry(aOldChannel);
   AccumulateTransferSize(aOldChannel);
 
@@ -656,6 +734,11 @@ void PrefetchRecordParent::MarkCanceled() {
 
   LOG_SPECRULES(("PrefetchRecordParent::MarkCanceled: this=%p", this));
 
+  auto* wgp = static_cast<WindowGlobalParent*>(Manager());
+  if (wgp && mState == PrefetchState::Queued) {
+    wgp->RemoveQueuedPrefetch(this);
+  }
+
   mState = PrefetchState::Canceled;  // Step 3: set state to "canceled"
   ReleaseCacheToken();
 
@@ -667,8 +750,9 @@ void PrefetchRecordParent::MarkCanceled() {
   // Step 5: destroy prerendering traversable — deferred (no prerender in M1).
   FirePrefetchStatusUpdated(false);  // Step 7: trigger "failure" status event
 
-  if (auto* wgp = static_cast<WindowGlobalParent*>(Manager())) {
+  if (wgp) {
     wgp->NotifyPrefetchStateChanged(this);
+    wgp->PumpPrefetchQueue();
   }
 }
 
@@ -686,15 +770,30 @@ mozilla::ipc::IPCResult PrefetchRecordParent::RecvCancel() {
 void PrefetchRecordParent::ActorDestroy(ActorDestroyReason aReason) {
   LOG_SPECRULES(("PrefetchRecordParent::ActorDestroy: this=%p, reason=%d", this,
                  static_cast<int>(aReason)));
+  auto* wgp = static_cast<WindowGlobalParent*>(Manager());
+  if (wgp && mState == PrefetchState::Queued) {
+    wgp->RemoveQueuedPrefetch(this);
+    mState = PrefetchState::Canceled;
+  }
+
   // Safety net: ensure the channel is canceled if we die mid-flight
   // (covers PWindowGlobal teardown, tab close, content process crash).
+  bool freedSlot = false;
   if (mChannel && mState == PrefetchState::Ongoing) {
     mChannel->Cancel(NS_BINDING_ABORTED);
     mChannel = nullptr;
+    mState = PrefetchState::Canceled;
+    freedSlot = true;
   }
   ReleaseCacheToken();
 
   RecordDataUsage();
+
+  // Only a record the child deleted on its own leaves its document alive, with
+  // queued records that can use the slot.
+  if (freedSlot && wgp && aReason == Deletion) {
+    wgp->PumpPrefetchQueue();
+  }
 }
 
 uint64_t PrefetchRecordParent::AccumulateTransferSize(nsIRequest* aRequest) {

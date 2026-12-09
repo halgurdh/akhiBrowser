@@ -58,6 +58,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.collection.SimpleArrayMap;
 import androidx.core.content.res.ResourcesCompat;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.nio.ByteBuffer;
@@ -69,6 +70,7 @@ import org.mozilla.gecko.util.HardwareUtils;
 import org.mozilla.gecko.util.InputDeviceUtils;
 import org.mozilla.gecko.util.ProxySelector;
 import org.mozilla.gecko.util.ThreadUtils;
+import org.mozilla.gecko.xpidl.nsINetworkLinkService;
 import org.mozilla.geckoview.BuildConfig;
 import org.mozilla.geckoview.CrashHandler;
 import org.mozilla.geckoview.R;
@@ -192,25 +194,6 @@ public class GeckoAppShell {
    * playing vibration now.
    */
   private static long sVibrationEndTime;
-
-  /*
-   * Keep in sync with constants found here:
-   * http://searchfox.org/firefox-main/source/uriloader/base/nsIWebProgressListener.idl
-   */
-  public static final int WPL_STATE_START = 0x00000001;
-  public static final int WPL_STATE_STOP = 0x00000010;
-  public static final int WPL_STATE_IS_DOCUMENT = 0x00020000;
-  public static final int WPL_STATE_IS_NETWORK = 0x00040000;
-
-  /* Keep in sync with constants found here:
-    http://searchfox.org/firefox-main/source/netwerk/base/nsINetworkLinkService.idl
-  */
-  public static final int LINK_TYPE_UNKNOWN = 0;
-  public static final int LINK_TYPE_ETHERNET = 1;
-  public static final int LINK_TYPE_USB = 2;
-  public static final int LINK_TYPE_WIFI = 3;
-  public static final int LINK_TYPE_WIMAX = 4;
-  public static final int LINK_TYPE_MOBILE = 9;
 
   public static final String PREFS_OOM_EXCEPTION = "OOMException";
 
@@ -820,21 +803,21 @@ public class GeckoAppShell {
     ensureConnectivityManager();
     final NetworkInfo info = sConnectivityManager.getActiveNetworkInfo();
     if (info == null) {
-      return LINK_TYPE_UNKNOWN;
+      return nsINetworkLinkService.LINK_TYPE_UNKNOWN;
     }
 
     switch (info.getType()) {
       case ConnectivityManager.TYPE_ETHERNET:
-        return LINK_TYPE_ETHERNET;
+        return nsINetworkLinkService.LINK_TYPE_ETHERNET;
       case ConnectivityManager.TYPE_WIFI:
-        return LINK_TYPE_WIFI;
+        return nsINetworkLinkService.LINK_TYPE_WIFI;
       case ConnectivityManager.TYPE_WIMAX:
-        return LINK_TYPE_WIMAX;
+        return nsINetworkLinkService.LINK_TYPE_WIMAX;
       case ConnectivityManager.TYPE_MOBILE:
-        return LINK_TYPE_MOBILE;
+        return nsINetworkLinkService.LINK_TYPE_MOBILE;
       default:
         Log.w(LOGTAG, "Ignoring the current network type.");
-        return LINK_TYPE_UNKNOWN;
+        return nsINetworkLinkService.LINK_TYPE_UNKNOWN;
     }
   }
 
@@ -852,6 +835,34 @@ public class GeckoAppShell {
     }
 
     return lp.getDomains();
+  }
+
+  // Returns the IP addresses of the DNS servers configured on the active
+  // network. Used for RFC 9462 DDR verification. Called from DNS resolver
+  // threads, so it must not be restricted to the Gecko thread.
+  @WrapForJNI(calledFrom = "any", exceptionMode = "nsresult")
+  private static String[] getDNSServers() {
+    ensureConnectivityManager();
+    final Network net = sConnectivityManager.getActiveNetwork();
+    if (net == null) {
+      return new String[0];
+    }
+
+    final LinkProperties lp = sConnectivityManager.getLinkProperties(net);
+    if (lp == null) {
+      return new String[0];
+    }
+
+    final List<InetAddress> servers = lp.getDnsServers();
+    final String[] result = new String[servers.size()];
+    for (int i = 0; i < servers.size(); i++) {
+      // Strip the "%scope" suffix that getHostAddress() adds to scoped IPv6
+      // addresses, which Gecko can't parse.
+      final String address = servers.get(i).getHostAddress();
+      final int scope = address.indexOf('%');
+      result[i] = scope >= 0 ? address.substring(0, scope) : address;
+    }
+    return result;
   }
 
   @SuppressLint("ResourceType")
@@ -1477,6 +1488,8 @@ public class GeckoAppShell {
     return getApplicationContext().getPackageResourcePath();
   }
 
+  // Logs in release builds on purpose, to help read users' logs.
+  @SuppressLint("LogConditional")
   @WrapForJNI(calledFrom = "any")
   public static void setCommunicationAudioModeOn(final boolean on) {
     final AudioManager am =

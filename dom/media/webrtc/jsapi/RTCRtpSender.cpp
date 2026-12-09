@@ -203,8 +203,8 @@ nsTArray<RefPtr<dom::RTCStatsPromise>> RTCRtpSender::GetStatsInternal(
   }
 
   nsAutoString trackName;
-  if (auto track = mPipeline->GetTrack()) {
-    track->GetId(trackName);
+  if (mSenderTrack) {
+    mSenderTrack->GetId(trackName);
   }
 
   std::string mid = mTransceiver->GetMidAscii();
@@ -276,11 +276,9 @@ nsTArray<RefPtr<dom::RTCStatsPromise>> RTCRtpSender::GetStatsInternal(
                 remoteId = u"outbound_rtcp_"_ns + idstr + u"_"_ns;
                 remoteId.AppendInt(ssrc);
                 aRemote.mTimestamp.Construct(
-                    RTCStatsTimestamp::FromNtp(
+                    RTCStatsTimestamp::From1Jan1970(
                         pipeline->GetTimestampMaker(),
-                        webrtc::Timestamp::Micros(
-                            aRtcpData.report_block_timestamp_utc().us()) +
-                            webrtc::TimeDelta::Seconds(webrtc::kNtpJan1970))
+                        aRtcpData.report_block_timestamp_utc())
                         .ToDom());
                 aRemote.mId.Construct(remoteId);
                 aRemote.mType.Construct(RTCStatsType::Remote_inbound_rtp);

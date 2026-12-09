@@ -1147,56 +1147,12 @@ void RenderThread::UnregisterExternalImage(
     // it. So, no one will access the invalid buffer in RenderTextureHost.
     RefPtr<RenderTextureHost> texture = it->second;
     mRenderTextures.erase(it);
-    mRenderTexturesDeferred.emplace_back(std::move(texture));
+    mRenderTexturesDeferred.emplace_back(aExternalImageId, std::move(texture));
     PostRunnable(NewRunnableMethod(
         "RenderThread::DeferredRenderTextureHostDestroy", this,
         &RenderThread::DeferredRenderTextureHostDestroy));
   } else {
     mRenderTextures.erase(it);
-  }
-}
-
-void RenderThread::DestroyExternalImagesSyncWait(
-    const std::vector<wr::ExternalImageId>&& aIds) {
-  if (!IsInRenderThread()) {
-    layers::SynchronousTask task("Destroy external images");
-
-    RefPtr<Runnable> runnable = NS_NewRunnableFunction(
-        "RenderThread::DestroyExternalImagesSyncWait::Runnable",
-        [&task, ids = std::move(aIds)]() {
-          layers::AutoCompleteTask complete(&task);
-          RenderThread::Get()->DestroyExternalImages(std::move(ids));
-        });
-
-    PostRunnable(runnable.forget());
-    task.Wait();
-    return;
-  }
-  DestroyExternalImages(std::move(aIds));
-}
-
-void RenderThread::DestroyExternalImages(
-    const std::vector<wr::ExternalImageId>&& aIds) {
-  MOZ_RELEASE_ASSERT(IsInRenderThread());
-
-  std::vector<RefPtr<RenderTextureHost>> hosts;
-  {
-    MutexAutoLock lock(mRenderTextureMapLock);
-    if (mHasShutdown) {
-      return;
-    }
-
-    for (auto& id : aIds) {
-      auto it = mRenderTextures.find(id);
-      if (it == mRenderTextures.end()) {
-        continue;
-      }
-      hosts.emplace_back(it->second);
-    }
-  }
-
-  for (auto& host : hosts) {
-    host->Destroy();
   }
 }
 
@@ -1298,6 +1254,22 @@ bool RenderThread::SyncObjectNeeded() {
 void RenderThread::DeferredRenderTextureHostDestroy() {
   MutexAutoLock lock(mRenderTextureMapLock);
   mRenderTexturesDeferred.clear();
+}
+
+RenderTextureHost* RenderThread::GetRenderTextureForUnlock(
+    const wr::ExternalImageId& aExternalImageId) {
+  MOZ_ASSERT(IsInRenderThread());
+  MutexAutoLock lock(mRenderTextureMapLock);
+  auto it = mRenderTextures.find(aExternalImageId);
+  if (it != mRenderTextures.end()) {
+    return it->second;
+  }
+  for (const auto& [id, texture] : mRenderTexturesDeferred) {
+    if (id == aExternalImageId) {
+      return texture;
+    }
+  }
+  return nullptr;
 }
 
 RenderTextureHost* RenderThread::GetRenderTexture(

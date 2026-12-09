@@ -125,6 +125,7 @@
 #else
 namespace mozilla {
 namespace dom {
+class AnonymousContentOptions;
 class BooleanOrImportNodeOptions;
 class ElementCreationOptionsOrString;
 }  // namespace dom
@@ -275,6 +276,7 @@ class NodeFilter;
 class NodeInfo;
 class NodeIterator;
 enum class OrientationType : uint8_t;
+struct ParseHTMLUnsafeOptions;
 enum class PopoverAttributeState : uint8_t;
 enum class SkipTransitionReason : uint8_t;
 enum class PrefersColorSchemeOverride : uint8_t;
@@ -1460,7 +1462,8 @@ class Document : public nsINode,
    */
   nsresult GetSrcdocData(nsAString& aSrcdocData);
 
-  already_AddRefed<AnonymousContent> InsertAnonymousContent(ErrorResult&);
+  already_AddRefed<AnonymousContent> InsertAnonymousContent(
+      const AnonymousContentOptions& aOptions, ErrorResult&);
   void RemoveAnonymousContent(AnonymousContent&);
   nsTArray<RefPtr<AnonymousContent>>& GetAnonymousContents() {
     return mAnonymousContents;
@@ -4203,6 +4206,10 @@ class Document : public nsINode,
   void ClearClipboardCopyTriggered() { mClipboardCopyTriggered = false; }
   void SetClipboardCopyTriggered() { mClipboardCopyTriggered = true; }
 
+  bool IsRunningExecCommandByContent() const {
+    return mIsRunningExecCommandByContent;
+  }
+
   // This should be called when this document receives events which are likely
   // to be user interaction with the document, rather than the byproduct of
   // interaction with the browser (i.e. a keypress to scroll the view port,
@@ -6233,7 +6240,7 @@ class Document : public nsINode,
 
   MOZ_CAN_RUN_SCRIPT static already_AddRefed<Document> ParseHTMLUnsafe(
       GlobalObject& aGlobal, const TrustedHTMLOrString& aHTML,
-      const SetHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
+      const ParseHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
       ErrorResult& aError);
 
   static already_AddRefed<Document> ParseHTML(GlobalObject& aGlobal,

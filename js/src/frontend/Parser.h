@@ -199,7 +199,14 @@ class SourceParseContext : public ParseContext {
 };
 
 enum VarContext { HoistVars, DontHoistVars };
-enum PropListType { ObjectLiteral, ClassBody, DerivedClassBody };
+enum PropListType {
+  ObjectLiteral,
+  // An object literal whose first spread has already been copied by
+  // JSOp::CloneObject.
+  ObjectLiteralClone,
+  ClassBody,
+  DerivedClassBody
+};
 enum class PropertyType {
   Normal,
   Shorthand,
@@ -404,6 +411,8 @@ class MOZ_STACK_CLASS ParserBase : public ErrorReportMixin {
                             mozilla::Maybe<TokenPos> tokenPosition);
 
   bool checkAndMarkSuperScope();
+
+  void recordSuperCallUseCounters();
 
   bool leaveInnerFunction(ParseContext* outerpc);
 
@@ -1313,6 +1322,7 @@ class MOZ_STACK_CLASS GeneralParser : public PerHandlerParser<ParseHandler> {
       TaggedParserAtomIndex storedMethodAtom);
   FunctionNodeResult fieldInitializerOpt(
       TokenPos propNamePos, Node name, TaggedParserAtomIndex atom,
+      TaggedParserAtomIndex className,
       ClassInitializedMembers& classInitializedMembers, bool isStatic,
       HasHeritage hasHeritage);
 

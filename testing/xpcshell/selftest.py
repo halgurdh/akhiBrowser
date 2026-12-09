@@ -314,7 +314,7 @@ no_such_var = "foo"; // assignment to undeclared variable
 TEST_CRASHING = """
 function run_test () {
   const { ctypes } = ChromeUtils.importESModule(
-    "resource://gre/modules/ctypes.sys.mjs"
+    "moz-src:///toolkit/components/ctypes/ctypes.sys.mjs"
   );
   let zero = new ctypes.intptr_t(8);
   let badptr = ctypes.cast(zero, ctypes.PointerType(ctypes.int32_t));
@@ -334,7 +334,7 @@ function run_test () {
   if (!marker.exists()) {
     marker.create(Ci.nsIFile.NORMAL_FILE_TYPE, 0o644);
     const { ctypes } = ChromeUtils.importESModule(
-      "resource://gre/modules/ctypes.sys.mjs"
+      "moz-src:///toolkit/components/ctypes/ctypes.sys.mjs"
     );
     let zero = new ctypes.intptr_t(8);
     let badptr = ctypes.cast(zero, ctypes.PointerType(ctypes.int32_t));
@@ -1292,6 +1292,21 @@ add_test({
         self.assertTestResult(False, retry=True, verify=True)
         self.assertEqual(1, self.x.failCount)
         self.assertNotInLog("will retry")
+
+    def testVerifyAfterFailingTest(self):
+        """
+        Check that --verify judges each step of a test by its own runs, rather
+        than by the failures of the tests verified before it.
+        """
+        self.writeFile("test_fails.js", SIMPLE_FAILING_TEST)
+        self.writeFile("test_basic.js", SIMPLE_PASSING_TEST)
+        self.writeManifest(["test_fails.js", "test_basic.js"])
+
+        self.assertTestResult(False, verify=True)
+        summary = self.log.getvalue().split("Test verification summary for: ")[2]
+        self.assertIn("test_basic.js", summary)
+        self.assertNotIn("FAIL", summary)
+        self.assertEqual(4, summary.count(": Pass"))
 
     def testVerify(self):
         """

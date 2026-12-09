@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.241
- * pdfjsBuild = 808186117
+ * pdfjsVersion = 7.0.359
+ * pdfjsBuild = 7c583ba16
  */
 /******/ var __webpack_modules__ = ({
 
@@ -75,7 +75,7 @@ function copy_result(ptr, len) {
     _destBuffer[j + 2] = _memoryArray[i + 2];
   }
 }
-
+;
 
 /***/ },
 
@@ -104,7 +104,7 @@ var core_stream = __webpack_require__(4106);
 // EXTERNAL MODULE: ./src/core/colorspace_utils.js + 1 modules
 var colorspace_utils = __webpack_require__(2056);
 // EXTERNAL MODULE: ./src/core/evaluator.js + 5 modules
-var evaluator = __webpack_require__(9285);
+var core_evaluator = __webpack_require__(9285);
 // EXTERNAL MODULE: ./src/core/image_utils.js
 var image_utils = __webpack_require__(4907);
 // EXTERNAL MODULE: ./src/core/function.js
@@ -121,7 +121,7 @@ var string_utils = __webpack_require__(5389);
 
 
 
-class DefaultAppearanceEvaluator extends evaluator.EvaluatorPreprocessor {
+class DefaultAppearanceEvaluator extends core_evaluator.EvaluatorPreprocessor {
   constructor(str, xref) {
     super(new core_stream.StringStream(str));
     this.xref = xref;
@@ -182,7 +182,7 @@ class DefaultAppearanceEvaluator extends evaluator.EvaluatorPreprocessor {
 function parseDefaultAppearance(str, xref) {
   return new DefaultAppearanceEvaluator(str, xref).parse();
 }
-class AppearanceStreamEvaluator extends evaluator.EvaluatorPreprocessor {
+class AppearanceStreamEvaluator extends core_evaluator.EvaluatorPreprocessor {
   constructor(stream, xref, globalColorSpaceCache) {
     let bytes;
     try {
@@ -507,7 +507,7 @@ class FakeUnicodeFont {
     return new core_stream.StringStream(appearance, appearanceStreamDict);
   }
 }
-
+;
 ;// ./src/shared/scripting_utils.js
 /* unused harmony import specifier */ var MathClamp;
 
@@ -579,6 +579,8 @@ var bidi = __webpack_require__(3362);
 var catalog = __webpack_require__(6484);
 // EXTERNAL MODULE: ./src/core/editor/pdf_images.js
 var pdf_images = __webpack_require__(3571);
+// EXTERNAL MODULE: ./src/core/fonts.js + 8 modules
+var fonts = __webpack_require__(837);
 // EXTERNAL MODULE: ./src/core/file_spec.js
 var file_spec = __webpack_require__(3944);
 // EXTERNAL MODULE: ./src/core/metrics.js
@@ -598,6 +600,8 @@ var evaluator_utils = __webpack_require__(5275);
 // EXTERNAL MODULE: ./src/core/encodings.js
 var encodings = /*#__PURE__*/__webpack_require__(8294);
 ;// ./src/core/annotation.js
+
+
 
 
 
@@ -806,41 +810,39 @@ class AnnotationFactory {
     }
     return imagePromises;
   }
-  static getPrintData(annotation) {
+  static getPrintData(annotation, sourceXref) {
     switch (annotation?.annotationType) {
       case util.AnnotationEditorType.FREETEXT:
-        return FreeTextAnnotation.getPrintData(annotation);
+        return FreeTextAnnotation.getPrintData(annotation, sourceXref);
       default:
         return null;
     }
   }
   static async saveNewAnnotations(evaluator, xref, task, annotations, imagePromises, changes) {
-    let baseFontRef;
     const promises = [];
     const {
       isOffscreenCanvasSupported
     } = evaluator.options;
+    let fontRef = null;
+    const getFontRef = font => {
+      if (!fontRef) {
+        fontRef = xref.getNewTemporaryRef();
+        changes.put(fontRef, {
+          data: font
+        });
+      }
+      return fontRef;
+    };
     for (const annotation of annotations) {
       if (annotation.deleted) {
         continue;
       }
       switch (annotation.annotationType) {
         case util.AnnotationEditorType.FREETEXT:
-          if (!annotation.appearanceRef && !baseFontRef) {
-            const baseFont = new primitives.Dict(xref);
-            baseFont.setIfName("BaseFont", "Helvetica");
-            baseFont.setIfName("Type", "Font");
-            baseFont.setIfName("Subtype", "Type1");
-            baseFont.setIfName("Encoding", "WinAnsiEncoding");
-            baseFontRef = xref.getNewTemporaryRef();
-            changes.put(baseFontRef, {
-              data: baseFont
-            });
-          }
           promises.push(FreeTextAnnotation.createNewAnnotation(xref, annotation, changes, {
             evaluator,
             task,
-            baseFontRef
+            getFontRef
           }));
           break;
         case util.AnnotationEditorType.HIGHLIGHT:
@@ -1007,6 +1009,15 @@ function writeLineToCurveToAppearance(data, buffer, maybeClose = false) {
     buffer.push(`${(0,core_utils.numberToString)(data[4])} ${(0,core_utils.numberToString)(data[5])} l`);
   }
 }
+function getNormalAppearance(dict) {
+  const appearanceStates = dict.get("AP");
+  let normal = appearanceStates instanceof primitives.Dict && appearanceStates.get("N");
+  if (normal instanceof primitives.Dict) {
+    const state = dict.get("AS");
+    normal = state instanceof primitives.Name && normal.get(state.name);
+  }
+  return normal instanceof base_stream.BaseStream ? normal : null;
+}
 class Annotation {
   #cmyk;
   static _hasDefaultAppearance = false;
@@ -1058,7 +1069,7 @@ class Annotation {
     this.setRectangle(dict.getArray("Rect"));
     this.setColor(dict.getArray("C"));
     this.setBorderStyle(dict);
-    this.setAppearance(dict);
+    this.appearance = getNormalAppearance(dict);
     this.#setOptionalContent(xref, dict);
     const MK = dict.get("MK");
     this.setBorderAndBackgroundColors(MK);
@@ -1295,28 +1306,6 @@ class Annotation {
       this._noBorderEntries = true;
     }
   }
-  setAppearance(dict) {
-    const appearanceStates = dict.get("AP");
-    if (!(appearanceStates instanceof primitives.Dict)) {
-      return;
-    }
-    const normalAppearanceState = appearanceStates.get("N");
-    if (normalAppearanceState instanceof base_stream.BaseStream) {
-      this.appearance = normalAppearanceState;
-      return;
-    }
-    if (!(normalAppearanceState instanceof primitives.Dict)) {
-      return;
-    }
-    const as = dict.get("AS");
-    if (!(as instanceof primitives.Name)) {
-      return;
-    }
-    const appearance = normalAppearanceState.get(as.name);
-    if (appearance instanceof base_stream.BaseStream) {
-      this.appearance = appearance;
-    }
-  }
   #setOptionalContent(xref, dict) {
     if (dict.has("OC")) {
       try {
@@ -1368,11 +1357,14 @@ class Annotation {
       opList.addOp(util.OPS.beginMarkedContentProps, ["OC", optionalContent]);
     }
     opList.addOp(util.OPS.beginAnnotation, [id, rect, transform, matrix, isUsingOwnCanvas]);
+    const initialState = new core_evaluator.EvalState();
+    initialState.ctm = util.Util.transform(transform, matrix);
     await evaluator.getOperatorList({
       stream: appearance,
       task,
       resources,
       operatorList: opList,
+      initialState,
       fallbackFontDict: this._fallbackFontDict
     });
     opList.addOp(util.OPS.endAnnotation, []);
@@ -1406,9 +1398,7 @@ class Annotation {
     let firstPositionY = Infinity;
     let firstPosition = null;
     const sink = {
-      desiredSize: Math.Infinity,
-      ready: true,
-      enqueue(chunk, size) {
+      enqueue(chunk) {
         for (const item of chunk.items) {
           if (item.str === undefined) {
             continue;
@@ -1427,7 +1417,6 @@ class Annotation {
       stream: this.appearance,
       task,
       resources,
-      includeMarkedContent: true,
       keepWhiteSpace: true,
       sink,
       viewBox
@@ -1807,35 +1796,36 @@ class WidgetAnnotation extends Annotation {
     if (data.actions === undefined) {
       data.actions = (0,core_utils.collectActions)(xref, dict, util.AnnotationActionEventType);
     }
-    let fieldValue = (0,core_utils.getInheritableProperty)({
+    const fieldType = (0,core_utils.getInheritableProperty)({
       dict,
-      key: "V",
-      getArray: true
+      key: "FT"
     });
-    data.fieldValue = this._decodeFormValue(fieldValue);
+    data.fieldType = fieldType instanceof primitives.Name ? fieldType.name : null;
     const defaultFieldValue = (0,core_utils.getInheritableProperty)({
       dict,
       key: "DV",
       getArray: true
     });
     data.defaultFieldValue = this._decodeFormValue(defaultFieldValue);
-    if (fieldValue === undefined && annotationGlobals.xfaDatasets) {
-      const path = this._title.str;
-      if (path) {
-        this._hasValueFromXFA = true;
-        data.fieldValue = fieldValue = annotationGlobals.xfaDatasets.getValue(path);
-      }
-    }
-    if (fieldValue === undefined && data.defaultFieldValue !== null) {
-      data.fieldValue = data.defaultFieldValue;
+    const fieldValue = (0,core_utils.getInheritableProperty)({
+      dict,
+      key: "V",
+      getArray: true
+    });
+    const {
+      xfaDatasets
+    } = annotationGlobals;
+    const path = this._title.str;
+    if (fieldValue !== undefined) {
+      data.fieldValue = this._decodeFormValue(fieldValue);
+    } else if (xfaDatasets && path) {
+      this._hasValueFromXFA = true;
+      data.fieldValue = xfaDatasets.getValue(path);
+    } else {
+      data.fieldValue = data.fieldType === "Tx" ? null : data.defaultFieldValue;
     }
     data.alternativeText = (0,string_utils.stringToPDFString)(dict.get("TU") || "");
     data.hasAppearance ||= this._needAppearances && data.fieldValue !== undefined && data.fieldValue !== null;
-    const fieldType = (0,core_utils.getInheritableProperty)({
-      dict,
-      key: "FT"
-    });
-    data.fieldType = fieldType instanceof primitives.Name ? fieldType.name : null;
     const localResources = (0,core_utils.getInheritableProperty)({
       dict,
       key: "DR"
@@ -2609,12 +2599,22 @@ class TextWidgetAnnotation extends WidgetAnnotation {
       return;
     }
     const allText = text.join("\n");
-    if (allText === this.data.fieldValue) {
+    const {
+      fieldValue
+    } = this.data;
+    if (allText === fieldValue) {
       return;
     }
-    const regex = allText.replaceAll(/([.*+?^${}()|[\]\\])|(\s+)/g, (_m, p1) => p1 ? `\\${p1}` : "\\s+");
-    if (new RegExp(`^\\s*${regex}\\s*$`).test(this.data.fieldValue)) {
-      this.data.textContent = this.data.fieldValue.split("\n");
+    const normalizedText = allText.replaceAll(/\s+/g, " ");
+    let normalizedValue = fieldValue.replaceAll(/\s+/g, " ");
+    if (!normalizedText.startsWith(" ")) {
+      normalizedValue = normalizedValue.trimStart();
+    }
+    if (!normalizedText.endsWith(" ")) {
+      normalizedValue = normalizedValue.trimEnd();
+    }
+    if (normalizedText === normalizedValue) {
+      this.data.textContent = fieldValue.split("\n");
     }
   }
   getFieldObject() {
@@ -3466,6 +3466,7 @@ class PopupAnnotation extends Annotation {
 }
 class FreeTextAnnotation extends MarkupAnnotation {
   static _hasDefaultAppearance = true;
+  static #helveticaFonts = new WeakMap();
   constructor(params) {
     super(params);
     this.data.hasOwnCanvas = this.data.noRotate;
@@ -3516,6 +3517,7 @@ class FreeTextAnnotation extends MarkupAnnotation {
     ap
   }) {
     const {
+      appearanceChanged,
       color,
       date,
       fontSize,
@@ -3544,17 +3546,38 @@ class FreeTextAnnotation extends MarkupAnnotation {
       const n = new primitives.Dict(xref);
       freetext.set("AP", n);
       n.set("N", apRef || ap);
+    } else if (oldAnnotation && appearanceChanged) {
+      freetext.delete("AP");
     }
     return freetext;
   }
-  static getPrintData({
-    color,
-    fontSize,
-    rect,
-    rotation,
-    value
-  }) {
-    if (!color || !value) {
+  static #canReuseAppearance({
+    appearanceChanged,
+    id,
+    oldAnnotation
+  }, xref) {
+    if (appearanceChanged !== false) {
+      return false;
+    }
+    try {
+      const dict = oldAnnotation ?? xref.fetchIfRef(primitives.Ref.fromString(id));
+      return dict instanceof primitives.Dict && !!getNormalAppearance(dict);
+    } catch (reason) {
+      if (reason instanceof core_utils.MissingDataException) {
+        throw reason;
+      }
+      return false;
+    }
+  }
+  static getPrintData(annotation, xref) {
+    const {
+      color,
+      fontSize,
+      rect,
+      rotation,
+      value
+    } = annotation;
+    if (!color || !value || this.#canReuseAppearance(annotation, xref)) {
       return null;
     }
     const width = rect[2] - rect[0];
@@ -3572,42 +3595,41 @@ class FreeTextAnnotation extends MarkupAnnotation {
       }
     };
   }
-  static async createNewAppearanceStream(annotation, xref, params) {
-    if (annotation.appearanceRef) {
-      return null;
-    }
+  static #getHelveticaFontDict({
+    fontCache
+  }) {
+    return this.#helveticaFonts.getOrInsertComputed(fontCache, () => {
+      const font = new primitives.Dict();
+      font.setIfName("BaseFont", "Helvetica");
+      font.setIfName("Type", "Font");
+      font.setIfName("Subtype", "Type1");
+      font.setIfName("Encoding", "WinAnsiEncoding");
+      return font;
+    });
+  }
+  static async createNewAppearanceStream(annotation, xref, {
+    evaluator,
+    getFontRef,
+    task
+  }) {
     const {
-      baseFontRef,
-      evaluator,
-      task
-    } = params;
-    const {
+      appearanceRef,
       color,
       fontSize,
       rect,
       rotation,
       value
     } = annotation;
-    if (!color) {
+    if (!color || appearanceRef || this.#canReuseAppearance(annotation, xref)) {
       return null;
     }
-    const resources = new primitives.Dict(xref);
-    const font = new primitives.Dict(xref);
-    if (baseFontRef) {
-      font.set("Helv", baseFontRef);
-    } else {
-      const baseFont = new primitives.Dict(xref);
-      baseFont.setIfName("BaseFont", "Helvetica");
-      baseFont.setIfName("Type", "Font");
-      baseFont.setIfName("Subtype", "Type1");
-      baseFont.setIfName("Encoding", "WinAnsiEncoding");
-      font.set("Helv", baseFont);
+    const fontDict = this.#getHelveticaFontDict(evaluator);
+    const {
+      font: helv
+    } = await evaluator.loadFont("Helv", fontDict, primitives.Dict.empty, task);
+    if (helv instanceof fonts.ErrorFont) {
+      return null;
     }
-    resources.set("Font", font);
-    const helv = await WidgetAnnotation._getFontData(evaluator, task, {
-      fontName: "Helv",
-      fontSize
-    }, resources);
     const [x1, y1, x2, y2] = rect;
     let w = x2 - x1;
     let h = y2 - y1;
@@ -3674,6 +3696,10 @@ class FreeTextAnnotation extends MarkupAnnotation {
     }
     buffer.push("ET", "Q");
     const appearance = buffer.join("\n");
+    const font = new primitives.Dict(xref);
+    font.set("Helv", getFontRef?.(fontDict) ?? fontDict);
+    const resources = new primitives.Dict(xref);
+    resources.set("Font", font);
     const appearanceStreamDict = new primitives.Dict(xref);
     appearanceStreamDict.set("FormType", 1);
     appearanceStreamDict.setIfName("Subtype", "Form");
@@ -4657,7 +4683,7 @@ class SoundAnnotation extends MediaAnnotation {
     }, annotationGlobals);
   }
 }
-
+;
 
 /***/ },
 
@@ -4758,7 +4784,7 @@ class BaseStream {
     return this.stream?.getOriginalStream() || this;
   }
 }
-
+;
 
 /***/ },
 
@@ -4769,7 +4795,11 @@ class BaseStream {
 // EXPORTS
 __webpack_require__.d(__webpack_exports__, {
   bidi: () => (/* binding */ bidi),
-  getMirroredChar: () => (/* binding */ getMirroredChar)
+  getLogicalDirection: () => (/* binding */ getLogicalDirection),
+  getMirroredChar: () => (/* binding */ getMirroredChar),
+  getVisualPositions: () => (/* binding */ getVisualPositions),
+  isRtlCodePoint: () => (/* binding */ isRtlCodePoint),
+  isStrongLtrCodePoint: () => (/* binding */ isStrongLtrCodePoint)
 });
 
 ;// ./src/core/bidi_tables.js
@@ -4855,6 +4885,21 @@ function getBidiClass(cp) {
   }
   return "L";
 }
+function isRtlClass(charType) {
+  return charType === "R" || charType === "AL" || charType === "AN";
+}
+function getCodePointClass(codePoint) {
+  if (!bmpClasses) {
+    initBidiClasses();
+  }
+  return getBidiClass(codePoint);
+}
+function isRtlCodePoint(codePoint) {
+  return isRtlClass(getCodePointClass(codePoint));
+}
+function isStrongLtrCodePoint(codePoint) {
+  return getCodePointClass(codePoint) === "L";
+}
 function isOdd(i) {
   return (i & 1) !== 0;
 }
@@ -4905,7 +4950,7 @@ function createBidiText(str, isLTR, vertical = false) {
 const chars = [];
 const types = [];
 const glyphTexts = [];
-function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
+function bidi(text, startLevel = -1, vertical = false, onMirror = null, returnPositions = false) {
   let isLTR = true;
   const glyphs = Array.isArray(text) ? text : null;
   let str = text;
@@ -4919,7 +4964,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
   }
   const strLength = str.length;
   if (strLength === 0 || vertical) {
-    return createBidiText(str, isLTR, vertical);
+    return returnPositions ? null : createBidiText(str, isLTR, vertical);
   }
   chars.length = strLength;
   types.length = strLength;
@@ -4932,7 +4977,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
   for (i = 0; i < strLength; ++i) {
     const charCode = str.codePointAt(i);
     const charType = getBidiClass(charCode);
-    if (charType === "R" || charType === "AL" || charType === "AN") {
+    if (isRtlClass(charType)) {
       numBidi++;
     }
     types[i] = charType;
@@ -4947,7 +4992,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
   }
   if (numBidi === 0) {
     isLTR = true;
-    return createBidiText(str, isLTR);
+    return returnPositions ? null : createBidiText(str, isLTR);
   }
   if (startLevel === -1) {
     if (numBidi / numChars < 0.3 && numChars > 4) {
@@ -5104,8 +5149,14 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
       }
       pos = end;
     }
-  } else {
+  } else if (!returnPositions) {
     mirrorCharacters(levels, 0, strLength);
+  }
+  let numPositions = 0;
+  if (returnPositions) {
+    for (i = 0; i < strLength; i++) {
+      chars[i] = chars[i] ? numPositions++ : -1;
+    }
   }
   for (level = highestLevel; level >= lowestOddLevel; --level) {
     let start = -1;
@@ -5123,9 +5174,35 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
       reverseValues(chars, start, levels.length);
     }
   }
-  return createBidiText(chars.join(""), isLTR);
+  if (!returnPositions) {
+    return createBidiText(chars.join(""), isLTR);
+  }
+  const positions = new Array(numPositions);
+  let position = 0;
+  for (const logicalIndex of chars) {
+    if (logicalIndex !== -1) {
+      positions[logicalIndex] = position++;
+    }
+  }
+  return positions;
 }
-
+function getVisualPositions(text) {
+  const startLevel = getLogicalDirection(text) === "rtl" ? 1 : 0;
+  return bidi(text, startLevel, false, null, true);
+}
+function getLogicalDirection(text) {
+  for (const char of text) {
+    switch (getCodePointClass(char.codePointAt(0))) {
+      case "R":
+      case "AL":
+        return "rtl";
+      case "L":
+        return "ltr";
+    }
+  }
+  return "ltr";
+}
+;
 
 /***/ },
 
@@ -7124,7 +7201,7 @@ class BrotliStream extends decode_stream.DecodeStream {
     return this.#isAsync;
   }
 }
-
+;
 
 /***/ },
 
@@ -7213,7 +7290,7 @@ function calculateMD5(data, offset, length) {
   }
   return new Uint8Array([h0, h0 >> 8, h0 >> 16, h0 >>> 24, h1, h1 >> 8, h1 >> 16, h1 >>> 24, h2, h2 >> 8, h2 >> 16, h2 >>> 24, h3, h3 >> 8, h3 >> 16, h3 >>> 24]);
 }
-
+;
 
 /***/ },
 
@@ -7338,7 +7415,7 @@ class MetadataParser {
     };
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/sound.js
 var sound = __webpack_require__(5919);
 // EXTERNAL MODULE: ./src/core/string_utils.js
@@ -8905,7 +8982,7 @@ class Catalog {
     }
   }
 }
-
+;
 
 /***/ },
 
@@ -8985,7 +9062,7 @@ class CharCodeMap {
     return map;
   }
 }
-
+;
 
 /***/ },
 
@@ -9006,7 +9083,7 @@ function clearGlobalCaches() {
   (0,_primitives_js__WEBPACK_IMPORTED_MODULE_1__.clearPrimitiveCaches)();
   (0,_unicode_js__WEBPACK_IMPORTED_MODULE_2__.clearUnicodeCaches)();
 }
-
+;
 
 /***/ },
 
@@ -9713,7 +9790,7 @@ class LabCS extends ColorSpace {
     return (0,_shared_util_js__WEBPACK_IMPORTED_MODULE_0__.shadow)(this, "usesZeroToOneRange", false);
   }
 }
-
+;
 
 /***/ },
 
@@ -9851,7 +9928,7 @@ class IccColorSpace extends colorspace.ColorSpace {
     }
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/shared/math_clamp.js
 var math_clamp = /*#__PURE__*/__webpack_require__(4566);
 // EXTERNAL MODULE: ./src/core/core_utils.js
@@ -10076,7 +10153,7 @@ class ColorSpaceUtils {
     }));
   }
 }
-
+;
 
 /***/ },
 
@@ -10085,8 +10162,13 @@ class ColorSpaceUtils {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   ChangesXRefWrapper: () => (/* binding */ ChangesXRefWrapper),
+/* harmony export */   IDENTITY_MATRIX: () => (/* binding */ IDENTITY_MATRIX),
+/* harmony export */   MAX_INT_32: () => (/* binding */ MAX_INT_32),
 /* harmony export */   MissingDataException: () => (/* binding */ MissingDataException),
+/* harmony export */   PDF_VERSION_REGEXP: () => (/* binding */ PDF_VERSION_REGEXP),
 /* harmony export */   ParserEOFException: () => (/* binding */ ParserEOFException),
+/* harmony export */   RESOURCES_KEYS_OPERATOR_LIST: () => (/* binding */ RESOURCES_KEYS_OPERATOR_LIST),
+/* harmony export */   RESOURCES_KEYS_TEXT_CONTENT: () => (/* binding */ RESOURCES_KEYS_TEXT_CONTENT),
 /* harmony export */   XRefEntryException: () => (/* binding */ XRefEntryException),
 /* harmony export */   XRefParseException: () => (/* binding */ XRefParseException),
 /* harmony export */   arrayBuffersToBytes: () => (/* binding */ arrayBuffersToBytes),
@@ -10587,15 +10669,7 @@ class ChangesXRefWrapper {
     return obj instanceof _primitives_js__WEBPACK_IMPORTED_MODULE_1__.Ref ? this.fetchAsync(obj) : obj;
   }
 }
-
-/* harmony export */ __webpack_require__.d(__webpack_exports__, [
-/* harmony export */   "IDENTITY_MATRIX", 0, /* binding */ IDENTITY_MATRIX,
-/* harmony export */   "MAX_INT_32", 0, /* binding */ MAX_INT_32,
-/* harmony export */   "PDF_VERSION_REGEXP", 0, /* binding */ PDF_VERSION_REGEXP,
-/* harmony export */   "RESOURCES_KEYS_OPERATOR_LIST", 0, /* binding */ RESOURCES_KEYS_OPERATOR_LIST,
-/* harmony export */   "RESOURCES_KEYS_TEXT_CONTENT", 0, /* binding */ RESOURCES_KEYS_TEXT_CONTENT
-/* harmony export */ ]);
-
+;
 
 /***/ },
 
@@ -10679,7 +10753,7 @@ class DataBuilder {
     this.#pos = newPos;
   }
 }
-
+;
 
 /***/ },
 
@@ -10893,11 +10967,11 @@ class StreamsSequenceStream extends DecodeStream {
     return baseStreamsBuf.length > 0 ? baseStreamsBuf : null;
   }
 }
-
+;
 
 /***/ },
 
-/***/ 9397
+/***/ 2689
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 
@@ -10981,7 +11055,7 @@ class DatasetReader {
     return first?.nodeName === "value" ? node.children.map(child => decodeString(child.textContent)) : decodeString(node.textContent);
   }
 }
-
+;
 ;// ./src/core/intersector.js
 class SingleIntersector {
   #annotation;
@@ -10991,10 +11065,7 @@ class SingleIntersector {
   maxY = -Infinity;
   #quadPoints = null;
   #text = [];
-  #textExtraCharIds = [];
   #extraChars = [];
-  #extraCharIds = [];
-  #lastExtraCharId = -1;
   #lastIntersectingQuadIndex = -1;
   #canTakeExtraChars = false;
   constructor(annotation) {
@@ -11043,46 +11114,18 @@ class SingleIntersector {
       return false;
     }
     if (this.#extraChars.length > 0) {
-      for (let i = 0, ii = this.#extraChars.length; i < ii; i++) {
-        this.#text.push(this.#extraChars[i]);
-        this.#textExtraCharIds.push(this.#extraCharIds[i]);
+      for (const char of this.#extraChars) {
+        this.#text.push(char);
       }
       this.#extraChars.length = 0;
-      this.#extraCharIds.length = 0;
     }
     this.#text.push(glyph);
-    this.#textExtraCharIds.push(-1);
     this.#canTakeExtraChars = true;
     return true;
   }
-  addExtraChar(char, id) {
+  addExtraChar(char) {
     if (this.#canTakeExtraChars) {
       this.#extraChars.push(char);
-      this.#extraCharIds.push(id);
-      this.#lastExtraCharId = id;
-    }
-  }
-  removeExtraChar(id) {
-    if (id > this.#lastExtraCharId) {
-      return;
-    }
-    const index = this.#extraCharIds.lastIndexOf(id);
-    if (index >= 0) {
-      this.#extraChars.splice(index, 1);
-      this.#extraCharIds.splice(index, 1);
-      return;
-    }
-    const ids = this.#textExtraCharIds;
-    for (let i = ids.length - 1; i >= 0; i--) {
-      const textId = ids[i];
-      if (textId === id) {
-        this.#text.splice(i, 1);
-        ids.splice(i, 1);
-        return;
-      }
-      if (textId >= 0 && textId < id) {
-        return;
-      }
     }
   }
   disableExtraChars() {
@@ -11091,7 +11134,6 @@ class SingleIntersector {
     }
     this.#canTakeExtraChars = false;
     this.#extraChars.length = 0;
-    this.#extraCharIds.length = 0;
   }
   setText() {
     this.#annotation.data.overlaidText = this.#text.join("");
@@ -11101,7 +11143,6 @@ const STEPS = 64;
 class Intersector {
   #intersectors = [];
   #grid = [];
-  #extraCharId = 0;
   #minX;
   #maxX;
   #minY;
@@ -11148,9 +11189,7 @@ class Intersector {
     const j = Math.floor((y - this.#minY) * this.#invYRatio);
     return i + j * STEPS;
   }
-  addGlyph(transform, width, height, glyph) {
-    const x = transform[4] + width / 2;
-    const y = transform[5] + height / 2;
+  addGlyph(x, y, glyph) {
     if (x < this.#minX || y < this.#minY || x > this.#maxX || y > this.#maxY) {
       return;
     }
@@ -11163,15 +11202,8 @@ class Intersector {
     }
   }
   addExtraChar(char) {
-    const id = this.#extraCharId++;
     for (const intersector of this.#intersectors) {
-      intersector.addExtraChar(char, id);
-    }
-    return id;
-  }
-  removeExtraChar(id) {
-    for (const intersector of this.#intersectors) {
-      intersector.removeExtraChar(id);
+      intersector.addExtraChar(char);
     }
   }
   setText() {
@@ -11180,7 +11212,7 @@ class Intersector {
     }
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/parser.js + 10 modules
 var core_parser = __webpack_require__(1440);
 // EXTERNAL MODULE: ./src/core/image_utils.js
@@ -11199,353 +11231,8 @@ var decode_stream = __webpack_require__(4563);
 var string_utils = __webpack_require__(5389);
 // EXTERNAL MODULE: ./src/core/struct_tree.js
 var struct_tree = __webpack_require__(8802);
-// EXTERNAL MODULE: ./src/core/fonts.js + 8 modules
-var fonts = __webpack_require__(837);
-// EXTERNAL MODULE: ./src/core/data_builder.js
-var data_builder = __webpack_require__(9230);
-// EXTERNAL MODULE: ./src/core/opentype_file_builder.js
-var opentype_file_builder = __webpack_require__(615);
-;// ./src/core/text_layer_font.js
-
-
-
-
-const UNITS_PER_EM = 2048;
-const DEFAULT_ASCENT = 0.8;
-const DEFAULT_SPACE_ADVANCE = 250;
-const MAX_ADVANCE = 0xffff * 1000 / UNITS_PER_EM;
-const ZERO_WIDTH_REGEXP = /^[\p{Mn}\p{Default_Ignorable_Code_Point}]$/u;
-const DEBUG_STROKE_WIDTH = 80;
-let nameTable;
-let postTable;
-function createStats() {
-  return {
-    advances: new Map(),
-    ligatures: new Map(),
-    spaceGaps: []
-  };
-}
-function getAscentRatio({
-  ascent,
-  descent,
-  bbox,
-  fontMatrix,
-  isType3Font
-}, heightScaled = false) {
-  const isValid = ratio => ratio > 0.5 && ratio < 0.95;
-  const ratio = ascent / (ascent + Math.abs(descent));
-  if (isValid(ratio)) {
-    return ratio;
-  }
-  if (!bbox) {
-    return DEFAULT_ASCENT;
-  }
-  if (isType3Font && fontMatrix && !heightScaled) {
-    const bounds = util.BBOX_INIT.slice();
-    util.Util.axialAlignedBoundingBox(bbox, fontMatrix, bounds);
-    bbox = bounds;
-  }
-  const [, yMin,, yMax] = bbox;
-  const height = yMax - yMin;
-  if (!(height > 0 && Number.isFinite(height))) {
-    return DEFAULT_ASCENT;
-  }
-  const bboxRatio = yMax / height;
-  if (isType3Font && yMin <= 0 && yMax >= 0) {
-    return bboxRatio;
-  }
-  return isValid(bboxRatio) ? bboxRatio : DEFAULT_ASCENT;
-}
-function addCount(samples, key, advance) {
-  const counts = samples.getOrInsertComputed(key, util.makeMap);
-  counts.set(advance, (counts.get(advance) || 0) + 1);
-}
-function getMostFrequent(counts) {
-  let best = NaN,
-    bestCount = 0;
-  for (const [value, count] of counts) {
-    if (count > bestCount) {
-      best = value;
-      bestCount = count;
-    }
-  }
-  return best;
-}
-function createBoxGlyph(width, yMin, yMax) {
-  const xMax = Math.min(width, 0x7fff);
-  const s = Math.min(DEBUG_STROKE_WIDTH, Math.floor(xMax / 4));
-  if (s === 0) {
-    return null;
-  }
-  const points = [0, yMin, 0, yMax, xMax, yMax, xMax, yMin, s, yMin + s, xMax - s, yMin + s, xMax - s, yMax - s, s, yMax - s];
-  const glyph = new Uint8Array(56);
-  const view = new DataView(glyph.buffer);
-  view.setInt16(0, 2);
-  view.setInt16(4, yMin);
-  view.setInt16(6, xMax);
-  view.setInt16(8, yMax);
-  view.setUint16(10, 3);
-  view.setUint16(12, 7);
-  glyph.fill(0x01, 16, 24);
-  for (let i = 0, x = 0, y = 0; i < 8; i++) {
-    view.setInt16(24 + 2 * i, points[2 * i] - x);
-    view.setInt16(40 + 2 * i, points[2 * i + 1] - y);
-    x = points[2 * i];
-    y = points[2 * i + 1];
-  }
-  return glyph;
-}
-function buildTextLayerFont(advances, ascent, drawBoxes = false, advanceScale = 1) {
-  const hmtxAdvances = [0];
-  const glyphIds = new Map();
-  const charCodeToGlyphId = new Map();
-  let advanceSum = 0,
-    advanceMax = 0,
-    firstChar = 0xffff,
-    lastChar = 0;
-  for (const [codePoint, advance] of advances) {
-    const scaledAdvance = advance / advanceScale;
-    const units = Math.round(scaledAdvance * UNITS_PER_EM / 1000);
-    if (!(scaledAdvance >= 0 && scaledAdvance <= MAX_ADVANCE) || units === 0 && scaledAdvance > 0) {
-      return null;
-    }
-    let glyphId = glyphIds.get(units);
-    if (glyphId === undefined) {
-      glyphId = hmtxAdvances.push(units) - 1;
-      glyphIds.set(units, glyphId);
-      advanceSum += units;
-      advanceMax = Math.max(advanceMax, units);
-    }
-    charCodeToGlyphId.set(codePoint, glyphId);
-    const char = Math.min(codePoint, 0xffff);
-    firstChar = Math.min(firstChar, char);
-    lastChar = Math.max(lastChar, char);
-  }
-  const numGlyphs = hmtxAdvances.length;
-  const avgCharWidth = Math.round(advanceSum / (numGlyphs - 1));
-  const ascender = Math.round(ascent * UNITS_PER_EM);
-  const descender = ascender - UNITS_PER_EM;
-  const builder = new opentype_file_builder.OpenTypeFileBuilder("true");
-  function createTable(tag, length) {
-    const data = new Uint8Array(length);
-    builder.addTable(tag, data);
-    return new DataView(data.buffer);
-  }
-  const head = createTable("head", 54);
-  head.setUint32(0, 0x00010000);
-  head.setUint32(4, 0x00010000);
-  head.setUint32(12, 0x5f0f3cf5);
-  head.setUint16(16, 0x0003);
-  head.setUint16(18, UNITS_PER_EM);
-  head.setInt16(38, descender);
-  head.setInt16(42, ascender);
-  head.setUint16(46, 8);
-  head.setInt16(48, 2);
-  const hhea = createTable("hhea", 36);
-  hhea.setUint32(0, 0x00010000);
-  hhea.setInt16(4, ascender);
-  hhea.setInt16(6, descender);
-  hhea.setUint16(10, advanceMax);
-  hhea.setInt16(18, 1);
-  hhea.setUint16(34, numGlyphs);
-  const maxp = createTable("maxp", 32);
-  maxp.setUint32(0, 0x00010000);
-  maxp.setUint16(4, numGlyphs);
-  maxp.setUint16(14, 2);
-  const os2 = createTable("OS/2", 96);
-  os2.setUint16(0, 4);
-  os2.setInt16(2, Math.min(avgCharWidth, 0x7fff));
-  os2.setUint16(4, 400);
-  os2.setUint16(6, 5);
-  os2.setUint32(58, 0x5044464a, false);
-  os2.setUint16(62, 0xc0);
-  os2.setUint16(64, firstChar);
-  os2.setUint16(66, lastChar);
-  os2.setInt16(68, ascender);
-  os2.setInt16(70, descender);
-  os2.setUint16(74, Math.max(ascender, 1));
-  os2.setUint16(76, -descender);
-  os2.setUint16(92, 0x20);
-  os2.setUint16(94, 1);
-  const hmtx = createTable("hmtx", 4 * numGlyphs);
-  for (let i = 0; i < numGlyphs; i++) {
-    hmtx.setUint16(4 * i, hmtxAdvances[i]);
-  }
-  if (drawBoxes) {
-    const loca = createTable("loca", 4 * (numGlyphs + 1));
-    const glyf = new data_builder.DataBuilder({
-      exactLength: 56 * numGlyphs
-    });
-    for (let i = 0; i < numGlyphs; i++) {
-      const glyph = createBoxGlyph(hmtxAdvances[i], descender, ascender);
-      if (glyph) {
-        glyf.setArray(glyph);
-      }
-      loca.setUint32(4 * (i + 1), glyf.length);
-    }
-    if (!glyf.length) {
-      glyf.skip(1);
-    }
-    const xMax = Math.min(advanceMax, 0x7fff);
-    head.setInt16(40, xMax);
-    head.setInt16(50, 1);
-    hhea.setInt16(16, xMax);
-    maxp.setUint16(6, 8);
-    maxp.setUint16(8, 2);
-    builder.addTable("glyf", glyf.data);
-  } else {
-    builder.addTable("loca", new Uint8Array(2 * (numGlyphs + 1)));
-    builder.addTable("glyf", new Uint8Array(1));
-  }
-  builder.addTable("cmap", (0,fonts.createCmapTable)(charCodeToGlyphId, null, numGlyphs));
-  builder.addTable("name", nameTable ??= (0,fonts.createNameTable)("PDFJSTextLayer"));
-  builder.addTable("post", postTable ??= (0,fonts.createPostTable)({
-    italicAngle: 0
-  }));
-  return builder.toArray();
-}
-class TextLayerFonts {
-  #buildBound = this.#build.bind(this);
-  #chunks = [];
-  #drawBoxes;
-  #heightScaled = new WeakSet();
-  #idFactory;
-  #loadedNames = new Map();
-  #sink;
-  #stats = new Map();
-  desiredSize = Infinity;
-  constructor(sink, idFactory, drawBoxes = false) {
-    this.#sink = sink;
-    this.#idFactory = idFactory;
-    this.#drawBoxes = drawBoxes;
-  }
-  get ready() {
-    return this.#sink.isCancelled ? Promise.reject(new util.AbortException("Text content stream cancelled.")) : Promise.resolve();
-  }
-  enqueue(chunk) {
-    this.#chunks.push({
-      ...chunk
-    });
-  }
-  addFont(loadedName, font, heightScaled = false) {
-    this.#loadedNames.set(loadedName, font);
-    if (heightScaled) {
-      this.#heightScaled.add(font);
-    }
-  }
-  #getStats(font) {
-    return this.#stats.getOrInsertComputed(font, createStats);
-  }
-  addGlyph(font, unicode, advance) {
-    if (!unicode) {
-      return;
-    }
-    const stats = this.#getStats(font);
-    const firstCodePoint = unicode.codePointAt(0);
-    if (unicode.length === (firstCodePoint > 0xffff ? 2 : 1)) {
-      if (firstCodePoint < 0xd800 || firstCodePoint > 0xdfff) {
-        addCount(stats.advances, firstCodePoint, ZERO_WIDTH_REGEXP.test(unicode) ? 0 : advance);
-      }
-      return;
-    }
-    const chars = [];
-    for (const char of unicode) {
-      const codePoint = char.codePointAt(0);
-      if (codePoint >= 0xd800 && codePoint <= 0xdfff) {
-        continue;
-      }
-      if (ZERO_WIDTH_REGEXP.test(char)) {
-        addCount(stats.advances, codePoint, 0);
-      } else {
-        chars.push(char);
-      }
-    }
-    if (chars.length === 1) {
-      addCount(stats.advances, chars[0].codePointAt(0), advance);
-    } else if (chars.length > 1) {
-      addCount(stats.ligatures, chars.join(""), advance);
-    }
-  }
-  addSpaceGap(loadedName, gap) {
-    const font = this.#loadedNames.get(loadedName);
-    if (font && Number.isFinite(gap)) {
-      this.#getStats(font).spaceGaps.push(gap);
-    }
-  }
-  #build(font) {
-    const stats = this.#stats.get(font);
-    if (!stats) {
-      return null;
-    }
-    const advances = new Map();
-    for (const [codePoint, counts] of stats.advances) {
-      advances.set(codePoint, getMostFrequent(counts));
-    }
-    for (const [unicode, counts] of stats.ligatures) {
-      const codePoints = Array.from(unicode, char => char.codePointAt(0));
-      let known = 0,
-        unknown = 0;
-      for (const codePoint of codePoints) {
-        const advance = advances.get(codePoint);
-        if (advance === undefined) {
-          unknown++;
-        } else {
-          known += advance;
-        }
-      }
-      if (!unknown) {
-        continue;
-      }
-      const advance = Math.max(getMostFrequent(counts) - known, 0) / unknown;
-      for (const codePoint of codePoints) {
-        advances.getOrInsert(codePoint, advance);
-      }
-    }
-    if (!advances.has(0x20) && stats.spaceGaps.length > 0) {
-      const gaps = stats.spaceGaps.sort((a, b) => a - b);
-      advances.set(0x20, gaps[gaps.length >> 1]);
-    }
-    let advanceScale = 1;
-    for (const advance of advances.values()) {
-      if (!Number.isFinite(advance)) {
-        return null;
-      }
-      while (advance > MAX_ADVANCE * advanceScale) {
-        advanceScale *= 2;
-      }
-    }
-    advances.getOrInsert(0x20, Math.max(DEFAULT_SPACE_ADVANCE, advanceScale * 1000 / UNITS_PER_EM));
-    const ascent = font.vertical ? 0.5 : getAscentRatio(font, this.#heightScaled.has(font));
-    const data = buildTextLayerFont(advances, ascent, this.#drawBoxes, advanceScale);
-    if (!data) {
-      return null;
-    }
-    return {
-      name: `${this.#idFactory.getDocId()}_t${this.#idFactory.createFontId()}`,
-      data,
-      ascent,
-      advanceScale
-    };
-  }
-  send() {
-    const sink = this.#sink;
-    if (sink.isCancelled) {
-      return;
-    }
-    const fonts = new Map();
-    for (const chunk of this.#chunks) {
-      for (const [loadedName, style] of Object.entries(chunk.styles)) {
-        const font = this.#loadedNames.get(loadedName);
-        const textLayerFont = fonts.getOrInsertComputed(font, this.#buildBound);
-        if (textLayerFont) {
-          style.textLayerFont = textLayerFont;
-        }
-      }
-      sink.enqueue(chunk, chunk.items.length);
-    }
-  }
-}
-
+// EXTERNAL MODULE: ./src/core/text_extraction.js + 1 modules
+var text_extraction = __webpack_require__(3488);
 // EXTERNAL MODULE: ./src/core/wasm_image.js
 var wasm_image = __webpack_require__(5412);
 ;// ./src/core/xref.js
@@ -12306,7 +11993,7 @@ class XRef {
     return this.root;
   }
 }
-
+;
 ;// ./src/core/document.js
 
 
@@ -12749,33 +12436,39 @@ class Page {
   async extractTextContent({
     handler,
     task,
-    includeMarkedContent,
-    disableNormalization,
+    enableMarkedContent,
+    enableNormalization,
     includeTextLayerFonts = false,
-    debugTextLayerFonts = false,
     sink,
     intersector = null
   }) {
     const contentStreamPromise = this.getContentStream();
     const resourcesPromise = this.loadResources(core_utils.RESOURCES_KEYS_TEXT_CONTENT);
-    const langPromise = this.pdfManager.ensureCatalog("lang");
-    const [contentStream,, lang] = await Promise.all([contentStreamPromise, resourcesPromise, langPromise]);
+    const [contentStream,, lang, structTreeRoot] = await Promise.all([contentStreamPromise, resourcesPromise, this.pdfManager.ensureCatalog("lang"), this.pdfManager.ensureCatalog("structTreeRoot")]);
     const resources = await this.#getMergedResources(contentStream.dict, core_utils.RESOURCES_KEYS_TEXT_CONTENT);
     const partialEvaluator = this._createPartialEvaluator(handler);
-    const textLayerFonts = includeTextLayerFonts ? new TextLayerFonts(sink, this._localIdFactory, debugTextLayerFonts) : null;
+    const textExtraction = new text_extraction.TextExtraction(sink, {
+      idFactory: includeTextLayerFonts ? this._localIdFactory : null,
+      buffered: true,
+      debugFonts: this.evaluatorOptions.debugTextLayerFonts,
+      intersector,
+      loadStructActualText: structTreeRoot?.parentTree ? (method, key) => this.pdfManager.ensure(structTreeRoot, method, [key]).catch(reason => {
+        (0,util.warn)(`extractTextContent - ignoring ActualText: "${reason}".`);
+        return null;
+      }) : null
+    });
     await partialEvaluator.getTextContent({
       stream: contentStream,
       task,
       resources,
-      includeMarkedContent,
-      disableNormalization,
-      textLayerFonts,
-      sink: textLayerFonts ?? sink,
+      enableMarkedContent,
+      enableNormalization,
+      sink: textExtraction,
       viewBox: this.view,
       lang,
-      intersector
+      structParents: this.pageDict.get("StructParents")
     });
-    textLayerFonts?.send();
+    textExtraction.send();
   }
   async getStructTree() {
     const structTreeRoot = await this.pdfManager.ensureCatalog("structTreeRoot");
@@ -12827,8 +12520,8 @@ class Page {
       textContentPromises.push(this.extractTextContent({
         handler,
         task,
-        includeMarkedContent: false,
-        disableNormalization: false,
+        enableMarkedContent: false,
+        enableNormalization: false,
         sink: null,
         intersector
       }).then(() => {
@@ -13918,7 +13611,7 @@ class PDFDocument {
     throw new Error("Not implemented: toJSObject");
   }
 }
-
+;
 
 /***/ },
 
@@ -14128,7 +13821,7 @@ async function createImage(bitmap, xref, {
     height
   };
 }
-
+;
 
 /***/ },
 
@@ -14136,6 +13829,12 @@ async function createImage(bitmap, xref, {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   ExpertEncoding: () => (/* binding */ ExpertEncoding),
+/* harmony export */   MacRomanEncoding: () => (/* binding */ MacRomanEncoding),
+/* harmony export */   StandardEncoding: () => (/* binding */ StandardEncoding),
+/* harmony export */   SymbolSetEncoding: () => (/* binding */ SymbolSetEncoding),
+/* harmony export */   WinAnsiEncoding: () => (/* binding */ WinAnsiEncoding),
+/* harmony export */   ZapfDingbatsEncoding: () => (/* binding */ ZapfDingbatsEncoding),
 /* harmony export */   getEncoding: () => (/* binding */ getEncoding)
 /* harmony export */ });
 const ExpertEncoding = ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "space", "exclamsmall", "Hungarumlautsmall", "", "dollaroldstyle", "dollarsuperior", "ampersandsmall", "Acutesmall", "parenleftsuperior", "parenrightsuperior", "twodotenleader", "onedotenleader", "comma", "hyphen", "period", "fraction", "zerooldstyle", "oneoldstyle", "twooldstyle", "threeoldstyle", "fouroldstyle", "fiveoldstyle", "sixoldstyle", "sevenoldstyle", "eightoldstyle", "nineoldstyle", "colon", "semicolon", "commasuperior", "threequartersemdash", "periodsuperior", "questionsmall", "", "asuperior", "bsuperior", "centsuperior", "dsuperior", "esuperior", "", "", "", "isuperior", "", "", "lsuperior", "msuperior", "nsuperior", "osuperior", "", "", "rsuperior", "ssuperior", "tsuperior", "", "ff", "fi", "fl", "ffi", "ffl", "parenleftinferior", "", "parenrightinferior", "Circumflexsmall", "hyphensuperior", "Gravesmall", "Asmall", "Bsmall", "Csmall", "Dsmall", "Esmall", "Fsmall", "Gsmall", "Hsmall", "Ismall", "Jsmall", "Ksmall", "Lsmall", "Msmall", "Nsmall", "Osmall", "Psmall", "Qsmall", "Rsmall", "Ssmall", "Tsmall", "Usmall", "Vsmall", "Wsmall", "Xsmall", "Ysmall", "Zsmall", "colonmonetary", "onefitted", "rupiah", "Tildesmall", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "exclamdownsmall", "centoldstyle", "Lslashsmall", "", "", "Scaronsmall", "Zcaronsmall", "Dieresissmall", "Brevesmall", "Caronsmall", "", "Dotaccentsmall", "", "", "Macronsmall", "", "", "figuredash", "hypheninferior", "", "", "Ogoneksmall", "Ringsmall", "Cedillasmall", "", "", "", "onequarter", "onehalf", "threequarters", "questiondownsmall", "oneeighth", "threeeighths", "fiveeighths", "seveneighths", "onethird", "twothirds", "", "", "zerosuperior", "onesuperior", "twosuperior", "threesuperior", "foursuperior", "fivesuperior", "sixsuperior", "sevensuperior", "eightsuperior", "ninesuperior", "zeroinferior", "oneinferior", "twoinferior", "threeinferior", "fourinferior", "fiveinferior", "sixinferior", "seveninferior", "eightinferior", "nineinferior", "centinferior", "dollarinferior", "periodinferior", "commainferior", "Agravesmall", "Aacutesmall", "Acircumflexsmall", "Atildesmall", "Adieresissmall", "Aringsmall", "AEsmall", "Ccedillasmall", "Egravesmall", "Eacutesmall", "Ecircumflexsmall", "Edieresissmall", "Igravesmall", "Iacutesmall", "Icircumflexsmall", "Idieresissmall", "Ethsmall", "Ntildesmall", "Ogravesmall", "Oacutesmall", "Ocircumflexsmall", "Otildesmall", "Odieresissmall", "OEsmall", "Oslashsmall", "Ugravesmall", "Uacutesmall", "Ucircumflexsmall", "Udieresissmall", "Yacutesmall", "Thornsmall", "Ydieresissmall"];
@@ -14165,16 +13864,7 @@ function getEncoding(encodingName) {
       return null;
   }
 }
-
-/* harmony export */ __webpack_require__.d(__webpack_exports__, [
-/* harmony export */   "ExpertEncoding", 0, /* binding */ ExpertEncoding,
-/* harmony export */   "MacRomanEncoding", 0, /* binding */ MacRomanEncoding,
-/* harmony export */   "StandardEncoding", 0, /* binding */ StandardEncoding,
-/* harmony export */   "SymbolSetEncoding", 0, /* binding */ SymbolSetEncoding,
-/* harmony export */   "WinAnsiEncoding", 0, /* binding */ WinAnsiEncoding,
-/* harmony export */   "ZapfDingbatsEncoding", 0, /* binding */ ZapfDingbatsEncoding
-/* harmony export */ ]);
-
+;
 
 /***/ },
 
@@ -14184,6 +13874,7 @@ function getEncoding(encodingName) {
 
 // EXPORTS
 __webpack_require__.d(__webpack_exports__, {
+  EvalState: () => (/* binding */ EvalState),
   EvaluatorPreprocessor: () => (/* binding */ EvaluatorPreprocessor),
   PartialEvaluator: () => (/* binding */ PartialEvaluator)
 });
@@ -14445,7 +14136,7 @@ class BinaryCMapReader {
     return useCMap ? extend(useCMap) : cMap;
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/char_code_map.js
 var char_code_map = /*#__PURE__*/__webpack_require__(6457);
 // EXTERNAL MODULE: ./src/core/parser.js + 10 modules
@@ -14872,29 +14563,29 @@ class CMapFactory {
     throw new Error("Encoding required.");
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/fonts_utils.js
 var fonts_utils = __webpack_require__(720);
 // EXTERNAL MODULE: ./src/core/wasm_loader.js
 var wasm_loader = __webpack_require__(3070);
 // EXTERNAL MODULE: ./src/core/fonts.js + 8 modules
 var fonts = __webpack_require__(837);
-// EXTERNAL MODULE: ./src/core/encodings.js
-var encodings = /*#__PURE__*/__webpack_require__(8294);
-// EXTERNAL MODULE: ./src/core/standard_fonts.js
-var standard_fonts = __webpack_require__(8262);
 // EXTERNAL MODULE: ./src/core/pattern.js
 var core_pattern = __webpack_require__(918);
+// EXTERNAL MODULE: ./src/core/encodings.js
+var encodings = /*#__PURE__*/__webpack_require__(8294);
+// EXTERNAL MODULE: ./src/core/evaluator_utils.js
+var evaluator_utils = __webpack_require__(5275);
+// EXTERNAL MODULE: ./src/core/standard_fonts.js
+var standard_fonts = __webpack_require__(8262);
 // EXTERNAL MODULE: ./src/core/to_unicode_map.js
 var to_unicode_map = __webpack_require__(2346);
 // EXTERNAL MODULE: ./src/core/function.js
 var core_function = __webpack_require__(4950);
 // EXTERNAL MODULE: ./src/core/image_utils.js
 var image_utils = __webpack_require__(4907);
-// EXTERNAL MODULE: ./src/core/evaluator_utils.js
-var evaluator_utils = __webpack_require__(5275);
-// EXTERNAL MODULE: ./src/core/bidi.js + 1 modules
-var bidi = __webpack_require__(3362);
+// EXTERNAL MODULE: ./src/core/text_extraction.js + 1 modules
+var text_extraction = __webpack_require__(3488);
 // EXTERNAL MODULE: ./src/core/colorspace.js
 var colorspace = __webpack_require__(3069);
 // EXTERNAL MODULE: ./src/core/colorspace_utils.js + 1 modules
@@ -15259,7 +14950,7 @@ function getFontSubstitution(systemFontCache, idFactory, baseFontName, standardF
   systemFontCache.set(key, substitutionInfo);
   return substitutionInfo;
 }
-
+;
 // EXTERNAL MODULE: ./src/core/glyphlist.js
 var glyphlist = __webpack_require__(8270);
 // EXTERNAL MODULE: ./src/core/metrics.js
@@ -15712,14 +15403,14 @@ async function __wbg_init(module_or_path) {
   } = await __wbg_load(await module_or_path, imports);
   return __wbg_finalize_init(instance, module);
 }
-
+;
 function initJs(instantiate) {
   if (wasm !== undefined) return wasm;
   return __wbg_finalize_init({
     exports: instantiate(__wbg_get_imports())
   }, undefined);
 }
-
+;
 ;// ./src/core/hellbox.js
 
 
@@ -15863,7 +15554,7 @@ class Hellbox {
     }
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/shared/murmurhash3.js
 var murmurhash3 = /*#__PURE__*/__webpack_require__(7651);
 // EXTERNAL MODULE: ./src/core/image.js
@@ -15909,6 +15600,7 @@ const DefaultPartialEvaluatorOptions = Object.freeze({
   isImageDecoderSupported: false,
   canvasMaxAreaInBytes: -1,
   fontExtraProperties: false,
+  debugTextLayerFonts: false,
   useSystemFonts: true,
   useWasm: true,
   useWorkerFetch: true,
@@ -15922,7 +15614,7 @@ const PatternType = {
   TILING: 1,
   SHADING: 2
 };
-const TEXT_CHUNK_BATCH_SIZE = 10;
+const NO_TEXT_RISE = Object.freeze([0, 0]);
 const deferred = Promise.resolve();
 const argIsDict = arg => arg instanceof primitives.Dict;
 function normalizeBlendMode(value, parsingArray = false) {
@@ -16220,6 +15912,9 @@ class PartialEvaluator {
       newOpList = operatorList;
       operatorList.addOp(util.OPS.paintFormXObjectBegin, args);
     }
+    if (matrix) {
+      initialState.ctm = util.Util.transform(initialState.ctm, matrix);
+    }
     await this.getOperatorList({
       stream: xobj,
       task,
@@ -16448,7 +16143,7 @@ class PartialEvaluator {
       }
     }
   }
-  async #createTransferMap(fn) {
+  async _createTransferMap(fn) {
     const transferFn = await this._pdfFunctionFactory.create(fn),
       tmp = new Float32Array(1);
     return Uint8Array.from({
@@ -16467,7 +16162,7 @@ class PartialEvaluator {
     };
     const transferObj = smask.get("TR");
     if ((0,core_function.isPDFFunction)(transferObj)) {
-      smaskOptions.transferMap = await this.#createTransferMap(transferObj);
+      smaskOptions.transferMap = await this._createTransferMap(transferObj);
     }
     return this.buildFormXObject(resources, smaskContent, smaskOptions, operatorList, task, stateManager.state.clone({
       newPath: true
@@ -16494,7 +16189,7 @@ class PartialEvaluator {
       } else if (!(0,core_function.isPDFFunction)(transferObj)) {
         return null;
       }
-      transferMaps.push(await this.#createTransferMap(transferObj));
+      transferMaps.push(await this._createTransferMap(transferObj));
       numEffectfulFns++;
     }
     if (!(numFns === 1 || numFns === 4)) {
@@ -16505,8 +16200,11 @@ class PartialEvaluator {
     }
     return transferMaps;
   }
-  handleTilingType(fn, color, resources, pattern, patternDict, operatorList, task, localTilingPatternCache, seenRefs) {
+  handleTilingType(fn, color, resources, pattern, patternDict, operatorList, task, localTilingPatternCache, seenRefs, baseTransform) {
     const tilingOpList = new operator_list.CheckedOperatorList();
+    const matrix = (0,core_utils.lookupMatrix)(patternDict.getArray("Matrix"), null);
+    const initialState = new EvalState();
+    initialState.ctm = matrix ? util.Util.transform(baseTransform, matrix) : baseTransform;
     const patternResources = primitives.Dict.merge({
       xref: this.xref,
       dictArray: [patternDict.get("Resources"), resources]
@@ -16516,6 +16214,7 @@ class PartialEvaluator {
       task,
       resources: patternResources,
       operatorList: tilingOpList,
+      initialState,
       prevRefs: seenRefs
     }).then(function () {
       const operatorListIR = tilingOpList.getIR();
@@ -16893,33 +16592,43 @@ class PartialEvaluator {
     shading,
     resources,
     localColorSpaceCache,
-    localShadingPatternCache
+    localShadingPatternCache,
+    transform
   }) {
-    let id = localShadingPatternCache.get(shading);
-    if (id) {
-      return id;
+    const cached = localShadingPatternCache.get(shading);
+    if (typeof cached === "string") {
+      return cached;
     }
-    let patternIR;
     try {
-      const shadingFill = await core_pattern.Pattern.parseShading(shading, this.xref, resources, this._pdfFunctionFactory, this.globalColorSpaceCache, localColorSpaceCache);
-      patternIR = shadingFill.getIR();
+      const parsed = cached?.parsed ?? (await core_pattern.Pattern.parseShading(shading, this.xref, resources, this._pdfFunctionFactory, this.globalColorSpaceCache, localColorSpaceCache));
+      if (!(parsed instanceof core_pattern.FunctionBasedShading)) {
+        const id = this._sendShadingPattern(parsed.getIR());
+        localShadingPatternCache.set(shading, id);
+        return id;
+      }
+      const entry = cached ?? {
+        parsed,
+        ids: new Map()
+      };
+      const grid = parsed.getSamplingGrid(transform);
+      const id = entry.ids.getOrInsertComputed(grid.join(","), () => this._sendShadingPattern(parsed.getIR(grid)));
+      localShadingPatternCache.set(shading, entry);
+      return id;
     } catch (reason) {
       if (reason instanceof util.AbortException) {
         return null;
       }
       if (this.options.ignoreErrors) {
         (0,util.warn)(`parseShading - ignoring shading: "${reason}".`);
-        localShadingPatternCache.set(shading, null);
         return null;
       }
       throw reason;
     }
-    id = `pattern_${this.idFactory.createObjId()}`;
+  }
+  _sendShadingPattern(patternIR) {
+    let id = `pattern_${this.idFactory.createObjId()}`;
     if (this.parsingType3Font) {
       id = `${this.idFactory.getDocId()}_type3_${id}`;
-    }
-    localShadingPatternCache.set(shading, id);
-    if (this.parsingType3Font) {
       const buffer = (0,obj_bin_transform_core.compilePatternInfo)(patternIR);
       this.handler.send("commonobj", [id, "Pattern", buffer], [buffer]);
     } else {
@@ -16927,7 +16636,7 @@ class PartialEvaluator {
     }
     return id;
   }
-  async handleColorN(operatorList, fn, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs) {
+  async handleColorN(operatorList, fn, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs, baseTransform) {
     const patternName = args.pop();
     if (patternName instanceof primitives.Name) {
       const rawPattern = patterns.getRaw(patternName.name);
@@ -16946,17 +16655,18 @@ class PartialEvaluator {
         const typeNum = dict.get("PatternType");
         if (typeNum === PatternType.TILING) {
           const color = cs.base ? cs.base.getRgbHex(args, 0) : null;
-          return this.handleTilingType(fn, color, resources, pattern, dict, operatorList, task, localTilingPatternCache, seenRefs);
+          return this.handleTilingType(fn, color, resources, pattern, dict, operatorList, task, localTilingPatternCache, seenRefs, baseTransform);
         } else if (typeNum === PatternType.SHADING) {
           const shading = dict.get("Shading");
+          const matrix = (0,core_utils.lookupMatrix)(dict.getArray("Matrix"), null);
           const objId = await this.parseShading({
             shading,
             resources,
             localColorSpaceCache,
-            localShadingPatternCache
+            localShadingPatternCache,
+            transform: matrix ? util.Util.transform(baseTransform, matrix) : baseTransform
           });
           if (objId) {
-            const matrix = (0,core_utils.lookupMatrix)(dict.getArray("Matrix"), null);
             operatorList.addOp(fn, ["Shading", objId, matrix]);
           }
           return undefined;
@@ -17006,6 +16716,7 @@ class PartialEvaluator {
     const localShadingPatternCache = new Map();
     const xobjs = resources.get("XObject") || primitives.Dict.empty;
     const patterns = resources.get("Pattern") || primitives.Dict.empty;
+    const baseTransform = initialState.ctm;
     const stateManager = new StateManager(initialState);
     const preprocessor = new EvaluatorPreprocessor(stream, xref, stateManager);
     const timeSlotManager = new TimeSlotManager();
@@ -17282,55 +16993,29 @@ class PartialEvaluator {
             args = [colorspace_utils.ColorSpaceUtils.rgb.getRgbHex(args, 0)];
             break;
           case util.OPS.setFillColorN:
-            cs = stateManager.state.patternFillColorSpace;
-            if (!cs) {
-              if ((0,core_utils.isNumberArray)(args, null)) {
-                args = [colorspace_utils.ColorSpaceUtils.gray.getRgbHex(args, 0)];
-                fn = util.OPS.setFillRGBColor;
-                break;
-              }
-              args = [];
-              fn = util.OPS.setFillTransparent;
-              break;
-            }
-            if (cs.name === "Pattern") {
-              if (!Array.isArray(args)) {
-                continue;
-              }
-              next(self.handleColorN(operatorList, util.OPS.setFillColorN, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs));
-              return;
-            }
-            if (!(0,core_utils.isNumberArray)(args, null)) {
-              continue;
-            }
-            args = [cs.getRgbHex(args, 0)];
-            fn = util.OPS.setFillRGBColor;
-            break;
           case util.OPS.setStrokeColorN:
-            cs = stateManager.state.patternStrokeColorSpace;
-            if (!cs) {
-              if ((0,core_utils.isNumberArray)(args, null)) {
-                args = [colorspace_utils.ColorSpaceUtils.gray.getRgbHex(args, 0)];
-                fn = util.OPS.setStrokeRGBColor;
-                break;
+            {
+              const isFill = fn === util.OPS.setFillColorN;
+              const rgbOp = isFill ? util.OPS.setFillRGBColor : util.OPS.setStrokeRGBColor;
+              cs = isFill ? stateManager.state.patternFillColorSpace : stateManager.state.patternStrokeColorSpace;
+              if (cs?.name === "Pattern") {
+                if (!Array.isArray(args)) {
+                  continue;
+                }
+                next(self.handleColorN(operatorList, fn, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs, baseTransform));
+                return;
               }
-              args = [];
-              fn = util.OPS.setStrokeTransparent;
-              break;
-            }
-            if (cs.name === "Pattern") {
-              if (!Array.isArray(args)) {
+              if ((0,core_utils.isNumberArray)(args, null)) {
+                args = [(cs ?? colorspace_utils.ColorSpaceUtils.gray).getRgbHex(args, 0)];
+                fn = rgbOp;
+              } else if (!cs) {
+                args = [];
+                fn = isFill ? util.OPS.setFillTransparent : util.OPS.setStrokeTransparent;
+              } else {
                 continue;
               }
-              next(self.handleColorN(operatorList, util.OPS.setStrokeColorN, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs));
-              return;
+              break;
             }
-            if (!(0,core_utils.isNumberArray)(args, null)) {
-              continue;
-            }
-            args = [cs.getRgbHex(args, 0)];
-            fn = util.OPS.setStrokeRGBColor;
-            break;
           case util.OPS.shadingFill:
             let shading;
             try {
@@ -17356,7 +17041,8 @@ class PartialEvaluator {
               shading,
               resources,
               localColorSpaceCache,
-              localShadingPatternCache
+              localShadingPatternCache,
+              transform: stateManager.state.ctm
             }).then(patternId => {
               if (patternId) {
                 operatorList.addOp(util.OPS.shadingFill, [patternId]);
@@ -17557,17 +17243,18 @@ class PartialEvaluator {
     task,
     resources,
     stateManager = null,
-    includeMarkedContent = false,
+    enableMarkedContent = true,
     sink,
     seenStyles = new Set(),
     viewBox,
     lang = null,
-    disableNormalization = false,
-    textLayerFonts = null,
+    enableNormalization = true,
     keepWhiteSpace = false,
     prevRefs = null,
-    intersector = null,
-    markedContentScope = ""
+    markedContentScope = "",
+    structParents = null,
+    structParent = null,
+    structActualTexts = null
   }) {
     if (stream.isAsync) {
       const bytes = await stream.asyncGetBytes();
@@ -17575,7 +17262,7 @@ class PartialEvaluator {
         stream = new core_stream.Stream(bytes, 0, bytes.length, stream.dict);
       }
     }
-    sink ??= (0,evaluator_utils.textSinkWrapper)(null);
+    const textExtraction = sink instanceof text_extraction.TextExtraction ? sink : new text_extraction.TextExtraction(sink ?? null);
     const objId = stream.dict?.objId;
     const seenRefs = new primitives.RefSet(prevRefs);
     if (objId) {
@@ -17584,67 +17271,25 @@ class PartialEvaluator {
       }
       seenRefs.put(objId);
     }
+    const {
+      loadStructActualText
+    } = textExtraction;
+    if (loadStructActualText && Number.isInteger(structParents)) {
+      structActualTexts = await loadStructActualText("getActualTexts", structParents);
+    }
+    const itemActualText = loadStructActualText && Number.isInteger(structParent) ? await loadStructActualText("getActualText", structParent) : null;
     resources ||= primitives.Dict.empty;
     stateManager ||= new StateManager(new TextState());
     let markedContentLevel = 0;
     let textMarkedContentLevel = null;
+    let actualText = textExtraction.createActualText(itemActualText?.text, 0, enableNormalization, itemActualText);
     const textContent = {
       items: [],
       styles: Object.create(null),
       lang
     };
-    const textContentItem = {
-      initialized: false,
-      str: [],
-      totalWidth: 0,
-      totalHeight: 0,
-      width: 0,
-      height: 0,
-      vertical: false,
-      prevTransform: null,
-      prevGlyphWidth: 0,
-      prevTextRise: 0,
-      textAdvanceScale: 0,
-      spaceInFlowMin: 0,
-      spaceInFlowMax: 0,
-      trackingSpaceMin: Infinity,
-      useCharWidthThreshold: false,
-      wideSpaceMax: Infinity,
-      minAdvance: Infinity,
-      pendingSpaceIndex: -1,
-      pendingSpaceAdvance: 0,
-      pendingSpaceExtraCharId: -1,
-      negativeSpaceMax: -Infinity,
-      notASpace: -Infinity,
-      transform: null,
-      fontName: null,
-      hasEOL: false
-    };
-    const twoLastChars = [" ", " "];
-    let twoLastCharsPos = 0;
-    function saveLastChar(char) {
-      const nextPos = (twoLastCharsPos + 1) % 2;
-      const ret = twoLastChars[twoLastCharsPos] !== " " && twoLastChars[nextPos] === " ";
-      twoLastChars[twoLastCharsPos] = char;
-      twoLastCharsPos = nextPos;
-      return !keepWhiteSpace && ret;
-    }
-    function shouldAddWhitepsace() {
-      return !keepWhiteSpace && twoLastChars[twoLastCharsPos] !== " " && twoLastChars[(twoLastCharsPos + 1) % 2] === " ";
-    }
-    function resetLastChars() {
-      twoLastChars[0] = twoLastChars[1] = " ";
-      twoLastCharsPos = 0;
-    }
-    const TRACKING_SPACE_FACTOR = 0.102;
-    const NOT_A_SPACE_FACTOR = 0.03;
-    const MAX_SPACE_WIDTH_FACTOR = 1 / 3;
-    const NEGATIVE_SPACE_FACTOR = -0.2;
-    const SPACE_IN_FLOW_MAX_FACTOR = 0.6;
-    const WIDE_SPACE_MULT = 1.3;
-    const WIDE_SPACE_MAX_FACTOR = 0.4;
-    const CHAR_WIDTH_SPACE_FACTOR = 0.25;
-    const VERTICAL_SHIFT_RATIO = 0.25;
+    const textRuns = new text_extraction.TextRuns(item => textContent.items.push(item));
+    const textLayerFonts = textExtraction.fonts;
     const self = this;
     const xref = this.xref;
     const showSpacedTextBuffer = [];
@@ -17653,50 +17298,8 @@ class PartialEvaluator {
     const emptyGStateCache = new image_utils.LocalGStateCache();
     const preprocessor = new EvaluatorPreprocessor(stream, xref, stateManager);
     let textState;
-    let {
-      font: currentFont,
-      fontName: currentFontName,
-      fontSize: currentFontSize
-    } = stateManager.state;
     const textSpaceMatrix = new Float32Array(6);
     const glyphTransform = new Float32Array(6);
-    let lastFakeSpaceExtraCharId = -1;
-    let hScaleChanged = false;
-    function unmirrorTransform(transform, width) {
-      const a = transform[0];
-      const b = transform[1];
-      const c = transform[2];
-      const d = transform[3];
-      if (a * d - b * c >= 0 || d <= 0) {
-        return false;
-      }
-      const scale = width / Math.hypot(a, b);
-      transform[0] = -a;
-      transform[1] = -b;
-      transform[4] += a * scale;
-      transform[5] += b * scale;
-      return true;
-    }
-    function pushWhitespace({
-      width = 0,
-      height = 0,
-      fontName = textContentItem.fontName
-    }) {
-      intersector?.addExtraChar(" ");
-      const transform = textContentItem.prevTransform.slice();
-      if (width) {
-        unmirrorTransform(transform, width);
-      }
-      textContent.items.push({
-        str: " ",
-        dir: "ltr",
-        width,
-        height,
-        transform,
-        fontName,
-        hasEOL: false
-      });
-    }
     function getType3HeightScale() {
       const {
         font,
@@ -17718,10 +17321,7 @@ class PartialEvaluator {
       util.Util.transform(textState.textMatrix, textSpaceMatrix, result);
       return util.Util.transform(textState.ctm, result, result);
     }
-    function ensureTextContentItem() {
-      if (textContentItem.initialized) {
-        return textContentItem;
-      }
+    function ensureTextStyle() {
       const {
         font,
         loadedName
@@ -17739,565 +17339,151 @@ class PartialEvaluator {
           style.fontSubstitution = font.systemFontInfo.css;
           style.fontSubstitutionLoadedName = font.systemFontInfo.loadedName;
         }
-        textLayerFonts?.addFont(loadedName, font, getType3HeightScale() !== 1);
+        textExtraction.addFont(loadedName, font, getType3HeightScale() !== 1);
       }
-      textContentItem.fontName = loadedName;
-      const trm = textContentItem.transform = getCurrentTextTransform();
-      if (!font.vertical) {
-        textContentItem.width = textContentItem.totalWidth = 0;
-        textContentItem.height = textContentItem.totalHeight = Math.hypot(trm[2], trm[3]);
-        textContentItem.vertical = false;
-      } else {
-        textContentItem.width = textContentItem.totalWidth = Math.hypot(trm[0], trm[1]);
-        textContentItem.height = textContentItem.totalHeight = 0;
-        textContentItem.vertical = true;
-      }
-      const scaleLineX = Math.hypot(textState.textLineMatrix[0], textState.textLineMatrix[1]);
-      const scaleCtmX = Math.hypot(textState.ctm[0], textState.ctm[1]);
-      textContentItem.textAdvanceScale = scaleCtmX * scaleLineX;
-      const {
-        fontSize
-      } = textState;
-      let trackingFactor = TRACKING_SPACE_FACTOR;
-      if (!font.isType3Font) {
-        const spaceEm = font.spaceWidth / 1000;
-        if (spaceEm > 0 && spaceEm <= MAX_SPACE_WIDTH_FACTOR) {
-          trackingFactor = Math.max(0.5 * spaceEm, TRACKING_SPACE_FACTOR);
-        }
-      }
-      textContentItem.trackingSpaceMin = fontSize * trackingFactor;
-      textContentItem.useCharWidthThreshold = font.isType3Font;
-      textContentItem.spaceInFlowMin = fontSize * trackingFactor;
-      textContentItem.wideSpaceMax = fontSize * WIDE_SPACE_MAX_FACTOR;
-      resetAdaptiveSpacing();
-      textContentItem.notASpace = fontSize * NOT_A_SPACE_FACTOR;
-      textContentItem.negativeSpaceMax = fontSize * NEGATIVE_SPACE_FACTOR;
-      textContentItem.spaceInFlowMax = fontSize * SPACE_IN_FLOW_MAX_FACTOR;
-      textContentItem.hasEOL = false;
-      textContentItem.initialized = true;
-      return textContentItem;
     }
-    function updateAdvanceScale() {
-      if (!textContentItem.initialized) {
-        return;
+    function handleSetFont(fontName, fontRef, fontSize) {
+      textState.fontSize = fontSize;
+      const fontPromise = self.loadFont(fontName, fontRef, resources, task, null, null, seenRefs);
+      if (fontPromise === textState.fontPromise) {
+        return null;
       }
-      const scaleLineX = Math.hypot(textState.textLineMatrix[0], textState.textLineMatrix[1]);
-      const scaleCtmX = Math.hypot(textState.ctm[0], textState.ctm[1]);
-      const scaleFactor = scaleCtmX * scaleLineX;
-      if (scaleFactor === textContentItem.textAdvanceScale) {
-        return;
-      }
-      if (!textContentItem.vertical) {
-        textContentItem.totalWidth += textContentItem.width * textContentItem.textAdvanceScale;
-        textContentItem.width = 0;
-      } else {
-        textContentItem.totalHeight += textContentItem.height * textContentItem.textAdvanceScale;
-        textContentItem.height = 0;
-      }
-      textContentItem.textAdvanceScale = scaleFactor;
-    }
-    function runBidiTransform(textChunk) {
-      const {
-        str,
-        transform,
-        vertical
-      } = textChunk;
-      const width = Math.abs(textChunk.totalWidth);
-      const unmirrored = !vertical && unmirrorTransform(transform, width);
-      if (unmirrored) {
-        str.reverse();
-      }
-      const bidiResult = (0,bidi.bidi)(str, -1, vertical, textLayerFonts ? (glyph, unicode) => {
-        glyph.unicode = unicode;
-      } : null);
-      if (textLayerFonts) {
-        if (unmirrored) {
-          str.reverse();
-        }
-        for (const {
-          font,
-          unicode,
-          advance
-        } of str) {
-          if (font) {
-            textLayerFonts.addGlyph(font, unicode, advance);
-          }
-        }
-      }
-      return {
-        str: bidiResult.str,
-        dir: bidiResult.dir,
-        width,
-        height: Math.abs(textChunk.totalHeight),
-        transform,
-        fontName: textChunk.fontName,
-        hasEOL: textChunk.hasEOL
-      };
-    }
-    async function handleSetFont(fontName, fontRef) {
-      const translated = await self.loadFont(fontName, fontRef, resources, task, null, null, seenRefs);
-      textState.loadedName = translated.loadedName;
-      textState.font = translated.font;
-      textState.fontMatrix = translated.font.fontMatrix || util.FONT_IDENTITY_MATRIX;
-    }
-    function getTrackingSpaceMin(glyphWidth) {
-      if (textContentItem.useCharWidthThreshold && glyphWidth) {
-        const width = Math.abs(glyphWidth * textState.textHScale);
-        return Math.sign(textState.fontSize) * Math.min(width, Math.abs(textContentItem.prevGlyphWidth) || width) * CHAR_WIDTH_SPACE_FACTOR;
-      }
-      return textContentItem.trackingSpaceMin;
-    }
-    function getSpaceThreshold(trackingSpaceMin) {
-      const {
-        minAdvance,
-        wideSpaceMax
-      } = textContentItem;
-      if (minAdvance > trackingSpaceMin && minAdvance < WIDE_SPACE_MULT * trackingSpaceMin) {
-        return Math.min(WIDE_SPACE_MULT * minAdvance, wideSpaceMax);
-      }
-      return trackingSpaceMin;
-    }
-    function resetAdaptiveSpacing() {
-      textContentItem.minAdvance = Infinity;
-      textContentItem.pendingSpaceIndex = -1;
-      textContentItem.pendingSpaceAdvance = 0;
-      textContentItem.pendingSpaceExtraCharId = -1;
+      return fontPromise.then(({
+        loadedName,
+        font
+      }) => {
+        textState.fontPromise = fontPromise;
+        textState.loadedName = loadedName;
+        textState.font = font;
+        textState.fontMatrix = font.fontMatrix || util.FONT_IDENTITY_MATRIX;
+      });
     }
     function resetTextMatrix() {
       textState.setTextMatrix(textState.textLineMatrix);
-      hScaleChanged = false;
-      resetAdaptiveSpacing();
+      textRuns.resetTracking();
     }
     function moveText(x, y) {
       textState.translateTextLineMatrix(x, y);
       resetTextMatrix();
     }
-    function recordPendingSpace(advance, textOrientation) {
-      if (textContentItem.useCharWidthThreshold || textContentItem.minAdvance < Infinity) {
-        return;
+    function advanceTextMatrix(distance, vertical) {
+      if (vertical) {
+        textState.translateTextMatrix(0, -distance);
+      } else {
+        textState.translateTextMatrix(distance * textState.textHScale, 0);
       }
-      textContentItem.pendingSpaceIndex = textContentItem.str.length - 1;
-      textContentItem.pendingSpaceAdvance = textOrientation * advance;
-      textContentItem.pendingSpaceExtraCharId = lastFakeSpaceExtraCharId;
     }
-    function resolvePendingSpace(advance, textOrientation, trackingSpaceMin, spaceThreshold, hasWhitespace) {
-      if (textContentItem.pendingSpaceIndex < 0) {
-        return;
-      }
+    function getTextRiseOffset(transform) {
       const {
-        pendingSpaceAdvance
-      } = textContentItem;
-      const forwardAdvance = textOrientation * advance;
-      const baseline = Math.min(pendingSpaceAdvance, forwardAdvance);
-      if (!hasWhitespace && baseline > trackingSpaceMin / WIDE_SPACE_MULT && forwardAdvance <= spaceThreshold && pendingSpaceAdvance <= spaceThreshold) {
-        textContentItem.str.splice(textContentItem.pendingSpaceIndex, 1);
-        if (textContentItem.pendingSpaceExtraCharId >= 0) {
-          intersector?.removeExtraChar(textContentItem.pendingSpaceExtraCharId);
-        }
+        fontSize,
+        textRise
+      } = textState;
+      if (!textRise) {
+        return NO_TEXT_RISE;
       }
-      textContentItem.pendingSpaceIndex = -1;
-      textContentItem.pendingSpaceExtraCharId = -1;
+      const scale = textRise / (fontSize * getType3HeightScale());
+      return [transform[2] * scale, transform[3] * scale];
     }
-    function recordMinAdvance(advance, textOrientation, trackingSpaceMin) {
-      if (textContentItem.useCharWidthThreshold) {
-        return;
-      }
-      const forwardAdvance = textOrientation * advance;
-      if (forwardAdvance > trackingSpaceMin && forwardAdvance < textContentItem.minAdvance) {
-        textContentItem.minAdvance = forwardAdvance;
-      }
-    }
-    function compareWithLastPosition(glyphWidth) {
-      const currentTransform = getCurrentTextTransform(glyphTransform);
-      let posX = currentTransform[4];
-      let posY = currentTransform[5];
-      if (textState.font?.vertical) {
-        if (posX < viewBox[0] || posX > viewBox[2] || posY + glyphWidth < viewBox[1] || posY > viewBox[3]) {
-          return false;
-        }
-      } else if (posX + glyphWidth < viewBox[0] || posX > viewBox[2] || posY < viewBox[1] || posY > viewBox[3]) {
-        return false;
-      }
+    function buildTextRun(chars, extraSpacing) {
       const {
-        prevTransform
-      } = textContentItem;
-      if (!textState.font || !prevTransform) {
-        return true;
-      }
-      let lastPosX = prevTransform[4];
-      let lastPosY = prevTransform[5];
-      if (lastPosX === posX && lastPosY === posY) {
-        textContentItem.minAdvance = Infinity;
-        return true;
-      }
-      let rotate = -1;
-      if (currentTransform[0] && currentTransform[1] === 0 && currentTransform[2] === 0) {
-        rotate = currentTransform[0] > 0 ? 0 : 180;
-      } else if (currentTransform[1] && currentTransform[0] === 0 && currentTransform[3] === 0) {
-        rotate = currentTransform[1] > 0 ? 90 : 270;
-      }
-      const x = posX;
-      const lastX = lastPosX;
-      switch (rotate) {
-        case 0:
-          break;
-        case 90:
-          posX = posY;
-          posY = x;
-          lastPosX = lastPosY;
-          lastPosY = lastX;
-          break;
-        case 180:
-          posX = -posX;
-          posY = -posY;
-          lastPosX = -lastPosX;
-          lastPosY = -lastPosY;
-          break;
-        case 270:
-          posX = -posY;
-          posY = -x;
-          lastPosX = -lastPosY;
-          lastPosY = -lastX;
-          break;
-        default:
-          {
-            const scale = Math.hypot(currentTransform[0], currentTransform[1]);
-            posX = (currentTransform[0] * x + currentTransform[1] * posY) / scale;
-            posY = (currentTransform[2] * x + currentTransform[3] * posY) / scale;
-            const lastScale = Math.hypot(prevTransform[0], prevTransform[1]);
-            lastPosX = (prevTransform[0] * lastX + prevTransform[1] * lastPosY) / lastScale;
-            lastPosY = (prevTransform[2] * lastX + prevTransform[3] * lastPosY) / lastScale;
-          }
-      }
-      if (textState.font.vertical) {
-        const advanceY = (lastPosY - posY) / textContentItem.textAdvanceScale;
-        const advanceX = posX - lastPosX;
-        const textOrientation = Math.sign(textContentItem.height || textContentItem.totalHeight);
-        if (advanceY < textOrientation * textContentItem.negativeSpaceMax) {
-          if (Math.abs(advanceX) > 0.5 * textContentItem.width) {
-            appendEOL();
-            return true;
-          }
-          resetLastChars();
-          flushTextContentItem();
-          return true;
-        }
-        if (Math.abs(advanceX) > textContentItem.width) {
-          appendEOL();
-          return true;
-        }
-        if (advanceY <= textOrientation * textContentItem.notASpace) {
-          resetLastChars();
-          textContentItem.minAdvance = Infinity;
-        }
-        const trackingSpaceMin = getTrackingSpaceMin(glyphWidth);
-        const spaceThreshold = getSpaceThreshold(trackingSpaceMin);
-        const hasWhitespace = shouldAddWhitepsace();
-        resolvePendingSpace(advanceY, textOrientation, trackingSpaceMin, spaceThreshold, hasWhitespace);
-        if (advanceY <= textOrientation * spaceThreshold) {
-          if (shouldAddWhitepsace()) {
-            resetLastChars();
-            flushTextContentItem();
-            pushWhitespace({
-              height: Math.abs(advanceY)
-            });
-          } else {
-            textContentItem.height += advanceY;
-          }
-        } else if (!addFakeSpaces(advanceY, currentTransform, textOrientation)) {
-          if (textContentItem.str.length === 0) {
-            resetLastChars();
-            pushWhitespace({
-              height: Math.abs(advanceY)
-            });
-          } else {
-            textContentItem.height += advanceY;
-            if (!hasWhitespace) {
-              recordPendingSpace(advanceY, textOrientation);
-            }
-          }
-        }
-        if (!hasWhitespace) {
-          recordMinAdvance(advanceY, textOrientation, trackingSpaceMin);
-        }
-        if (Math.abs(advanceX) > textContentItem.width * VERTICAL_SHIFT_RATIO) {
-          flushTextContentItem();
-        }
-        return true;
-      }
-      const advanceX = (posX - lastPosX) / textContentItem.textAdvanceScale;
-      const advanceY = posY - lastPosY;
-      const textOrientation = Math.sign(textContentItem.width || textContentItem.totalWidth);
-      if (advanceX < textOrientation * textContentItem.negativeSpaceMax) {
-        if (Math.abs(advanceY) > 0.5 * textContentItem.height) {
-          appendEOL();
-          return true;
-        }
-        resetLastChars();
-        flushTextContentItem();
-        return true;
-      }
-      const textRiseDelta = textState.textRise - textContentItem.prevTextRise;
-      const advanceYCorrected = textRiseDelta === 0 ? advanceY : advanceY - currentTransform[3] / textState.fontSize * textRiseDelta;
-      if (Math.abs(advanceYCorrected) > textContentItem.height) {
-        appendEOL();
-        return true;
-      }
-      if (advanceX <= textOrientation * textContentItem.notASpace) {
-        resetLastChars();
-        textContentItem.minAdvance = Infinity;
-      }
-      const trackingSpaceMin = getTrackingSpaceMin(glyphWidth);
-      const spaceThreshold = getSpaceThreshold(trackingSpaceMin);
-      const hasWhitespace = shouldAddWhitepsace();
-      resolvePendingSpace(advanceX, textOrientation, trackingSpaceMin, spaceThreshold, hasWhitespace);
-      if (advanceX <= textOrientation * spaceThreshold) {
-        if (shouldAddWhitepsace()) {
-          resetLastChars();
-          flushTextContentItem();
-          pushWhitespace({
-            width: Math.abs(advanceX)
-          });
-        } else {
-          textContentItem.width += advanceX;
-        }
-      } else if (!addFakeSpaces(advanceX, currentTransform, textOrientation)) {
-        if (textContentItem.str.length === 0) {
-          resetLastChars();
-          pushWhitespace({
-            width: Math.abs(advanceX)
-          });
-        } else {
-          textContentItem.width += advanceX;
-          if (!hasWhitespace) {
-            recordPendingSpace(advanceX, textOrientation);
-          }
-        }
-      }
-      if (!hasWhitespace) {
-        recordMinAdvance(advanceX, textOrientation, trackingSpaceMin);
-      }
-      if (Math.abs(advanceY) > textContentItem.height * VERTICAL_SHIFT_RATIO) {
-        flushTextContentItem();
-      }
-      return true;
-    }
-    function buildTextContentItem({
-      chars,
-      extraSpacing
-    }) {
-      if (currentFontSize !== textState.fontSize || currentFontName !== textState.fontName && (currentFont?.name !== textState.font.name || currentFont.vertical !== textState.font.vertical)) {
-        flushTextContentItem();
-        currentFont = textState.font;
-        currentFontName = textState.fontName;
-        currentFontSize = textState.fontSize;
-      }
-      const font = textState.font;
-      const baseCharSpacing = font.vertical ? -textState.charSpacing : textState.charSpacing;
+        font,
+        fontSize,
+        fontMatrix,
+        loadedName
+      } = textState;
+      const {
+        vertical
+      } = font;
       if (!chars) {
-        const charSpacing = baseCharSpacing + extraSpacing;
-        if (charSpacing) {
-          if (!font.vertical) {
-            textState.translateTextMatrix(charSpacing * textState.textHScale, 0);
-          } else {
-            textState.translateTextMatrix(0, -charSpacing);
-          }
-        }
-        if (keepWhiteSpace) {
-          compareWithLastPosition(0);
+        advanceTextMatrix(extraSpacing, vertical);
+        if (keepWhiteSpace && !actualText) {
+          const transform = getCurrentTextTransform(glyphTransform);
+          textRuns.addEmptyText(transform, getTextRiseOffset(transform), vertical);
         }
         return;
       }
       const glyphs = font.charsToGlyphs(chars);
-      const scale = textState.fontMatrix[0] * textState.fontSize;
-      const advanceScale = Math.abs(textState.fontMatrix[0] * 1000 / getType3HeightScale());
+      const unitScale = fontMatrix[0] * 1000;
+      const axisSign = !vertical && unitScale < 0 ? -1 : 1;
+      const spaceWidth = font.isType3Font ? null : (vertical ? Math.abs(font.defaultVMetrics[0]) : font.spaceWidth) * unitScale * axisSign;
+      const charSpacing = vertical ? -textState.charSpacing : textState.charSpacing;
+      const wordSpacing = vertical ? -textState.wordSpacing : textState.wordSpacing;
+      const charSpacingUnits = 1000 * charSpacing / fontSize * axisSign;
+      const replacement = actualText?.text;
+      const keepGlyphWhitespace = keepWhiteSpace || !!actualText;
+      let rise = null;
       for (let i = 0, ii = glyphs.length; i < ii; i++) {
         const glyph = glyphs[i];
         const {
-          category
-        } = glyph;
-        const glyphWidth = font.vertical ? glyph.vmetric[0] : glyph.width;
-        const {
-          isInvisibleFormatMark,
-          isZeroWidthDiacritic
-        } = category;
-        if (isInvisibleFormatMark && !glyphWidth) {
-          continue;
-        }
-        let charSpacing = baseCharSpacing + (i + 1 === ii ? extraSpacing : 0);
-        let scaledDim = glyphWidth * scale;
-        if (glyph.isSpace) {
-          charSpacing += textState.wordSpacing;
-        }
-        if (!keepWhiteSpace && category.isWhitespace) {
-          textLayerFonts?.addGlyph(font, " ", Math.abs(glyphWidth) * advanceScale);
-          if (!font.vertical) {
-            charSpacing += scaledDim;
-            textState.translateTextMatrix(charSpacing * textState.textHScale, 0);
-          } else {
-            charSpacing += -scaledDim;
-            textState.translateTextMatrix(0, -charSpacing);
-          }
-          saveLastChar(" ");
-          continue;
-        }
-        const inView = isZeroWidthDiacritic || compareWithLastPosition(scaledDim);
-        hScaleChanged = false;
-        if (!inView) {
-          if (!font.vertical) {
-            textState.translateTextMatrix(scaledDim * textState.textHScale, 0);
-          } else {
-            textState.translateTextMatrix(0, scaledDim);
-          }
-          continue;
-        }
-        const textChunk = ensureTextContentItem();
-        if (isZeroWidthDiacritic) {
-          scaledDim = 0;
-        }
-        const glyphUnicode = isInvisibleFormatMark ? "" : glyph.unicode;
-        if (!font.vertical) {
-          scaledDim *= textState.textHScale;
-          intersector?.addGlyph(getCurrentTextTransform(glyphTransform), scaledDim, 0, glyphUnicode);
-          textState.translateTextMatrix(scaledDim, 0);
-          textChunk.width += scaledDim;
-        } else {
-          intersector?.addGlyph(getCurrentTextTransform(glyphTransform), 0, scaledDim, glyphUnicode);
-          textState.translateTextMatrix(0, scaledDim);
-          scaledDim = Math.abs(scaledDim);
-          textChunk.height += scaledDim;
-        }
-        if (scaledDim) {
-          textChunk.prevTransform ??= new Float32Array(6);
-          getCurrentTextTransform(textChunk.prevTransform);
-          textChunk.prevGlyphWidth = scaledDim;
-          textChunk.prevTextRise = textState.textRise;
-        }
-        if (!isInvisibleFormatMark) {
-          if (saveLastChar(glyphUnicode)) {
-            textChunk.str.push(" ");
-            intersector?.addExtraChar(" ");
-          }
-          const unicode = disableNormalization ? glyphUnicode : glyph.normalizedUnicode;
-          if (!intersector) {
-            const {
-              isUnicodeVisual
-            } = glyph;
-            if (textLayerFonts) {
-              textChunk.str.push({
-                unicode,
-                isUnicodeVisual,
-                font,
-                advance: isZeroWidthDiacritic ? 0 : Math.abs(glyphWidth) * advanceScale
-              });
+          isWhitespace,
+          isInvisibleFormatMark
+        } = glyph.category;
+        const advance = (vertical ? -glyph.vmetric[0] : glyph.width) * unitScale;
+        const extent = vertical ? Math.abs(advance) : advance * axisSign;
+        const spacing = charSpacing + (glyph.isSpace ? wordSpacing : 0) + (i + 1 === ii ? extraSpacing : 0);
+        if (isWhitespace && !keepGlyphWhitespace) {
+          textLayerFonts?.addGlyph(font, " ", extent);
+          textRuns.addSpace();
+        } else if (actualText ? replacement : !isInvisibleFormatMark) {
+          const transform = getCurrentTextTransform(glyphTransform);
+          const x = transform[4],
+            y = transform[5];
+          const endX = x + (vertical ? -transform[2] : transform[0]) * advance / 1000;
+          const endY = y + (vertical ? -transform[3] : transform[1]) * advance / 1000;
+          const unicode = replacement ?? (enableNormalization ? glyph.normalizedUnicode : glyph.unicode);
+          if (unicode && Math.max(x, endX) >= viewBox[0] && Math.min(x, endX) <= viewBox[2] && Math.max(y, endY) >= viewBox[1] && Math.min(y, endY) <= viewBox[3]) {
+            ensureTextStyle();
+            rise ??= getTextRiseOffset(transform);
+            if (axisSign < 0) {
+              transform[0] = -transform[0];
+              transform[1] = -transform[1];
+            }
+            if (actualText) {
+              actualText.addGlyph(loadedName, transform, rise, extent, charSpacingUnits, spaceWidth, vertical);
             } else {
-              textChunk.str.push(isUnicodeVisual ? {
-                unicode,
-                isUnicodeVisual
-              } : unicode);
+              textRuns.addGlyph(loadedName, transform, rise, unicode, glyph.isUnicodeVisual, extent, charSpacingUnits, spaceWidth, vertical);
+              textLayerFonts?.addGlyph(font, unicode, extent);
             }
           }
         }
-        if (charSpacing) {
-          if (!font.vertical) {
-            textState.translateTextMatrix(charSpacing * textState.textHScale, 0);
-          } else {
-            textState.translateTextMatrix(0, -charSpacing);
-          }
-        }
+        advanceTextMatrix(advance * fontSize / 1000 + spacing, vertical);
       }
     }
-    function appendEOL() {
-      intersector?.addExtraChar("\n");
-      resetLastChars();
-      if (textContentItem.initialized) {
-        textContentItem.hasEOL = true;
-        flushTextContentItem();
-      } else {
-        textContent.items.push({
-          str: "",
-          dir: "ltr",
-          width: 0,
-          height: 0,
-          transform: getCurrentTextTransform(),
-          fontName: textState.loadedName,
-          hasEOL: true
-        });
-      }
-    }
-    function addFakeSpaces(width, currentTransform, textOrientation) {
-      lastFakeSpaceExtraCharId = -1;
-      if (textOrientation * textContentItem.spaceInFlowMin <= width && width <= textOrientation * textContentItem.spaceInFlowMax) {
-        if (textContentItem.initialized) {
-          resetLastChars();
-          textContentItem.str.push(" ");
-          lastFakeSpaceExtraCharId = intersector?.addExtraChar(" ") ?? -1;
-          if (textLayerFonts && !textContentItem.vertical && !hScaleChanged) {
-            const emLength = Math.hypot(currentTransform[0], currentTransform[1]) * Math.abs(getType3HeightScale());
-            if (emLength > 0) {
-              textLayerFonts.addSpaceGap(textContentItem.fontName, 1000 * Math.abs(width) * textContentItem.textAdvanceScale / emLength);
-            }
-          }
-        }
-        return false;
-      }
-      const fontName = textContentItem.fontName;
-      let height = 0;
-      if (textContentItem.vertical) {
-        height = width;
-        width = 0;
-      }
-      flushTextContentItem();
-      resetLastChars();
-      pushWhitespace({
-        width: Math.abs(width),
-        height: Math.abs(height),
-        fontName
-      });
-      return true;
-    }
-    function flushTextContentItem() {
-      if (!textContentItem.initialized || !textContentItem.str) {
-        return;
-      }
-      if (!textContentItem.vertical) {
-        textContentItem.totalWidth += textContentItem.width * textContentItem.textAdvanceScale;
-      } else {
-        textContentItem.totalHeight += textContentItem.height * textContentItem.textAdvanceScale;
-      }
-      textContent.items.push(runBidiTransform(textContentItem));
-      textContentItem.initialized = false;
-      resetAdaptiveSpacing();
-      textContentItem.str.length = 0;
-    }
-    function closePendingMarkedContentItems(level = 0) {
-      if (!includeMarkedContent || markedContentLevel <= level) {
-        return;
-      }
-      flushTextContentItem();
+    function closeMarkedContent(level = 0) {
+      textRuns.flush();
       for (; markedContentLevel > level; markedContentLevel--) {
-        textContent.items.push({
-          type: "endMarkedContent"
-        });
+        if (actualText?.level === markedContentLevel) {
+          actualText.emit(textRuns);
+          actualText = null;
+        }
+        if (enableMarkedContent) {
+          textContent.items.push({
+            type: "endMarkedContent"
+          });
+        }
       }
     }
-    function enqueueChunk(batch = false) {
-      const length = textContent.items.length;
-      if (length === 0) {
+    function closeContent() {
+      closeMarkedContent();
+      if (actualText) {
+        actualText.emit(textRuns);
+        textRuns.flush();
+      }
+    }
+    function collectTextContent() {
+      if (textContent.items.length === 0) {
         return;
       }
-      if (batch && length < TEXT_CHUNK_BATCH_SIZE) {
-        return;
-      }
-      sink.enqueue(textContent, length);
+      textRuns.settlePendingBreak();
+      textExtraction.collect(textContent);
       textContent.items = [];
       textContent.styles = Object.create(null);
     }
     const timeSlotManager = new TimeSlotManager();
     return new Promise(function promiseBody(resolve, reject) {
       const next = function (promise) {
-        enqueueChunk(true);
-        Promise.all([promise, sink.ready]).then(function () {
+        collectTextContent();
+        promise.then(function () {
           try {
             promiseBody(resolve, reject);
           } catch (ex) {
@@ -18306,6 +17492,7 @@ class PartialEvaluator {
         }, reject);
       };
       task.ensureNotTerminated();
+      textExtraction.ensureNotCancelled();
       timeSlotManager.reset();
       const operation = {};
       let stop,
@@ -18323,24 +17510,17 @@ class PartialEvaluator {
         args = operation.args;
         switch (fn | 0) {
           case util.OPS.setFont:
-            const fontNameArg = args[0].name,
-              fontSizeArg = args[1];
-            if (textState.font && fontNameArg === textState.fontName && fontSizeArg === textState.fontSize) {
-              break;
+            const fontUpdate = handleSetFont(args[0].name, null, args[1]);
+            if (fontUpdate) {
+              next(fontUpdate);
+              return;
             }
-            textState.fontName = fontNameArg;
-            textState.fontSize = fontSizeArg;
-            next(handleSetFont(fontNameArg, null));
-            return;
+            break;
           case util.OPS.setTextRise:
             textState.textRise = args[0];
             break;
           case util.OPS.setHScale:
-            if (textState.textHScale !== args[0] / 100) {
-              textState.textHScale = args[0] / 100;
-              hScaleChanged = true;
-              resetAdaptiveSpacing();
-            }
+            textState.textHScale = args[0] / 100;
             break;
           case util.OPS.setLeading:
             textState.leading = args[0];
@@ -18356,19 +17536,12 @@ class PartialEvaluator {
           case util.OPS.setTextMatrix:
             textState.setTextLineMatrix(args);
             resetTextMatrix();
-            updateAdvanceScale();
             break;
           case util.OPS.setCharSpacing:
-            if (textState.charSpacing !== args[0]) {
-              textState.charSpacing = args[0];
-              resetAdaptiveSpacing();
-            }
+            textState.charSpacing = args[0];
             break;
           case util.OPS.setWordSpacing:
-            if (textState.wordSpacing !== args[0]) {
-              textState.wordSpacing = args[0];
-              resetAdaptiveSpacing();
-            }
+            textState.wordSpacing = args[0];
             break;
           case util.OPS.beginText:
             textState.setTextLineMatrix(core_utils.IDENTITY_MATRIX);
@@ -18376,10 +17549,10 @@ class PartialEvaluator {
             textMarkedContentLevel = markedContentLevel;
             break;
           case util.OPS.endText:
-            if (textMarkedContentLevel !== null) {
-              closePendingMarkedContentItems(textMarkedContentLevel);
-              textMarkedContentLevel = null;
+            if (textMarkedContentLevel !== null && markedContentLevel > textMarkedContentLevel) {
+              closeMarkedContent(textMarkedContentLevel);
             }
+            textMarkedContentLevel = null;
             break;
           case util.OPS.showSpacedText:
             if (!stateManager.state.font) {
@@ -18393,19 +17566,13 @@ class PartialEvaluator {
               } else if (typeof item === "number" && item !== 0) {
                 const str = showSpacedTextBuffer.join("");
                 showSpacedTextBuffer.length = 0;
-                buildTextContentItem({
-                  chars: str,
-                  extraSpacing: item * spaceFactor
-                });
+                buildTextRun(str, item * spaceFactor);
               }
             }
             if (showSpacedTextBuffer.length > 0) {
               const str = showSpacedTextBuffer.join("");
               showSpacedTextBuffer.length = 0;
-              buildTextContentItem({
-                chars: str,
-                extraSpacing: 0
-              });
+              buildTextRun(str, 0);
             }
             break;
           case util.OPS.showText:
@@ -18413,10 +17580,7 @@ class PartialEvaluator {
               self.ensureStateFont(stateManager.state);
               continue;
             }
-            buildTextContentItem({
-              chars: args[0],
-              extraSpacing: 0
-            });
+            buildTextRun(args[0], 0);
             break;
           case util.OPS.nextLineShowText:
           case util.OPS.nextLineSetSpacingShowText:
@@ -18429,13 +17593,10 @@ class PartialEvaluator {
               textState.charSpacing = args[1];
             }
             moveText(0, -textState.leading);
-            buildTextContentItem({
-              chars: args.at(-1),
-              extraSpacing: 0
-            });
+            buildTextRun(args.at(-1), 0);
             break;
           case util.OPS.paintXObject:
-            flushTextContentItem();
+            textRuns.flush();
             xobjs ??= resources.get("XObject") || primitives.Dict.empty;
             isValidName = args[0] instanceof primitives.Name;
             name = args[0].name;
@@ -18481,26 +17642,31 @@ class PartialEvaluator {
                 xObjStateManager.transform(matrix);
               }
               const localResources = dict.get("Resources");
-              const xObjMarkedContentScope = Number.isInteger(dict.get("StructParents")) && dict.objId ? `_x${dict.objId}` : markedContentScope;
-              enqueueChunk();
-              const sinkWrapper = (0,evaluator_utils.textSinkWrapper)(sink);
+              const xObjStructParents = dict.get("StructParents");
+              const hasLocalMcids = Number.isInteger(xObjStructParents) && !!dict.objId;
+              collectTextContent();
+              const {
+                chunkCount
+              } = textExtraction;
               self.getTextContent({
                 stream: xobj,
                 task,
                 resources: localResources instanceof primitives.Dict ? localResources : resources,
                 stateManager: xObjStateManager,
-                includeMarkedContent,
-                sink: sinkWrapper,
+                enableMarkedContent,
+                sink: textExtraction,
                 seenStyles,
                 viewBox,
                 lang,
-                disableNormalization,
-                textLayerFonts,
+                enableNormalization,
                 keepWhiteSpace,
                 prevRefs: seenRefs,
-                markedContentScope: xObjMarkedContentScope
+                markedContentScope: hasLocalMcids ? `_x${dict.objId}` : markedContentScope,
+                structParents: hasLocalMcids ? xObjStructParents : null,
+                structParent: dict.get("StructParent"),
+                structActualTexts
               }).then(function () {
-                if (!sinkWrapper.enqueueInvoked) {
+                if (textExtraction.chunkCount === chunkCount) {
                   emptyXObjectCache.set(name, dict.objId, true);
                 }
                 resolveXObject();
@@ -18522,7 +17688,7 @@ class PartialEvaluator {
             if (isValidName && emptyGStateCache.getByName(name)) {
               break;
             }
-            next(new Promise(function (resolveGState, rejectGState) {
+            next(new Promise(function (resolveGState) {
               if (!isValidName) {
                 throw new util.FormatError("GState must be referred to by name.");
               }
@@ -18540,10 +17706,8 @@ class PartialEvaluator {
                 resolveGState();
                 return;
               }
-              flushTextContentItem();
-              textState.fontName = null;
-              textState.fontSize = gStateFont[1];
-              handleSetFont(null, gStateFont[0]).then(resolveGState, rejectGState);
+              textRuns.flush();
+              resolveGState(handleSetFont(null, gStateFont[0], gStateFont[1]));
             }).catch(reason => {
               if (reason instanceof util.AbortException) {
                 return;
@@ -18556,52 +17720,45 @@ class PartialEvaluator {
             }));
             return;
           case util.OPS.beginMarkedContent:
-            flushTextContentItem();
-            if (includeMarkedContent) {
-              markedContentLevel++;
-              textContent.items.push({
-                type: "beginMarkedContent",
-                tag: args[0] instanceof primitives.Name ? args[0].name : null
-              });
-            }
-            break;
           case util.OPS.beginMarkedContentProps:
-            flushTextContentItem();
-            if (includeMarkedContent) {
+            {
+              textRuns.flush();
               markedContentLevel++;
-              const mcid = args[1] instanceof primitives.Dict ? args[1].get("MCID") : null;
-              textContent.items.push({
-                type: "beginMarkedContentProps",
-                id: Number.isInteger(mcid) ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}` : null,
-                tag: args[0] instanceof primitives.Name ? args[0].name : null
-              });
-            }
-            break;
-          case util.OPS.endMarkedContent:
-            flushTextContentItem();
-            if (includeMarkedContent) {
-              if (markedContentLevel === 0) {
-                break;
+              const hasProps = fn === util.OPS.beginMarkedContentProps;
+              const props = hasProps && (!actualText || enableMarkedContent) ? (0,evaluator_utils.getMarkedContentProps)(args[1], resources) : null;
+              const mcid = enableMarkedContent || structActualTexts ? props?.get("MCID") : null;
+              if (!actualText) {
+                const entry = structActualTexts?.get(mcid);
+                actualText = textExtraction.createActualText(entry?.text ?? props?.get("ActualText"), markedContentLevel, enableNormalization, entry);
               }
-              markedContentLevel--;
-              textContent.items.push({
-                type: "endMarkedContent"
-              });
+              if (enableMarkedContent) {
+                const tag = args[0] instanceof primitives.Name ? args[0].name : null;
+                if (hasProps) {
+                  textContent.items.push({
+                    type: "beginMarkedContentProps",
+                    id: Number.isInteger(mcid) ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}` : null,
+                    tag
+                  });
+                } else {
+                  textContent.items.push({
+                    type: "beginMarkedContent",
+                    tag
+                  });
+                }
+              }
+              break;
             }
+          case util.OPS.endMarkedContent:
+            closeMarkedContent(Math.max(0, markedContentLevel - 1));
             break;
-        }
-        if (textContent.items.length >= sink.desiredSize) {
-          stop = true;
-          break;
         }
       }
       if (stop) {
         next(deferred);
         return;
       }
-      flushTextContentItem();
-      closePendingMarkedContentItems();
-      enqueueChunk();
+      closeContent();
+      collectTextContent();
       resolve();
     }).catch(reason => {
       if (reason instanceof util.AbortException) {
@@ -18609,9 +17766,8 @@ class PartialEvaluator {
       }
       if (this.options.ignoreErrors) {
         (0,util.warn)(`getTextContent - ignoring errors during "${task.name}" ` + `task: "${reason}".`);
-        flushTextContentItem();
-        closePendingMarkedContentItems();
-        enqueueChunk();
+        closeContent();
+        collectTextContent();
         return;
       }
       throw reason;
@@ -18683,19 +17839,16 @@ class PartialEvaluator {
       baseEncodingName = null;
     }
     if (baseEncodingName === "WinAnsiEncoding" && nonEmbeddedFont && properties.name?.charCodeAt(0) >= 0xb7) {
-      const fontName = properties.name;
-      const chineseFontNames = ["\xCB\xCE\xCC\xE5", "\xBA\xDA\xCC\xE5", "\xBF\xAC\xCC\xE5", "\xB7\xC2\xCB\xCE", "\xBF\xAC\xCC\xE5_GB2312", "\xB7\xC2\xCB\xCE_GB2312", "\xC1\xA5\xCA\xE9", "\xD0\xC2\xCB\xCE", "\xB7\xC2\xCB\xCE\xCC\xE5", "\xD0\xA1\xB1\xEA\xCB\xCE"];
-      if (chineseFontNames.includes(fontName)) {
+      const chineseFontNames = ["\xCB\xCE\xCC\xE5", "\xBA\xDA\xCC\xE5", "\xBF\xAC\xCC\xE5", "\xB7\xC2\xCB\xCE", "\xBF\xAC\xCC\xE5-GB2312", "\xB7\xC2\xCB\xCE-GB2312", "\xC1\xA5\xCA\xE9", "\xD0\xC2\xCB\xCE", "\xB7\xC2\xCB\xCE\xCC\xE5", "\xD0\xA1\xB1\xEA\xCB\xCE"];
+      if (chineseFontNames.includes((0,fonts_utils.normalizeFontName)(properties.name))) {
         baseEncodingName = null;
-        properties.defaultEncoding = "Adobe-GB1-UCS2";
         properties.composite = true;
-        properties.cidEncoding = primitives.Name.get("GBK-EUC-H");
-        const cMap = await CMapFactory.create({
-          encoding: properties.cidEncoding,
+        properties.cidEncoding = "GBK-EUC-H";
+        properties.cMap = await CMapFactory.create({
+          encoding: primitives.Name.get(properties.cidEncoding),
           fetchBuiltInCMap: this._fetchBuiltInCMapBound,
           useCMap: null
         });
-        properties.cMap = cMap;
         properties.vertical = properties.cMap.vertical;
         properties.cidSystemInfo = {
           registry: "Adobe",
@@ -18741,7 +17894,6 @@ class PartialEvaluator {
     if (cidToGidBytes) {
       properties.cidToGidMap = this.readCidToGidMap(cidToGidBytes, builtToUnicode);
     }
-    return properties;
   }
   _simpleFontToUnicode(properties, forceGlyphs = false) {
     ;(0,util.assert)(!properties.composite, "Must be a simple font.");
@@ -18934,20 +18086,46 @@ class PartialEvaluator {
     }
     return map;
   }
-  extractWidths(dict, descriptor, properties) {
+  extractWidths(dict, descriptor, properties, {
+    isCIDFont = false,
+    baseFontMetrics
+  } = {}) {
     const xref = this.xref;
+    const {
+      composite,
+      firstChar,
+      cMap,
+      vertical
+    } = properties;
+    const simpleWidths = isCIDFont ? null : dict.get("Widths");
+    const hasSimpleWidths = Array.isArray(simpleWidths);
     let glyphsWidths = [];
+    if (hasSimpleWidths) {
+      for (const [index, entry] of simpleWidths.entries()) {
+        const width = xref.fetchIfRef(entry);
+        const charCode = firstChar + index;
+        const widthCode = cMap ? cMap.lookup(charCode) : charCode;
+        if (typeof width === "number" && Number.isInteger(widthCode)) {
+          glyphsWidths[widthCode] = width;
+        }
+      }
+    }
+    if (!composite && baseFontMetrics) {
+      properties.defaultWidth = baseFontMetrics.defaultWidth;
+      properties.widths = hasSimpleWidths ? glyphsWidths : this.buildCharCodeToWidth(baseFontMetrics.widths, properties);
+      return;
+    }
     let defaultWidth = 0;
     const glyphsVMetrics = [];
     let defaultVMetrics;
-    if (properties.composite) {
+    if (composite) {
       const dw = dict.get("DW");
       defaultWidth = typeof dw === "number" ? Math.ceil(dw) : 1000;
-      const widths = dict.get("W");
+      const widths = hasSimpleWidths ? null : dict.get("W");
       if (Array.isArray(widths)) {
         for (let i = 0, ii = widths.length; i < ii; i++) {
           let start = xref.fetchIfRef(widths[i++]);
-          if (!Number.isInteger(start)) {
+          if (!Number.isSafeInteger(start)) {
             break;
           }
           const code = xref.fetchIfRef(widths[i]);
@@ -18959,7 +18137,7 @@ class PartialEvaluator {
               }
               start++;
             }
-          } else if (Number.isInteger(code)) {
+          } else if (Number.isSafeInteger(code)) {
             const width = xref.fetchIfRef(widths[++i]);
             if (typeof width !== "number") {
               continue;
@@ -18972,7 +18150,7 @@ class PartialEvaluator {
           }
         }
       }
-      if (properties.vertical) {
+      if (vertical) {
         const dw2 = dict.getArray("DW2");
         let vmetrics = (0,core_utils.isNumberArray)(dw2, 2) ? dw2 : [(/* inlined export .DEFAULT_VERTICAL_ORIGIN_Y */880), -(/* inlined export .DEFAULT_VERTICAL_ADVANCE */1000)];
         defaultVMetrics = [vmetrics[1], defaultWidth * 0.5, vmetrics[0]];
@@ -18980,7 +18158,7 @@ class PartialEvaluator {
         if (Array.isArray(vmetrics)) {
           for (let i = 0, ii = vmetrics.length; i < ii; i++) {
             let start = xref.fetchIfRef(vmetrics[i++]);
-            if (!Number.isInteger(start)) {
+            if (!Number.isSafeInteger(start)) {
               break;
             }
             const code = xref.fetchIfRef(vmetrics[i]);
@@ -18992,7 +18170,7 @@ class PartialEvaluator {
                 }
                 start++;
               }
-            } else if (Number.isInteger(code)) {
+            } else if (Number.isSafeInteger(code)) {
               const vmetric = [xref.fetchIfRef(vmetrics[++i]), xref.fetchIfRef(vmetrics[++i]), xref.fetchIfRef(vmetrics[++i])];
               if (!(0,core_utils.isNumberArray)(vmetric, null)) {
                 continue;
@@ -19006,53 +18184,37 @@ class PartialEvaluator {
           }
         }
       }
+    } else if (hasSimpleWidths) {
+      const missingWidth = descriptor.get("MissingWidth");
+      defaultWidth = typeof missingWidth === "number" ? missingWidth : 0;
     } else {
-      const widths = dict.get("Widths");
-      if (Array.isArray(widths)) {
-        let j = properties.firstChar;
-        for (const w of widths) {
-          const width = xref.fetchIfRef(w);
-          if (typeof width === "number") {
-            glyphsWidths[j] = width;
-          }
-          j++;
-        }
-        const missingWidth = descriptor.get("MissingWidth");
-        defaultWidth = typeof missingWidth === "number" ? missingWidth : 0;
-      } else {
-        const baseFontName = dict.get("BaseFont");
-        if (baseFontName instanceof primitives.Name) {
-          const metrics = this.getBaseFontMetrics(baseFontName.name);
-          glyphsWidths = this.buildCharCodeToWidth(metrics.widths, properties);
-          defaultWidth = metrics.defaultWidth;
-        }
+      const baseFontName = dict.get("BaseFont");
+      if (baseFontName instanceof primitives.Name) {
+        const metrics = this.getBaseFontMetrics(baseFontName.name);
+        glyphsWidths = this.buildCharCodeToWidth(metrics.widths, properties);
+        defaultWidth = metrics.defaultWidth;
       }
     }
-    let isMonospace = true;
+    properties.defaultWidth = defaultWidth;
+    properties.widths = glyphsWidths;
+    properties.defaultVMetrics = defaultVMetrics;
+    properties.vmetrics = glyphsVMetrics;
+    properties.flags |= fonts_utils.FontFlags.FixedPitch;
+    if (composite && hasSimpleWidths) {
+      return;
+    }
     let firstWidth = defaultWidth;
     for (const glyph in glyphsWidths) {
       const glyphWidth = glyphsWidths[glyph];
       if (!glyphWidth) {
         continue;
       }
-      if (!firstWidth) {
-        firstWidth = glyphWidth;
-        continue;
-      }
+      firstWidth ||= glyphWidth;
       if (firstWidth !== glyphWidth) {
-        isMonospace = false;
+        properties.flags &= ~fonts_utils.FontFlags.FixedPitch;
         break;
       }
     }
-    if (isMonospace) {
-      properties.flags |= fonts_utils.FontFlags.FixedPitch;
-    } else {
-      properties.flags &= ~fonts_utils.FontFlags.FixedPitch;
-    }
-    properties.defaultWidth = defaultWidth;
-    properties.widths = glyphsWidths;
-    properties.defaultVMetrics = defaultVMetrics;
-    properties.vmetrics = glyphsVMetrics;
   }
   isSerifFont(baseFontName) {
     const fontNameWoStyle = baseFontName.split("-", 1)[0];
@@ -19251,8 +18413,6 @@ class PartialEvaluator {
           name: baseFontName,
           loadedName,
           systemFontInfo: null,
-          widths: metrics.widths,
-          defaultWidth: metrics.defaultWidth,
           isSimulatedFlags: true,
           flags,
           firstChar,
@@ -19263,26 +18423,14 @@ class PartialEvaluator {
           italicAngle: 0,
           isType3Font
         };
-        const widths = dict.get("Widths");
         if (this.options.useSystemFonts) {
           properties.systemFontInfo = getFontSubstitution(this.systemFontCache, this.idFactory, baseFontName, (0,standard_fonts.getStandardFontName)(baseFontName), type);
         }
-        const newProperties = await this.extractDataStructures(dict, properties);
-        if (Array.isArray(widths)) {
-          const glyphWidths = [];
-          let j = firstChar;
-          for (const w of widths) {
-            const width = this.xref.fetchIfRef(w);
-            if (typeof width === "number") {
-              glyphWidths[j] = width;
-            }
-            j++;
-          }
-          newProperties.widths = glyphWidths;
-        } else {
-          newProperties.widths = this.buildCharCodeToWidth(metrics.widths, newProperties);
-        }
-        return new fonts.Font(baseFontName, null, newProperties, this.options);
+        await this.extractDataStructures(dict, properties);
+        this.extractWidths(dict, primitives.Dict.empty, properties, {
+          baseFontMetrics: metrics
+        });
+        return new fonts.Font(baseFontName, null, properties, this.options);
       }
     }
     let fontName = descriptor.get("FontName");
@@ -19436,9 +18584,11 @@ class PartialEvaluator {
       properties.cMap = cMap;
       properties.vertical = properties.cMap.vertical;
     }
-    const newProperties = await this.extractDataStructures(dict, properties);
-    this.extractWidths(dict, descriptor, newProperties);
-    const font = new fonts.Font(fontName.name, fontFile, newProperties, this.options);
+    await this.extractDataStructures(dict, properties);
+    this.extractWidths(dict, descriptor, properties, {
+      isCIDFont: composite
+    });
+    const font = new fonts.Font(fontName.name, fontFile, properties, this.options);
     if (font.missingFile && !font.systemFontInfo && !isType3Font && this.options.useSystemFonts) {
       const standardFontName = (0,standard_fonts.getStandardFontName)(fontName.name);
       const substitution = getFontSubstitution(this.systemFontCache, this.idFactory, fontName.name, standardFontName, type);
@@ -19487,6 +18637,7 @@ class PartialEvaluator {
   }
 }
 class TranslatedFont {
+  #glyphBBox = null;
   #prepareSystemFont;
   sent = null;
   #type3Loaded = null;
@@ -19580,12 +18731,13 @@ class TranslatedFont {
         for (const dependency of operatorList.dependencies) {
           type3Dependencies.add(dependency);
         }
-      } catch {
-        ;(0,util.warn)(`Type3 font resource "${key}" is not available.`);
+      } catch (ex) {
+        ;(0,util.warn)(`Type3 font resource "${key}" is not available: "${ex}".`);
         charProcOperatorList.set(key, new operator_list.OperatorList().getIR());
       }
     }
     font.charProcOperatorList = charProcOperatorList;
+    font.glyphBBox = this.#glyphBBox;
     if (this._bbox) {
       font.isCharBBox = true;
       font.bbox = this._bbox;
@@ -19601,9 +18753,13 @@ class TranslatedFont {
     if (width === 0 || height === 0) {
       operatorList.fnArray.splice(0, 1);
       operatorList.argsArray.splice(0, 1);
-    } else if (fontBBoxSize === 0 || Math.round(charBBoxSize / fontBBoxSize) >= 10) {
-      this._bbox ??= util.BBOX_INIT.slice();
-      util.Util.rectBoundingBox(...charBBox, this._bbox);
+    } else {
+      this.#glyphBBox ??= util.BBOX_INIT.slice();
+      util.Util.rectBoundingBox(...charBBox, this.#glyphBBox);
+      if (fontBBoxSize === 0 || Math.round(charBBoxSize / fontBBoxSize) >= 10) {
+        this._bbox ??= util.BBOX_INIT.slice();
+        util.Util.rectBoundingBox(...charBBox, this._bbox);
+      }
     }
     let i = 0,
       ii = operatorList.length;
@@ -19691,7 +18847,7 @@ class StateManager {
 }
 class TextState {
   ctm = new Float32Array(core_utils.IDENTITY_MATRIX);
-  fontName = null;
+  fontPromise = null;
   fontSize = 0;
   loadedName = null;
   font = null;
@@ -20235,7 +19391,7 @@ class EvaluatorPreprocessor {
     }
   }
 }
-
+;
 
 /***/ },
 
@@ -20243,30 +19399,13 @@ class EvaluatorPreprocessor {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
-/* harmony export */   parseMarkedContentProps: () => (/* binding */ parseMarkedContentProps),
-/* harmony export */   textSinkWrapper: () => (/* binding */ textSinkWrapper)
+/* harmony export */   getMarkedContentProps: () => (/* binding */ getMarkedContentProps),
+/* harmony export */   parseMarkedContentProps: () => (/* binding */ parseMarkedContentProps)
 /* harmony export */ });
 /* harmony import */ var _primitives_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(5632);
 /* harmony import */ var _shared_util_js__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(4292);
 
 
-function textSinkWrapper(sink) {
-  const TEXT_CONTENT_CHUNK_SIZE = 100;
-  const resolved = sink ? null : Promise.resolve();
-  return {
-    enqueueInvoked: false,
-    enqueue(chunk, size) {
-      this.enqueueInvoked = true;
-      sink?.enqueue(chunk, size);
-    },
-    get desiredSize() {
-      return sink?.desiredSize ?? TEXT_CONTENT_CHUNK_SIZE;
-    },
-    get ready() {
-      return sink?.ready ?? resolved;
-    }
-  };
-}
 function _parseVisibilityExpression(xref, array, nestingCounter, currentResult) {
   const MAX_NESTING = 10;
   if (++nestingCounter > MAX_NESTING) {
@@ -20301,14 +19440,16 @@ function _parseVisibilityExpression(xref, array, nestingCounter, currentResult) 
     }
   }
 }
-function parseMarkedContentProps(xref, contentProperties, resources) {
-  let optionalContent;
-  if (contentProperties instanceof _primitives_js__WEBPACK_IMPORTED_MODULE_0__.Name) {
+function getMarkedContentProps(props, resources) {
+  if (props instanceof _primitives_js__WEBPACK_IMPORTED_MODULE_0__.Name) {
     const properties = resources.get("Properties");
-    optionalContent = properties.get(contentProperties.name);
-  } else if (contentProperties instanceof _primitives_js__WEBPACK_IMPORTED_MODULE_0__.Dict) {
-    optionalContent = contentProperties;
-  } else {
+    props = properties instanceof _primitives_js__WEBPACK_IMPORTED_MODULE_0__.Dict ? properties.get(props.name) : null;
+  }
+  return props instanceof _primitives_js__WEBPACK_IMPORTED_MODULE_0__.Dict ? props : null;
+}
+function parseMarkedContentProps(xref, contentProperties, resources) {
+  const optionalContent = getMarkedContentProps(contentProperties, resources);
+  if (!optionalContent) {
     throw new _shared_util_js__WEBPACK_IMPORTED_MODULE_1__.FormatError("Optional content properties malformed.");
   }
   const optionalContentType = optionalContent.get("Type")?.name;
@@ -20355,7 +19496,7 @@ function parseMarkedContentProps(xref, contentProperties, resources) {
   }
   return null;
 }
-
+;
 
 /***/ },
 
@@ -20437,7 +19578,7 @@ class FileSpec {
     return stream.getBytes();
   }
 }
-
+;
 
 /***/ },
 
@@ -22080,7 +21221,7 @@ class CFFCompiler {
     return data;
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/fonts_utils.js
 var fonts_utils = __webpack_require__(720);
 // EXTERNAL MODULE: ./src/core/unicode.js
@@ -22129,7 +21270,7 @@ function getTrickyFontNameFromTables(tables) {
   }
   return null;
 }
-
+;
 // EXTERNAL MODULE: ./src/core/to_unicode_map.js
 var to_unicode_map = __webpack_require__(2346);
 ;// ./src/core/cff_font.js
@@ -22242,7 +21383,7 @@ class CFFFont {
     }
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/char_code_map.js
 var char_code_map = /*#__PURE__*/__webpack_require__(6457);
 // EXTERNAL MODULE: ./src/core/obj_bin_transform_core.js + 1 modules
@@ -23050,7 +22191,7 @@ class FontRendererFactory {
     return new Type2Compiled(cff, cmap, font.fontMatrix);
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/metrics.js
 var core_metrics = __webpack_require__(629);
 // EXTERNAL MODULE: ./src/core/bidi.js + 1 modules
@@ -23172,7 +22313,7 @@ function pruneCompositeGlyphCycles(glyfTable, locaEntries, numGlyphs) {
   }
   return droppedGlyphs;
 }
-
+;
 // EXTERNAL MODULE: ./src/core/parser.js + 10 modules
 var parser = __webpack_require__(1440);
 ;// ./src/core/type1_parser.js
@@ -23960,7 +23101,7 @@ class Type1Parser {
     }
   }
 }
-
+;
 ;// ./src/core/type1_font.js
 
 
@@ -24270,7 +23411,7 @@ class Type1Font {
     return compiler.compile();
   }
 }
-
+;
 ;// ./src/core/fonts.js
 
 
@@ -26875,34 +26016,45 @@ class Font {
     return builder.toArray();
   }
   get spaceWidth() {
-    const possibleSpaceReplacements = ["space", "minus", "one", "i", "I"];
+    const {
+      widths,
+      toUnicode
+    } = this;
     let width;
-    for (const glyphName of possibleSpaceReplacements) {
-      if (glyphName in this.widths) {
-        width = this.widths[glyphName];
+    for (const glyphName of ["space", "minus", "one", "i", "I"]) {
+      if (glyphName in widths) {
+        width = widths[glyphName];
         break;
       }
-      const glyphsUnicodeMap = (0,glyphlist.getGlyphsUnicode)();
-      const glyphUnicode = glyphsUnicodeMap[glyphName];
-      let charcode = 0;
-      if (this.composite && this.cMap.contains(glyphUnicode)) {
-        charcode = this.cMap.lookup(glyphUnicode);
-        if (typeof charcode === "string") {
-          charcode = convertCidString(glyphUnicode, charcode);
+      const unicode = (0,glyphlist.getGlyphsUnicode)()[glyphName];
+      const cid = this.#lookupCid(unicode);
+      width = widths[cid ?? unicode];
+      let charCode = -1;
+      if (cid === undefined) {
+        if (glyphName === "space" && toUnicode instanceof to_unicode_map.ToUnicodeMap) {
+          const mapped = toUnicode.get(unicode);
+          if (!width || mapped !== " " && mapped !== unicode) {
+            charCode = toUnicode.charCodeOf(" ");
+            if (charCode === -1) {
+              charCode = toUnicode.charCodeOf(unicode);
+            }
+          }
+        } else {
+          charCode = toUnicode?.charCodeOf(unicode) ?? -1;
         }
       }
-      if (!charcode && this.toUnicode) {
-        charcode = this.toUnicode.charCodeOf(glyphUnicode);
+      if (charCode >= 0) {
+        width = widths[this.#lookupCid(charCode) ?? charCode] || width;
       }
-      if (charcode <= 0) {
-        charcode = glyphUnicode;
-      }
-      width = this.widths[charcode];
       if (width) {
         break;
       }
     }
     return (0,util.shadow)(this, "spaceWidth", width || this.defaultWidth);
+  }
+  #lookupCid(charCode) {
+    const cid = this.cMap?.lookup(charCode);
+    return typeof cid === "string" ? convertCidString(charCode, cid) : cid;
   }
   _charToGlyph(charcode, isSpace = false) {
     let glyph = this.#glyphCache.get(charcode);
@@ -26910,13 +26062,7 @@ class Font {
       return glyph;
     }
     let fontCharCode, width, operatorListId;
-    let widthCode = charcode;
-    if (this.cMap?.contains(charcode)) {
-      widthCode = this.cMap.lookup(charcode);
-      if (typeof widthCode === "string") {
-        widthCode = convertCidString(charcode, widthCode);
-      }
-    }
+    const widthCode = this.#lookupCid(charcode) ?? charcode;
     width = this.widths[widthCode];
     if (typeof width !== "number") {
       width = this.defaultWidth;
@@ -27112,7 +26258,7 @@ class ErrorFont {
     };
   }
 }
-
+;
 
 /***/ },
 
@@ -27120,7 +26266,11 @@ class ErrorFont {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   FontFlags: () => (/* binding */ FontFlags),
+/* harmony export */   MacStandardGlyphOrdering: () => (/* binding */ MacStandardGlyphOrdering),
+/* harmony export */   VERTICAL_ROTATED_CHARS: () => (/* binding */ VERTICAL_ROTATED_CHARS),
 /* harmony export */   compileType3Glyph: () => (/* binding */ compileType3Glyph),
+/* harmony export */   getVerticalPresentationForm: () => (/* binding */ getVerticalPresentationForm),
 /* harmony export */   normalizeFontName: () => (/* binding */ normalizeFontName),
 /* harmony export */   recoverGlyphName: () => (/* binding */ recoverGlyphName),
 /* harmony export */   type1FontGlyphMapping: () => (/* binding */ type1FontGlyphMapping)
@@ -27373,14 +26523,7 @@ function compileType3Glyph({
   }
   return [_shared_util_js__WEBPACK_IMPORTED_MODULE_0__.OPS.rawFillPath, [new Float32Array(pathBuf)], new Float32Array([0, 0, width, height])];
 }
-
-/* harmony export */ __webpack_require__.d(__webpack_exports__, [
-/* harmony export */   "FontFlags", 0, /* binding */ FontFlags,
-/* harmony export */   "MacStandardGlyphOrdering", 0, /* binding */ MacStandardGlyphOrdering,
-/* harmony export */   "VERTICAL_ROTATED_CHARS", 0, /* binding */ VERTICAL_ROTATED_CHARS,
-/* harmony export */   "getVerticalPresentationForm", 0, /* binding */ getVerticalPresentationForm
-/* harmony export */ ]);
-
+;
 
 /***/ },
 
@@ -27719,7 +26862,7 @@ function isPDFFunction(v) {
   }
   return fnDict.has("FunctionType");
 }
-
+;
 
 /***/ },
 
@@ -33301,7 +32444,7 @@ class PDFImage {
     return new Uint8Array(imageBytes);
   }
 }
-
+;
 
 /***/ },
 
@@ -33612,7 +32755,7 @@ class GlobalImageCache {
     this.#decodedImages.clear();
   }
 }
-
+;
 
 /***/ },
 
@@ -33762,7 +32905,7 @@ class JpegStream extends _decode_stream_js__WEBPACK_IMPORTED_MODULE_2__.DecodeSt
     return true;
   }
 }
-
+;
 
 /***/ },
 
@@ -33893,7 +33036,7 @@ function getJpegImageInfo(data, colorTransform = -1) {
   }
   return info;
 }
-
+;
 
 /***/ },
 
@@ -33981,7 +33124,7 @@ class JpxImage extends _wasm_image_js__WEBPACK_IMPORTED_MODULE_1__.WasmImage {
     throw new JpxError("No size marker found in JPX stream");
   }
 }
-
+;
 
 /***/ },
 
@@ -37151,7 +36294,7 @@ class NumberTree extends NameOrNumberTree {
     super(root, xref, "Nums");
   }
 }
-
+;
 
 /***/ },
 
@@ -37203,7 +36346,7 @@ class InfoUtils {
     return (0,util.shadow)(this, "encoder", new TextEncoder());
   }
 }
-
+;
 ;// ./src/core/obj_bin_transform_core.js
 
 
@@ -37411,7 +36554,7 @@ function compilePatternInfo(ir) {
 function compileFontPathInfo(path) {
   return path.slice().buffer;
 }
-
+;
 
 /***/ },
 
@@ -37532,7 +36675,7 @@ class ObjectLoader {
     await objLoader.load();
   }
 }
-
+;
 
 /***/ },
 
@@ -37624,7 +36767,7 @@ class OpenTypeFileBuilder {
     this.#tables.set(tag, data);
   }
 }
-
+;
 
 /***/ },
 
@@ -38247,7 +37390,7 @@ class CheckedOperatorList extends OperatorList {
     super.addOp(fn, args);
   }
 }
-
+;
 
 /***/ },
 
@@ -38335,7 +37478,7 @@ class Ascii85Stream extends decode_stream.DecodeStream {
     }
   }
 }
-
+;
 ;// ./src/core/ascii_hex_stream.js
 
 class AsciiHexStream extends decode_stream.DecodeStream {
@@ -38386,7 +37529,7 @@ class AsciiHexStream extends decode_stream.DecodeStream {
     this.bufferLength = bufferLength;
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/brotli_stream.js + 1 modules
 var brotli_stream = __webpack_require__(6170);
 // EXTERNAL MODULE: ./src/core/wasm_image.js
@@ -38441,7 +37584,7 @@ class JBig2CCITTFaxImage extends wasm_image.WasmImage {
     }
   }
 }
-
+;
 ;// ./src/core/ccitt_stream.js
 
 
@@ -38488,7 +37631,7 @@ class CCITTFaxStream extends decode_stream.DecodeStream {
     return this.buffer;
   }
 }
-
+;
 ;// ./src/core/flate_stream.js
 
 
@@ -38783,7 +37926,7 @@ class FlateStream extends decode_stream.DecodeStream {
     }
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/base_stream.js
 var base_stream = __webpack_require__(1834);
 ;// ./src/core/jbig2_stream.js
@@ -38840,7 +37983,7 @@ class Jbig2Stream extends decode_stream.DecodeStream {
     return this.stream.isAsync;
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/jpeg_stream.js
 var jpeg_stream = __webpack_require__(5495);
 // EXTERNAL MODULE: ./src/core/jpx.js
@@ -38882,7 +38025,7 @@ class JpxStream extends decode_stream.DecodeStream {
     return true;
   }
 }
-
+;
 ;// ./src/core/lzw_stream.js
 
 
@@ -38995,7 +38138,7 @@ class LZWStream extends decode_stream.DecodeStream {
     this.bufferLength = currentBufferLength;
   }
 }
-
+;
 ;// ./src/core/predictor_stream.js
 
 
@@ -39182,7 +38325,7 @@ class PredictorStream extends decode_stream.DecodeStream {
     this.bufferLength += rowBytes;
   }
 }
-
+;
 ;// ./src/core/run_length_stream.js
 
 class RunLengthStream extends decode_stream.DecodeStream {
@@ -39217,7 +38360,7 @@ class RunLengthStream extends decode_stream.DecodeStream {
     this.bufferLength = bufferLength;
   }
 }
-
+;
 ;// ./src/core/parser.js
 
 
@@ -40257,7 +39400,7 @@ class Linearization {
     };
   }
 }
-
+;
 
 /***/ },
 
@@ -40265,6 +39408,7 @@ class Linearization {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   FunctionBasedShading: () => (/* binding */ FunctionBasedShading),
 /* harmony export */   Pattern: () => (/* binding */ Pattern),
 /* harmony export */   clearPatternCaches: () => (/* binding */ clearPatternCaches),
 /* harmony export */   getTilingPatternIR: () => (/* binding */ getTilingPatternIR)
@@ -40554,18 +39698,31 @@ class FunctionBasedShading extends BaseShading {
     super();
     this.bbox = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupNormalRect)(dict.getArray("BBox"), null);
     this.background = dict.has("Background") ? cs.getRgb(dict.get("Background"), 0) : null;
-    const [x0, x1, y0, y1] = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupRect)(dict.getArray("Domain"), [0, 1, 0, 1]);
-    const matrix = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupMatrix)(dict.getArray("Matrix"), _core_utils_js__WEBPACK_IMPORTED_MODULE_1__.IDENTITY_MATRIX);
+    this.domain = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupRect)(dict.getArray("Domain"), [0, 1, 0, 1]);
+    this.matrix = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupMatrix)(dict.getArray("Matrix"), _core_utils_js__WEBPACK_IMPORTED_MODULE_1__.IDENTITY_MATRIX);
+    const [x0, x1, y0, y1] = this.domain;
     this.bounds = _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.BBOX_INIT.slice();
-    _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.axialAlignedBoundingBox([x0, y0, x1, y1], matrix, this.bounds);
-    const bboxW = this.bounds[2] - this.bounds[0];
-    const bboxH = this.bounds[3] - this.bounds[1];
-    const stepsX = (0,_shared_math_clamp_js__WEBPACK_IMPORTED_MODULE_4__.MathClamp)(Math.ceil(bboxW), 1, FunctionBasedShading.MAX_STEP_COUNT);
-    const stepsY = (0,_shared_math_clamp_js__WEBPACK_IMPORTED_MODULE_4__.MathClamp)(Math.ceil(bboxH), 1, FunctionBasedShading.MAX_STEP_COUNT);
+    _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.axialAlignedBoundingBox([x0, y0, x1, y1], this.matrix, this.bounds);
+    this.cs = cs;
+    this.fn = fn;
+  }
+  getSamplingGrid(transform) {
+    const [x0, x1, y0, y1] = this.domain;
+    const [a, b, c, d] = _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.transform(transform, this.matrix);
+    const steps = (span, scale) => (0,_shared_math_clamp_js__WEBPACK_IMPORTED_MODULE_4__.MathClamp)(Math.ceil(Math.abs(span) * scale), 1, FunctionBasedShading.MAX_STEP_COUNT);
+    return [steps(x1 - x0, Math.hypot(a, b)), steps(y1 - y0, Math.hypot(c, d))];
+  }
+  getIR([stepsX, stepsY]) {
+    const {
+      cs,
+      fn,
+      matrix
+    } = this;
+    const [x0, x1, y0, y1] = this.domain;
     const verticesPerRow = stepsX + 1;
     const totalVertices = (stepsY + 1) * verticesPerRow;
-    const coords = this.coords = new Float32Array(totalVertices * 2);
-    const colors = this.colors = new Uint8ClampedArray(totalVertices * 4);
+    const coords = new Float32Array(totalVertices * 2);
+    const colors = new Uint8ClampedArray(totalVertices * 4);
     const {
       numComps
     } = cs;
@@ -40577,7 +39734,6 @@ class FunctionBasedShading extends BaseShading {
     const halfStepX = rangeX / 2;
     const halfStepY = rangeY / 2;
     let coordOffset = 0;
-    let compOffset = 0;
     let batchCount = 0;
     let colorOffset = 0;
     for (let row = 0; row <= stepsY; row++) {
@@ -40586,40 +39742,33 @@ class FunctionBasedShading extends BaseShading {
       for (let col = 0; col <= stepsX; col++) {
         const xDomain = x0 + rangeX * col;
         xyBuf[0] = col === stepsX ? xDomain - halfStepX : xDomain;
-        fn(xyBuf, 0, comps, compOffset);
-        compOffset += numComps;
+        fn(xyBuf, 0, comps, batchCount * numComps);
         batchCount++;
         coords[coordOffset] = xDomain;
         coords[coordOffset + 1] = yDomain;
         _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.applyTransform(coords, matrix, coordOffset);
         coordOffset += 2;
-        if (batchCount === batchSize) {
+        if (batchCount === batchSize || coordOffset === coords.length) {
           cs.getRgbItems(comps, batchCount, colors, colorOffset, 1);
           colorOffset += batchCount * 4;
-          compOffset = batchCount = 0;
+          batchCount = 0;
         }
       }
     }
-    if (batchCount > 0) {
-      cs.getRgbItems(comps, batchCount, colors, colorOffset, 1);
-    }
-    const ps = new Uint32Array(totalVertices);
+    const indices = new Uint32Array(totalVertices);
     for (let i = 0; i < totalVertices; i++) {
-      ps[i] = i;
+      indices[i] = i;
     }
-    this.figures = [{
-      type: _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.MeshFigureType.LATTICE,
-      coords: ps,
-      colors: new Uint32Array(ps),
-      verticesPerRow
-    }];
-  }
-  getIR() {
     const {
       posData,
       colData,
       vertexCount
-    } = buildMeshVertexData(this.coords, this.colors, this.figures);
+    } = buildMeshVertexData(coords, colors, [{
+      type: _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.MeshFigureType.LATTICE,
+      coords: indices,
+      colors: indices,
+      verticesPerRow
+    }]);
     return ["Mesh", ShadingType.FUNCTION_BASED, posData, colData, vertexCount, this.bounds, this.bbox, this.background];
   }
 }
@@ -40740,10 +39889,22 @@ class MeshShading extends BaseShading {
     this.coords = [];
     this.colors = [];
     this.figures = [];
+    const bitsPerCoordinate = dict.get("BitsPerCoordinate"),
+      bitsPerComponent = dict.get("BitsPerComponent"),
+      bitsPerFlag = dict.get("BitsPerFlag");
+    if (![1, 2, 4, 8, 12, 16, 24, 32].includes(bitsPerCoordinate)) {
+      throw new _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.FormatError(`Invalid /BitsPerCoordinate: ${bitsPerCoordinate}`);
+    }
+    if (![1, 2, 4, 8, 12, 16].includes(bitsPerComponent)) {
+      throw new _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.FormatError(`Invalid /BitsPerComponent: ${bitsPerComponent}`);
+    }
+    if (this.shadingType !== ShadingType.LATTICE_FORM_MESH && ![2, 4, 8].includes(bitsPerFlag)) {
+      throw new _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.FormatError(`Invalid /BitsPerFlag: ${bitsPerFlag}`);
+    }
     const decodeContext = {
-      bitsPerCoordinate: dict.get("BitsPerCoordinate"),
-      bitsPerComponent: dict.get("BitsPerComponent"),
-      bitsPerFlag: dict.get("BitsPerFlag"),
+      bitsPerCoordinate,
+      bitsPerComponent,
+      bitsPerFlag,
       decode: dict.getArray("Decode"),
       colorFn: fn,
       colorSpace: cs,
@@ -41201,7 +40362,7 @@ function getTilingPatternIR(operatorList, dict, color, needsIsolation = true) {
   }
   return ["TilingPattern", color, operatorList, matrix, bbox, xstep, ystep, paintType, tilingType, needsIsolation];
 }
-
+;
 
 /***/ },
 
@@ -41603,7 +40764,7 @@ class ChunkedStreamManager {
     this.#loadedStreamCapability.reject(reason);
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/shared/image_utils.js
 var image_utils = __webpack_require__(8609);
 ;// ./src/core/image_resizer.js
@@ -41988,9 +41149,9 @@ class ImageResizer {
     return bmpData;
   }
 }
-
-// EXTERNAL MODULE: ./src/core/document.js + 4 modules
-var core_document = __webpack_require__(9397);
+;
+// EXTERNAL MODULE: ./src/core/document.js + 3 modules
+var core_document = __webpack_require__(2689);
 ;// ./src/core/pdf_manager.js
 
 
@@ -42141,7 +41302,7 @@ class NetworkPdfManager extends BasePdfManager {
     this.streamManager.abort(reason);
   }
 }
-
+;
 
 /***/ },
 
@@ -42149,8 +41310,10 @@ class NetworkPdfManager extends BasePdfManager {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   CIRCULAR_REF: () => (/* binding */ CIRCULAR_REF),
 /* harmony export */   Cmd: () => (/* binding */ Cmd),
 /* harmony export */   Dict: () => (/* binding */ Dict),
+/* harmony export */   EOF: () => (/* binding */ EOF),
 /* harmony export */   Name: () => (/* binding */ Name),
 /* harmony export */   Ref: () => (/* binding */ Ref),
 /* harmony export */   RefMap: () => (/* binding */ RefMap),
@@ -42471,12 +41634,7 @@ function isDict(v, type) {
 function isRefsEqual(v1, v2) {
   return v1.num === v2.num && v1.gen === v2.gen;
 }
-
-/* harmony export */ __webpack_require__.d(__webpack_exports__, [
-/* harmony export */   "CIRCULAR_REF", 0, /* binding */ CIRCULAR_REF,
-/* harmony export */   "EOF", 0, /* binding */ EOF
-/* harmony export */ ]);
-
+;
 
 /***/ },
 
@@ -42573,7 +41731,7 @@ function soundStreamToWav(stream, samples) {
   }
   return wav;
 }
-
+;
 
 /***/ },
 
@@ -42581,7 +41739,16 @@ function soundStreamToWav(stream, samples) {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   getGlyphMapForMacOrderedFonts: () => (/* binding */ getGlyphMapForMacOrderedFonts),
+/* harmony export */   getGlyphMapForStandardFonts: () => (/* binding */ getGlyphMapForStandardFonts),
+/* harmony export */   getNonStdFontMap: () => (/* binding */ getNonStdFontMap),
+/* harmony export */   getSerifFonts: () => (/* binding */ getSerifFonts),
 /* harmony export */   getStandardFontName: () => (/* binding */ getStandardFontName),
+/* harmony export */   getStdFontMap: () => (/* binding */ getStdFontMap),
+/* harmony export */   getSupplementalGlyphMapForArialBlack: () => (/* binding */ getSupplementalGlyphMapForArialBlack),
+/* harmony export */   getSupplementalGlyphMapForCalibri: () => (/* binding */ getSupplementalGlyphMapForCalibri),
+/* harmony export */   getSupplementalGlyphMapForTrebuchetMS: () => (/* binding */ getSupplementalGlyphMapForTrebuchetMS),
+/* harmony export */   getSymbolsFonts: () => (/* binding */ getSymbolsFonts),
 /* harmony export */   isKnownFontName: () => (/* binding */ isKnownFontName)
 /* harmony export */ });
 /* harmony import */ var _fonts_utils_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(720);
@@ -43578,19 +42745,7 @@ function isKnownFontName(name) {
   const fontName = (0,_fonts_utils_js__WEBPACK_IMPORTED_MODULE_0__.normalizeFontName)(name);
   return !!(getStdFontMap()[fontName] || getNonStdFontMap()[fontName] || getSerifFonts()[fontName] || getSymbolsFonts()[fontName]);
 }
-
-/* harmony export */ __webpack_require__.d(__webpack_exports__, [
-/* harmony export */   "getGlyphMapForMacOrderedFonts", 0, /* binding */ getGlyphMapForMacOrderedFonts,
-/* harmony export */   "getGlyphMapForStandardFonts", 0, /* binding */ getGlyphMapForStandardFonts,
-/* harmony export */   "getNonStdFontMap", 0, /* binding */ getNonStdFontMap,
-/* harmony export */   "getSerifFonts", 0, /* binding */ getSerifFonts,
-/* harmony export */   "getStdFontMap", 0, /* binding */ getStdFontMap,
-/* harmony export */   "getSupplementalGlyphMapForArialBlack", 0, /* binding */ getSupplementalGlyphMapForArialBlack,
-/* harmony export */   "getSupplementalGlyphMapForCalibri", 0, /* binding */ getSupplementalGlyphMapForCalibri,
-/* harmony export */   "getSupplementalGlyphMapForTrebuchetMS", 0, /* binding */ getSupplementalGlyphMapForTrebuchetMS,
-/* harmony export */   "getSymbolsFonts", 0, /* binding */ getSymbolsFonts
-/* harmony export */ ]);
-
+;
 
 /***/ },
 
@@ -43662,7 +42817,7 @@ class NullStream extends Stream {
     super(new Uint8Array(0));
   }
 }
-
+;
 
 /***/ },
 
@@ -43746,7 +42901,7 @@ function stringToPDFString(str, keepEscapeSequence = false) {
   }
   return strBuf.join("");
 }
-
+;
 
 /***/ },
 
@@ -43785,6 +42940,9 @@ class StructTreeRoot {
   parentTree = null;
   roleMap = new Map();
   structParentIds = null;
+  #actualTexts = null;
+  #computeActualTexts = null;
+  #elementActualTexts = null;
   #elementsByPage = null;
   constructor(xref, rootDict, rootRef) {
     this.xref = xref;
@@ -43823,6 +42981,54 @@ class StructTreeRoot {
       }
     }
     return this.kidRefToPosition ? this.kidRefToPosition.get(kidRef) ?? NaN : -1;
+  }
+  getActualTexts(structParents) {
+    return (this.#actualTexts ??= new Map()).getOrInsertComputed(structParents, this.#computeActualTexts ??= this.#buildActualTexts.bind(this));
+  }
+  #buildActualTexts(structParents) {
+    const parents = this.parentTree.get(structParents);
+    let actualTexts = null;
+    if (Array.isArray(parents)) {
+      for (const [mcid, parent] of parents.entries()) {
+        const entry = this.#getElementActualText(parent);
+        if (entry) {
+          (actualTexts ??= new Map()).set(mcid, entry);
+        }
+      }
+    }
+    return actualTexts;
+  }
+  getActualText(structParent) {
+    return this.#getElementActualText(this.parentTree.get(structParent));
+  }
+  #getElementActualText(parent) {
+    const cache = this.#elementActualTexts ??= new WeakMap();
+    const ancestors = new Set();
+    let entry = null;
+    for (let dict = this.xref.fetchIfRef(parent); dict instanceof _primitives_js__WEBPACK_IMPORTED_MODULE_1__.Dict && dict !== this.dict; dict = dict.get("P")) {
+      const cached = cache.get(dict);
+      if (cached !== undefined) {
+        entry = cached;
+        break;
+      }
+      if (ancestors.has(dict)) {
+        entry = false;
+        break;
+      }
+      ancestors.add(dict);
+    }
+    for (const dict of [...ancestors].reverse()) {
+      if (entry === null) {
+        const text = dict.get("ActualText");
+        if (typeof text === "string") {
+          entry = {
+            text
+          };
+        }
+      }
+      cache.set(dict, entry);
+    }
+    return entry || null;
   }
   getElementsForPage(pageRef) {
     if (!this.#elementsByPage) {
@@ -44829,7 +44035,1946 @@ class StructTreePage {
     return root;
   }
 }
+;
 
+/***/ },
+
+/***/ 3488
+(__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
+
+
+// EXPORTS
+__webpack_require__.d(__webpack_exports__, {
+  TextExtraction: () => (/* binding */ TextExtraction),
+  TextRuns: () => (/* binding */ TextRuns)
+});
+
+// EXTERNAL MODULE: ./src/shared/util.js
+var util = __webpack_require__(4292);
+// EXTERNAL MODULE: ./src/core/fonts.js + 8 modules
+var fonts = __webpack_require__(837);
+// EXTERNAL MODULE: ./src/core/bidi.js + 1 modules
+var bidi = __webpack_require__(3362);
+// EXTERNAL MODULE: ./src/core/data_builder.js
+var data_builder = __webpack_require__(9230);
+// EXTERNAL MODULE: ./src/core/unicode.js
+var unicode = __webpack_require__(115);
+// EXTERNAL MODULE: ./src/core/opentype_file_builder.js
+var opentype_file_builder = __webpack_require__(615);
+;// ./src/core/text_layer_font.js
+
+
+
+
+
+
+const UNITS_PER_EM = 2048;
+const KERNING_KEY_FACTOR = 0x110000;
+const MAX_KERNING_PAIRS = Math.floor((0xffff - 14) / 6);
+const GAP_STEP = 5;
+const MIN_KERNING_SHARE = 0.8;
+const MAX_KERNING_VALUES_PER_PAIR = 8;
+const MAX_SINGLE_KERNING = 200;
+const LAYOUT_HEADER_SIZE = 32;
+const LAYOUT_FEATURE_SIZE = 16;
+const DEFAULT_ASCENT = 0.8;
+const DEFAULT_SPACE_ADVANCE = 250;
+const MAX_ADVANCE = 0xffff * 1000 / UNITS_PER_EM;
+const FIRST_FIXED_SPACE = 0x2002;
+const LAST_FIXED_SPACE = 0x200a;
+const ZERO_WIDTH_REGEXP = /^[\p{Mn}\p{Default_Ignorable_Code_Point}]+$/u;
+const SARA_AM_DECOMPOSITIONS = new Map([[0x0e33, [0x0e4d, 0x0e32]], [0x0eb3, [0x0ecd, 0x0eb2]]]);
+const DEBUG_STROKE_WIDTH = 80;
+let nameTable;
+let postTable;
+function toFontUnits(advance) {
+  return Math.round(advance * UNITS_PER_EM / 1000);
+}
+function quantizeAdvance(advance, advanceScale) {
+  return toFontUnits(advance / advanceScale) * 1000 * advanceScale / UNITS_PER_EM;
+}
+function roundTextGap(gap) {
+  return Math.round(gap / GAP_STEP) * GAP_STEP;
+}
+function reserveFixedSpace(gap, {
+  advances,
+  advanceScale
+}, tolerance, pending = advances) {
+  const advance = quantizeAdvance(roundTextGap(gap), advanceScale);
+  if (!(advance > 0 && advance <= MAX_ADVANCE * advanceScale) || Math.abs(advance - gap) > tolerance) {
+    return null;
+  }
+  let free;
+  for (let cp = FIRST_FIXED_SPACE; cp <= LAST_FIXED_SPACE; cp++) {
+    const width = pending.get(cp) ?? advances.get(cp);
+    if (width === advance) {
+      return {
+        char: String.fromCharCode(cp),
+        advance
+      };
+    }
+    if (width === undefined) {
+      free ??= cp;
+    }
+  }
+  if (free === undefined) {
+    return null;
+  }
+  pending.set(free, advance);
+  return {
+    char: String.fromCharCode(free),
+    advance
+  };
+}
+function isZeroWidth(text) {
+  return text.charCodeAt(0) >= 0xad && ZERO_WIDTH_REGEXP.test(text);
+}
+function getKerningKey(left, right) {
+  return left * KERNING_KEY_FACTOR + right;
+}
+function getAdvanceCodePoint(char) {
+  const codePoint = char.codePointAt(0);
+  return SARA_AM_DECOMPOSITIONS.get(codePoint)?.[1] ?? codePoint;
+}
+function getAdvanceCodePoints(text) {
+  const codePoints = [];
+  for (const char of text) {
+    if (!isZeroWidth(char) && char.isWellFormed()) {
+      codePoints.push(getAdvanceCodePoint(char));
+    }
+  }
+  return codePoints;
+}
+function getTextAdvance(text, metrics, codePoints) {
+  const {
+    advances,
+    kerning
+  } = metrics;
+  let width = 0,
+    prev = -1;
+  for (const char of text) {
+    if (isZeroWidth(char)) {
+      if (!advances.has(char.codePointAt(0))) {
+        return NaN;
+      }
+      continue;
+    }
+    const codePoint = getAdvanceCodePoint(char);
+    codePoints?.push(codePoint);
+    width += advances.get(codePoint);
+    if (prev >= 0) {
+      width += kerning.get(getKerningKey(prev, codePoint)) ?? 0;
+    }
+    prev = codePoint;
+  }
+  return width;
+}
+function createStats() {
+  return {
+    advances: new Map(),
+    ligatures: new Map(),
+    kerning: new Map(),
+    spaceGaps: []
+  };
+}
+function getAscentRatio({
+  ascent,
+  descent,
+  bbox,
+  glyphBBox,
+  fontMatrix,
+  isType3Font
+}, heightScaled = false) {
+  const isValid = ratio => ratio > 0.5 && ratio < 0.95;
+  const ratio = ascent / (ascent + Math.abs(descent));
+  if (isValid(ratio)) {
+    return ratio;
+  }
+  if (!bbox) {
+    return DEFAULT_ASCENT;
+  }
+  if (isType3Font && fontMatrix && !heightScaled) {
+    const bounds = util.BBOX_INIT.slice();
+    util.Util.axialAlignedBoundingBox(glyphBBox ?? bbox, fontMatrix, bounds);
+    bbox = bounds;
+  }
+  const [, yMin,, yMax] = bbox;
+  const height = yMax - yMin;
+  if (!(height > 0 && Number.isFinite(height))) {
+    return DEFAULT_ASCENT;
+  }
+  const bboxRatio = yMax / height;
+  if (isType3Font && yMin <= 0 && yMax >= 0) {
+    return bboxRatio;
+  }
+  return isValid(bboxRatio) ? bboxRatio : DEFAULT_ASCENT;
+}
+function addCount(samples, key, advance) {
+  const counts = samples.getOrInsertComputed(key, util.makeMap);
+  return counts.set(advance, (counts.get(advance) || 0) + 1);
+}
+function getMostFrequent(counts) {
+  let best = NaN,
+    bestCount = 0;
+  for (const [value, count] of counts) {
+    if (count > bestCount) {
+      best = value;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+function addKerningSample(samples, key, advance) {
+  if (samples.get(key) === null || !Number.isFinite(advance)) {
+    return;
+  }
+  const counts = addCount(samples, key, roundTextGap(advance));
+  if (counts.size > MAX_KERNING_VALUES_PER_PAIR) {
+    samples.set(key, null);
+  }
+}
+function selectKerningPairs(samples) {
+  const candidates = [];
+  for (const [key, counts] of samples) {
+    if (!counts) {
+      continue;
+    }
+    const value = getMostFrequent(counts);
+    const count = counts.get(value);
+    if (value && Math.abs(value) <= 1000 && (count >= 2 || value < 0 && value >= -MAX_SINGLE_KERNING) && count >= MIN_KERNING_SHARE * Math.sumPrecise(counts.values())) {
+      candidates.push({
+        key,
+        value,
+        count
+      });
+    }
+  }
+  if (candidates.length > MAX_KERNING_PAIRS) {
+    candidates.sort((a, b) => b.count - a.count);
+    candidates.length = MAX_KERNING_PAIRS;
+  }
+  return new Map(candidates.map(({
+    key,
+    value
+  }) => [key, value]));
+}
+function getAdvances(stats) {
+  const advances = new Map();
+  for (const [codePoint, counts] of stats.advances) {
+    let advance = getMostFrequent(counts);
+    if (advance === 0 && counts.size > 1) {
+      advance = counts.keys().find(width => width > 0) ?? 0;
+    }
+    advances.set(codePoint, advance);
+  }
+  for (const [unicode, counts] of stats.ligatures) {
+    let known = 0;
+    const missing = [];
+    for (const char of unicode) {
+      const codePoint = char.codePointAt(0);
+      const advance = advances.get(codePoint);
+      if (advance === undefined) {
+        missing.push(codePoint);
+      } else {
+        known += advance;
+      }
+    }
+    if (!missing.length) {
+      continue;
+    }
+    const advance = Math.max(getMostFrequent(counts) - known, 0) / missing.length;
+    for (const codePoint of missing) {
+      advances.set(codePoint, advance);
+    }
+  }
+  for (const [codePoint, [mark, base]] of SARA_AM_DECOMPOSITIONS) {
+    const advance = advances.get(codePoint);
+    if (advance !== undefined) {
+      advances.getOrInsert(mark, 0);
+      advances.getOrInsert(base, advance);
+    }
+  }
+  if (!advances.has(0x20) && stats.spaceGaps.length > 0) {
+    const gaps = stats.spaceGaps.sort((a, b) => a - b);
+    advances.set(0x20, gaps[gaps.length >> 1]);
+  }
+  return advances;
+}
+function createBoxGlyph(width, yMin, yMax) {
+  const xMax = Math.min(width, 0x7fff);
+  const s = Math.min(DEBUG_STROKE_WIDTH, Math.floor(xMax / 4));
+  if (s === 0) {
+    return null;
+  }
+  const points = [0, yMin, 0, yMax, xMax, yMax, xMax, yMin, s, yMin + s, xMax - s, yMin + s, xMax - s, yMax - s, s, yMax - s];
+  const glyph = new Uint8Array(56);
+  const view = new DataView(glyph.buffer);
+  view.setInt16(0, 2);
+  view.setInt16(4, yMin);
+  view.setInt16(6, xMax);
+  view.setInt16(8, yMax);
+  view.setUint16(10, 3);
+  view.setUint16(12, 7);
+  glyph.fill(0x01, 16, 24);
+  for (let i = 0, x = 0, y = 0; i < 8; i++) {
+    view.setInt16(24 + 2 * i, points[2 * i] - x);
+    view.setInt16(40 + 2 * i, points[2 * i + 1] - y);
+    x = points[2 * i];
+    y = points[2 * i + 1];
+  }
+  return glyph;
+}
+function getSubstitutionLookupSize(length) {
+  return length === 1 ? 22 : 28 + 2 * length;
+}
+function getSubstitutionCodePoints(text) {
+  if (!/^\p{L}[\p{L}\p{M}]*$/u.test(text)) {
+    return null;
+  }
+  const codePoints = [];
+  let range;
+  for (const char of text.normalize("NFC")) {
+    const codePoint = char.codePointAt(0);
+    if (/\p{Default_Ignorable_Code_Point}/u.test(char) || getAdvanceCodePoint(char) !== codePoint) {
+      return null;
+    }
+    if (!/\p{M}/u.test(char)) {
+      if (!(0,bidi.isStrongLtrCodePoint)(codePoint)) {
+        return null;
+      }
+      const block = /\p{sc=Latin}/u.test(char) ? "Latin" : (0,unicode.getUnicodeRangeFor)(codePoint, typeof range === "number" ? range : -1);
+      if (block === -1 || range !== undefined && range !== block) {
+        return null;
+      }
+      range = block;
+    }
+    codePoints.push(codePoint);
+  }
+  return codePoints;
+}
+function addLigature(metrics, text, width) {
+  const {
+    advanceScale,
+    advances,
+    substitutions
+  } = metrics;
+  const units = toFontUnits(width / advanceScale);
+  if (!(units >= 0 && units <= 0xffff) || !units && width !== 0) {
+    return null;
+  }
+  const key = `${units} ${text}`;
+  const existing = substitutions?.rules.get(key);
+  if (existing) {
+    return existing;
+  }
+  const codePoints = getSubstitutionCodePoints(text);
+  if (!codePoints) {
+    return null;
+  }
+  const length = (substitutions?.length ?? LAYOUT_HEADER_SIZE) + LAYOUT_FEATURE_SIZE + getSubstitutionLookupSize(codePoints.length);
+  if (length > 0xffff) {
+    return null;
+  }
+  for (const codePoint of codePoints) {
+    advances.getOrInsert(codePoint, 0);
+  }
+  const table = metrics.substitutions ??= {
+    rules: new Map(),
+    length
+  };
+  const rule = {
+    feature: `P${table.rules.size.toString(36).toUpperCase().padStart(3, "0")}`,
+    codePoints,
+    units,
+    advance: units * advanceScale / UNITS_PER_EM
+  };
+  table.rules.set(key, rule);
+  table.length = length;
+  return rule;
+}
+function createLayoutTable(tags, length) {
+  const count = tags.length;
+  const scriptList = 10;
+  const featureList = scriptList + 18 + 2 * count;
+  const lookupList = featureList + 2 + 12 * count;
+  const table = new data_builder.DataBuilder({
+    exactLength: length
+  });
+  table.setInt32(0x00010000);
+  table.setInt16(scriptList);
+  table.setInt16(featureList);
+  table.setInt16(lookupList);
+  table.setInt16(1);
+  table.setInt32(0x44464c54);
+  table.setInt16(8);
+  table.setInt16(4);
+  table.setInt16(0);
+  table.setInt16(0);
+  table.setInt16(0xffff);
+  table.setInt16(count);
+  for (let i = 0; i < count; i++) {
+    table.setInt16(i);
+  }
+  table.setInt16(count);
+  let featureOffset = 2 + 6 * count;
+  for (const tag of tags) {
+    table.setArray((0,util.stringToBytes)(tag));
+    table.setInt16(featureOffset);
+    featureOffset += 6;
+  }
+  for (let i = 0; i < count; i++) {
+    table.setInt16(0);
+    table.setInt16(1);
+    table.setInt16(i);
+  }
+  table.setInt16(count);
+  return table;
+}
+function createLigatureSubstitution({
+  rules,
+  length
+}, firstGlyphId, charCodeToGlyphId) {
+  const tags = Array.from(rules.values(), rule => rule.feature);
+  const gsub = createLayoutTable(tags, length);
+  let offset = 2 + 2 * rules.size;
+  for (const {
+    codePoints
+  } of rules.values()) {
+    gsub.setInt16(offset);
+    offset += getSubstitutionLookupSize(codePoints.length);
+  }
+  let glyphId = firstGlyphId;
+  for (const {
+    codePoints
+  } of rules.values()) {
+    const single = codePoints.length === 1;
+    gsub.setInt16(single ? 1 : 4);
+    gsub.setInt16(0);
+    gsub.setInt16(1);
+    gsub.setInt16(8);
+    gsub.setInt16(single ? 2 : 1);
+    gsub.setInt16(8);
+    gsub.setInt16(1);
+    gsub.setInt16(single ? glyphId : 14);
+    gsub.setInt16(1);
+    gsub.setInt16(1);
+    gsub.setInt16(charCodeToGlyphId.get(codePoints[0]));
+    if (!single) {
+      gsub.setInt16(1);
+      gsub.setInt16(4);
+      gsub.setInt16(glyphId);
+      gsub.setInt16(codePoints.length);
+      for (let i = 1; i < codePoints.length; i++) {
+        gsub.setInt16(charCodeToGlyphId.get(codePoints[i]));
+      }
+    }
+    glyphId++;
+  }
+  return gsub.data;
+}
+function createKerningPositioning(pairs) {
+  const pairSets = Map.groupBy(pairs, ([left]) => left);
+  const count = pairSets.size;
+  const coverageOffset = 10 + 2 * count;
+  const pairSetsOffset = coverageOffset + 4 + 2 * count;
+  const pairPosLength = pairSetsOffset + 2 * count + 4 * pairs.length;
+  if (pairPosLength > 0xffff) {
+    return null;
+  }
+  const lookupHeaderLength = 8;
+  const gpos = createLayoutTable(["kern"], LAYOUT_HEADER_SIZE + LAYOUT_FEATURE_SIZE + lookupHeaderLength + pairPosLength);
+  gpos.setInt16(4);
+  gpos.setInt16(2);
+  gpos.setInt16(0x0008);
+  gpos.setInt16(1);
+  gpos.setInt16(lookupHeaderLength);
+  const pairPos = gpos.length;
+  gpos.skip(pairPosLength);
+  const data = gpos.data;
+  const view = new DataView(data.buffer, pairPos);
+  view.setUint16(0, 1);
+  view.setUint16(2, coverageOffset);
+  view.setUint16(4, 4);
+  view.setUint16(8, count);
+  const coverage = coverageOffset;
+  view.setUint16(coverage, 1);
+  view.setUint16(coverage + 2, count);
+  let index = 0,
+    offset = pairSetsOffset;
+  for (const [left, records] of pairSets) {
+    view.setUint16(coverage + 4 + 2 * index, left);
+    view.setUint16(10 + 2 * index++, offset);
+    view.setUint16(offset, records.length);
+    offset += 2;
+    for (const [, right, units] of records) {
+      view.setUint16(offset, right);
+      view.setInt16(offset + 2, units);
+      offset += 4;
+    }
+  }
+  return data;
+}
+function addKerningTable(builder, codePointPairs, charCodeToGlyphId) {
+  const useGpos = !charCodeToGlyphId.keys().some(bidi.isRtlCodePoint) || codePointPairs.every(([left, right]) => (0,bidi.isStrongLtrCodePoint)(left) && (0,bidi.isStrongLtrCodePoint)(right));
+  const pairs = codePointPairs.map(([left, right, units]) => [charCodeToGlyphId.get(left), charCodeToGlyphId.get(right), units]);
+  pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (useGpos) {
+    const gpos = createKerningPositioning(pairs);
+    if (gpos) {
+      builder.addTable("GPOS", gpos);
+      return;
+    }
+  }
+  const count = pairs.length;
+  const data = new Uint8Array(18 + 6 * count);
+  const kern = new DataView(data.buffer);
+  kern.setUint16(2, 1);
+  kern.setUint16(6, 14 + 6 * count);
+  kern.setUint16(8, 1);
+  kern.setUint16(10, count);
+  const {
+    range,
+    entry,
+    rangeShift
+  } = opentype_file_builder.OpenTypeFileBuilder.getSearchParams(count, 6);
+  kern.setUint16(12, range);
+  kern.setUint16(14, entry);
+  kern.setUint16(16, rangeShift);
+  let offset = 18;
+  for (const [left, right, units] of pairs) {
+    kern.setUint16(offset, left);
+    kern.setUint16(offset + 2, right);
+    kern.setInt16(offset + 4, units);
+    offset += 6;
+  }
+  builder.addTable("kern", data);
+}
+function buildTextLayerFont(advances, ascent, drawBoxes = false, advanceScale = 1, kerning, substitutions) {
+  const ligatures = substitutions?.rules;
+  const distinct = new Set();
+  if (ligatures) {
+    for (const {
+      codePoints
+    } of ligatures.values()) {
+      for (const codePoint of codePoints) {
+        distinct.add(codePoint);
+      }
+    }
+  }
+  const pairs = [];
+  for (const [key, advance] of kerning || []) {
+    const left = Math.floor(key / KERNING_KEY_FACTOR);
+    const right = key % KERNING_KEY_FACTOR;
+    const units = toFontUnits(advance / advanceScale);
+    if (units && advances.has(left) && advances.has(right)) {
+      distinct.add(left).add(right);
+      pairs.push([left, right, units]);
+    }
+  }
+  const hmtxAdvances = [0];
+  const glyphIdByWidth = new Map();
+  const charCodeToGlyphId = new Map();
+  let advanceSum = 0,
+    advanceMax = 0,
+    firstChar = 0xffff,
+    lastChar = 0;
+  for (const [codePoint, advance] of advances) {
+    const scaledAdvance = advance / advanceScale;
+    const units = toFontUnits(scaledAdvance);
+    if (!(scaledAdvance >= 0 && scaledAdvance <= MAX_ADVANCE) || units === 0 && scaledAdvance > 0) {
+      return null;
+    }
+    const needsGlyphId = distinct.has(codePoint);
+    let glyphId = needsGlyphId ? undefined : glyphIdByWidth.get(units);
+    if (glyphId === undefined) {
+      glyphId = hmtxAdvances.push(units) - 1;
+      if (!needsGlyphId) {
+        glyphIdByWidth.set(units, glyphId);
+      }
+      advanceSum += units;
+      advanceMax = Math.max(advanceMax, units);
+    }
+    charCodeToGlyphId.set(codePoint, glyphId);
+    const char = Math.min(codePoint, 0xffff);
+    firstChar = Math.min(firstChar, char);
+    lastChar = Math.max(lastChar, char);
+  }
+  const firstLigatureGlyphId = hmtxAdvances.length;
+  let maxContext = 1;
+  if (ligatures) {
+    for (const {
+      units,
+      codePoints
+    } of ligatures.values()) {
+      hmtxAdvances.push(units);
+      advanceSum += units;
+      advanceMax = Math.max(advanceMax, units);
+      maxContext = Math.max(maxContext, codePoints.length);
+    }
+  }
+  const numGlyphs = hmtxAdvances.length;
+  if (numGlyphs > 0xffff) {
+    return null;
+  }
+  const avgCharWidth = Math.round(advanceSum / (numGlyphs - 1));
+  const ascender = Math.round(ascent * UNITS_PER_EM);
+  const descender = ascender - UNITS_PER_EM;
+  const builder = new opentype_file_builder.OpenTypeFileBuilder("true");
+  function createTable(tag, length) {
+    const data = new Uint8Array(length);
+    builder.addTable(tag, data);
+    return new DataView(data.buffer);
+  }
+  const head = createTable("head", 54);
+  head.setUint32(0, 0x00010000);
+  head.setUint32(4, 0x00010000);
+  head.setUint32(12, 0x5f0f3cf5);
+  head.setUint16(16, 0x0003);
+  head.setUint16(18, UNITS_PER_EM);
+  head.setInt16(38, descender);
+  head.setInt16(42, ascender);
+  head.setUint16(46, 8);
+  head.setInt16(48, 2);
+  const hhea = createTable("hhea", 36);
+  hhea.setUint32(0, 0x00010000);
+  hhea.setInt16(4, ascender);
+  hhea.setInt16(6, descender);
+  hhea.setUint16(10, advanceMax);
+  hhea.setInt16(18, 1);
+  hhea.setUint16(34, numGlyphs);
+  const maxp = createTable("maxp", 32);
+  maxp.setUint32(0, 0x00010000);
+  maxp.setUint16(4, numGlyphs);
+  maxp.setUint16(14, 2);
+  const os2 = createTable("OS/2", 96);
+  os2.setUint16(0, 4);
+  os2.setInt16(2, Math.min(avgCharWidth, 0x7fff));
+  os2.setUint16(4, 400);
+  os2.setUint16(6, 5);
+  os2.setUint32(58, 0x5044464a, false);
+  os2.setUint16(62, 0xc0);
+  os2.setUint16(64, firstChar);
+  os2.setUint16(66, lastChar);
+  os2.setInt16(68, ascender);
+  os2.setInt16(70, descender);
+  os2.setUint16(74, Math.max(ascender, 1));
+  os2.setUint16(76, -descender);
+  os2.setUint16(92, 0x20);
+  os2.setUint16(94, maxContext);
+  const hmtx = createTable("hmtx", 4 * numGlyphs);
+  for (let i = 0; i < numGlyphs; i++) {
+    hmtx.setUint16(4 * i, hmtxAdvances[i]);
+  }
+  if (drawBoxes) {
+    const loca = createTable("loca", 4 * (numGlyphs + 1));
+    const glyf = new data_builder.DataBuilder({
+      exactLength: 56 * numGlyphs
+    });
+    for (let i = 0; i < numGlyphs; i++) {
+      const glyph = createBoxGlyph(hmtxAdvances[i], descender, ascender);
+      if (glyph) {
+        glyf.setArray(glyph);
+      }
+      loca.setUint32(4 * (i + 1), glyf.length);
+    }
+    if (!glyf.length) {
+      glyf.skip(1);
+    }
+    const xMax = Math.min(advanceMax, 0x7fff);
+    head.setInt16(40, xMax);
+    head.setInt16(50, 1);
+    hhea.setInt16(16, xMax);
+    maxp.setUint16(6, 8);
+    maxp.setUint16(8, 2);
+    builder.addTable("glyf", glyf.data);
+  } else {
+    builder.addTable("loca", new Uint8Array(2 * (numGlyphs + 1)));
+    builder.addTable("glyf", new Uint8Array(1));
+  }
+  builder.addTable("cmap", (0,fonts.createCmapTable)(charCodeToGlyphId, null, numGlyphs));
+  builder.addTable("name", nameTable ??= (0,fonts.createNameTable)("PDFJSTextLayer"));
+  builder.addTable("post", postTable ??= (0,fonts.createPostTable)({
+    italicAngle: 0
+  }));
+  if (pairs.length) {
+    addKerningTable(builder, pairs, charCodeToGlyphId);
+  }
+  if (ligatures?.size) {
+    builder.addTable("GSUB", createLigatureSubstitution(substitutions, firstLigatureGlyphId, charCodeToGlyphId));
+  }
+  return builder.toArray();
+}
+class TextLayerFonts {
+  #drawBoxes;
+  #heightScaled = new WeakSet();
+  #idFactory;
+  #advanceCodePoints = new Map();
+  #stats = new Map();
+  constructor(idFactory, drawBoxes = false) {
+    this.#idFactory = idFactory;
+    this.#drawBoxes = drawBoxes;
+  }
+  #getStats(font) {
+    return this.#stats.getOrInsertComputed(font, createStats);
+  }
+  addGlyph(font, unicode, advance) {
+    if (!unicode) {
+      return;
+    }
+    const {
+      advances,
+      ligatures
+    } = this.#getStats(font);
+    if (unicode.length === 1) {
+      if (unicode.isWellFormed()) {
+        addCount(advances, unicode.charCodeAt(0), isZeroWidth(unicode) ? 0 : advance);
+      }
+      return;
+    }
+    let text = "",
+      length = 0;
+    for (const char of unicode) {
+      if (!char.isWellFormed()) {
+        continue;
+      }
+      if (isZeroWidth(char)) {
+        addCount(advances, char.codePointAt(0), 0);
+      } else {
+        text += char;
+        length++;
+      }
+    }
+    if (length === 1) {
+      addCount(advances, text.codePointAt(0), advance);
+    } else if (length > 1) {
+      addCount(ligatures, text, advance);
+    }
+  }
+  addSpaceGap(font, gap) {
+    if (Number.isFinite(gap)) {
+      this.#getStats(font).spaceGaps.push(gap);
+    }
+  }
+  addKerning(font, leftText, rightText, advance) {
+    const codePoints = this.#advanceCodePoints;
+    const left = codePoints.getOrInsertComputed(leftText, getAdvanceCodePoints).at(-1);
+    const right = codePoints.getOrInsertComputed(rightText, getAdvanceCodePoints)[0];
+    if (left !== undefined && right !== undefined) {
+      addKerningSample(this.#getStats(font).kerning, getKerningKey(left, right), advance);
+    }
+  }
+  addHeightScaledFont(font) {
+    this.#heightScaled.add(font);
+  }
+  getMetrics(font) {
+    const stats = this.#stats.get(font);
+    if (!stats) {
+      return null;
+    }
+    const advances = getAdvances(stats);
+    let advanceScale = 1;
+    for (const advance of advances.values()) {
+      if (!Number.isFinite(advance) || advance < 0) {
+        return null;
+      }
+      while (advance > MAX_ADVANCE * advanceScale) {
+        advanceScale *= 2;
+      }
+    }
+    advances.getOrInsert(0x20, Math.max(DEFAULT_SPACE_ADVANCE, advanceScale * 1000 / UNITS_PER_EM));
+    const kerning = selectKerningPairs(stats.kerning);
+    for (const [key, value] of advances) {
+      const advance = quantizeAdvance(value, advanceScale);
+      if (advance === 0 && value > 0) {
+        return null;
+      }
+      advances.set(key, advance);
+    }
+    for (const [key, value] of kerning) {
+      kerning.set(key, quantizeAdvance(value, advanceScale));
+    }
+    return {
+      advances,
+      kerning,
+      advanceScale,
+      spaceAdvance: advances.get(0x20),
+      substitutions: null
+    };
+  }
+  build(font, metrics = this.getMetrics(font)) {
+    if (!metrics) {
+      return null;
+    }
+    const ascent = font.vertical ? 0.5 : getAscentRatio(font, this.#heightScaled.has(font));
+    const {
+      advances,
+      kerning,
+      advanceScale,
+      substitutions
+    } = metrics;
+    const data = buildTextLayerFont(advances, ascent, this.#drawBoxes, advanceScale, kerning, substitutions);
+    if (!data) {
+      return null;
+    }
+    return {
+      name: `${this.#idFactory.getDocId()}_t${this.#idFactory.createFontId()}`,
+      data,
+      ascent,
+      advanceScale
+    };
+  }
+}
+;
+// EXTERNAL MODULE: ./src/core/string_utils.js
+var string_utils = __webpack_require__(5389);
+;// ./src/core/text_extraction.js
+
+
+
+
+const SIMPLE_ASCII = /^[\x20-\x7e]+$/;
+const SIMPLE_TEXT = /^[[ \p{scx=Latin}\p{scx=Greek}\p{scx=Cyrillic}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}[\p{scx=Common}&&[\p{L}\p{N}]]\p{Mn}\p{P}\p{S}]--[\p{Emoji_Presentation}\p{Variation_Selector}]]+$/v;
+const SIMPLE_RTL_TEXT = /^[ \ufb50-\ufdff\ufe70-\ufefc\p{sc=Hebr}\p{Mn}\p{P}]+$/u;
+const MIN_SPACE_GAP = 30;
+const MIN_CSS_SPACING = 1 / 160;
+const MAX_GLYPH_OVERLAP = 200;
+const MAX_INLINE_SPACE = 600;
+const POSITION_TOLERANCE = 0.75;
+const MIN_SPACE_THRESHOLD = 102;
+const MAX_SPACE_WIDTH = 333;
+const TYPE3_SPACE_FACTOR = 0.25;
+const EDGE_TOLERANCE = 1e-3;
+function transformAt(transform, offset, vertical) {
+  const result = new Float32Array(transform);
+  result[4] += (vertical ? -transform[2] : transform[0]) * offset / 1000;
+  result[5] += (vertical ? -transform[3] : transform[1]) * offset / 1000;
+  return result;
+}
+function makeItem(str, dir, transform, length, fontName) {
+  const vertical = dir === "ttb";
+  return {
+    str,
+    dir,
+    transform,
+    width: vertical ? Math.hypot(transform[0], transform[1]) : length,
+    height: vertical ? length : Math.hypot(transform[2], transform[3]),
+    fontName,
+    hasEOL: false
+  };
+}
+function makeSpaceItem(transform, advance, length, fontName, dir) {
+  return makeItem(" ", dir, transformAt(transform, advance, dir === "ttb"), Math.max(0, length), fontName);
+}
+function getSpaceThreshold(spaceWidth, leftAdvance, rightAdvance) {
+  if (spaceWidth === null) {
+    const left = Math.abs(leftAdvance);
+    const right = Math.abs(rightAdvance);
+    return TYPE3_SPACE_FACTOR * (Math.min(left, right) || left || right) || MIN_SPACE_THRESHOLD;
+  }
+  return Math.max(MIN_SPACE_THRESHOLD, Math.min(spaceWidth || 0, MAX_SPACE_WIDTH) / 2);
+}
+function isVisibleSpace(gap, charSpacing) {
+  return charSpacing >= 0 || gap > MIN_SPACE_THRESHOLD;
+}
+function hasSameAxes(left, right) {
+  return left[0] === right[0] && left[1] === right[1] && left[2] === right[2] && left[3] === right[3];
+}
+function hasReflectedBaseline({
+  transform,
+  vertical
+}) {
+  const d = transform[3];
+  return !vertical && d > 0 && transform[0] * d - transform[1] * transform[2] < 0;
+}
+function unmirrorTransform(transform, width) {
+  const a = transform[0];
+  const b = transform[1];
+  const scale = width / Math.hypot(a, b);
+  transform[0] = -a;
+  transform[1] = -b;
+  transform[4] += a * scale;
+  transform[5] += b * scale;
+}
+function getLineShift(from, fromRise, to, toRise, pa, pb, baselineLength) {
+  const dx = to[4] - from[4] - (toRise[0] - fromRise[0]),
+    dy = to[5] - from[5] - (toRise[1] - fromRise[1]);
+  return (dy * pa - dx * pb) / baselineLength;
+}
+function createActualTextState() {
+  return {
+    emitted: false
+  };
+}
+class ActualText {
+  #first = null;
+  #positions;
+  #start = 0;
+  #end = 0;
+  #state;
+  constructor(text, level, collectCenters, state = null) {
+    this.text = text;
+    this.level = level;
+    this.#state = state;
+    this.#positions = collectCenters ? {
+      chars: [...text],
+      centers: []
+    } : null;
+  }
+  addGlyph(fontName, transform, rise, advance, charSpacing, spaceWidth, vertical) {
+    const axis = vertical ? 2 : 0;
+    const sign = vertical ? -1 : 1;
+    const a = sign * transform[axis],
+      b = sign * transform[axis + 1];
+    if (!a && !b || !Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(advance)) {
+      return;
+    }
+    if (this.#positions?.centers) {
+      const {
+        chars,
+        centers
+      } = this.#positions;
+      if (centers.length === 2 * chars.length) {
+        this.#positions.centers = null;
+      } else {
+        const middle = advance / 2000;
+        centers.push(transform[4] + a * middle, transform[5] + b * middle);
+      }
+    }
+    const first = this.#first;
+    if (!first) {
+      this.#first = {
+        fontName,
+        transform: transform.slice(),
+        rise,
+        a,
+        b,
+        length: Math.hypot(a, b),
+        lengthSquared: a * a + b * b,
+        lineTolerance: 0.5 * Math.hypot(transform[2 - axis], transform[3 - axis]),
+        spaceWidth,
+        vertical,
+        charSpacing
+      };
+      this.#end = Math.max(0, advance);
+      return;
+    }
+    const projection = a * first.a + b * first.b;
+    if (first.vertical !== vertical || projection <= 0 || Math.abs(getLineShift(first.transform, first.rise, transform, rise, first.a, first.b, first.length)) > first.lineTolerance) {
+      return;
+    }
+    const offset = 1000 * ((transform[4] - first.transform[4]) * first.a + (transform[5] - first.transform[5]) * first.b) / first.lengthSquared;
+    const scale = projection / first.lengthSquared;
+    this.#start = Math.min(this.#start, offset);
+    const end = offset + Math.max(0, advance * scale);
+    if (end >= this.#end) {
+      this.#end = end;
+      first.charSpacing = charSpacing * scale;
+    }
+  }
+  emit(textRuns) {
+    if (!this.#first || this.#state?.emitted) {
+      return;
+    }
+    if (/^\s+$/.test(this.text)) {
+      textRuns.addSpace();
+    } else {
+      textRuns.addActualText(this.#first, this.text, this.#start, this.#end - this.#start, this.#positions);
+    }
+    if (this.#state) {
+      this.#state.emitted = true;
+    }
+  }
+}
+class TextRuns {
+  #emit;
+  #run = null;
+  #prevRun = null;
+  #prevGlyph = null;
+  #prevTransform = new Float32Array(6);
+  #prevTextRise = null;
+  #space = false;
+  #trackingStart = false;
+  #pendingBreak = null;
+  constructor(emit) {
+    this.#emit = emit;
+  }
+  addSpace() {
+    this.#space = true;
+  }
+  resetTracking() {
+    this.#trackingStart = true;
+  }
+  addActualText({
+    fontName,
+    transform,
+    rise,
+    charSpacing,
+    spaceWidth,
+    vertical
+  }, unicode, start, advance, positions) {
+    this.addGlyph(fontName, start ? transformAt(transform, start, vertical) : transform, rise, unicode, false, advance, charSpacing, spaceWidth, vertical);
+    const run = this.#run;
+    if (run) {
+      run.isActualText = true;
+      if (positions) {
+        run.actualTextPositions = positions;
+      }
+      run.glyphs[0].ligature = run.hasLigatures = true;
+      this.flush();
+    }
+  }
+  addGlyph(fontName, transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, spaceWidth, vertical) {
+    const axis = vertical ? 2 : 0;
+    const sign = vertical ? -1 : 1;
+    const a = sign * transform[axis],
+      b = sign * transform[axis + 1],
+      x = transform[4],
+      y = transform[5];
+    const scale = Math.hypot(a, b) / 1000;
+    if (!scale || !Number.isFinite(scale)) {
+      return;
+    }
+    let leadingSpace = null,
+      pendingTolerance = 0;
+    const prevRun = this.#prevRun;
+    if (prevRun && prevRun.vertical !== vertical) {
+      this.reset();
+    } else if (prevRun) {
+      const base = this.#prevGlyph,
+        prevTransform = this.#prevTransform,
+        prevTextRise = this.#prevTextRise;
+      const {
+        scale: prevScale,
+        spaceWidth: prevSpaceWidth,
+        fontName: prevFontName
+      } = prevRun;
+      const pa = sign * prevTransform[axis],
+        pb = sign * prevTransform[axis + 1];
+      const baselineLength = 1000 * prevScale;
+      const along = ((x - prevTransform[4]) * pa + (y - prevTransform[5]) * pb) / baselineLength;
+      const lineShift = getLineShift(prevTransform, prevTextRise, transform, textRise, pa, pb, baselineLength);
+      const shift = Math.abs(lineShift);
+      const height = Math.hypot(prevTransform[2 - axis], prevTransform[3 - axis]);
+      const run = this.#run;
+      const sameFontAndAxes = prevFontName === fontName && hasSameAxes(transform, prevTransform);
+      if (run && sameFontAndAxes && !this.#space && shift <= height && isZeroWidth(unicode)) {
+        base.unicode += unicode;
+        base.advance += advance;
+        base.charSpacing += charSpacing;
+        return;
+      }
+      const gap = along / prevScale - base.advance;
+      const backwards = along < -POSITION_TOLERANCE || gap + 1e-6 < Math.min(base.charSpacing, 0) - MAX_GLYPH_OVERLAP;
+      const pending = this.#pendingBreak;
+      const returnsToLine = pending && Math.abs(getLineShift(pending.transform, pending.textRise, transform, textRise, pending.transform[0], pending.transform[1], 1000 * pending.before.scale)) < pending.tolerance;
+      if (returnsToLine) {
+        this.#pendingBreak = null;
+      }
+      if (!returnsToLine && shift > height * (backwards ? 0.5 : 1)) {
+        this.flush(true);
+      } else if (!run || !sameFontAndAxes || backwards || Math.abs((y - run.transform[5]) * pa - (x - run.transform[4]) * pb) > baselineLength * 0.25) {
+        this.flush();
+        if (!vertical && !returnsToLine && !backwards && !prevRun.hasEOL && lineShift * (pa * prevTransform[3] - pb * prevTransform[2]) < 0 && shift > Math.hypot(transform[2], transform[3])) {
+          this.settlePendingBreak();
+          pendingTolerance = shift / 2;
+        }
+        if (!backwards && a * pa + b * pb > 0 && (this.#space && gap > MIN_SPACE_GAP || gap - base.charSpacing > getSpaceThreshold(prevSpaceWidth, base.advance, advance) && isVisibleSpace(gap, base.charSpacing))) {
+          leadingSpace = makeSpaceItem(prevTransform, base.advance, gap * prevScale, prevFontName, vertical ? "ttb" : "ltr");
+        }
+      }
+    }
+    this.#run ??= {
+      fontName,
+      transform: transform.slice(),
+      scale,
+      spaceWidth,
+      vertical,
+      leadingSpace,
+      glyphs: [],
+      hasLigatures: false,
+      isActualText: false,
+      hasEOL: false
+    };
+    if (pendingTolerance) {
+      this.#pendingBreak = {
+        before: prevRun,
+        after: this.#run,
+        transform: this.#prevTransform.slice(),
+        textRise: this.#prevTextRise,
+        tolerance: pendingTolerance
+      };
+    }
+    const {
+      glyphs,
+      transform: start
+    } = this.#run;
+    const offset = ((x - start[4]) * a + (y - start[5]) * b) / (1000 * scale * scale);
+    const ligature = unicode.length > 2 || unicode.length === 2 && unicode.codePointAt(0) <= 0xffff;
+    this.#run.hasLigatures ||= ligature;
+    const glyph = {
+      unicode,
+      isUnicodeVisual,
+      offset,
+      advance,
+      charSpacing,
+      space: glyphs.length > 0 && this.#space,
+      trackingStart: this.#trackingStart,
+      ligature
+    };
+    glyphs.push(glyph);
+    this.#prevRun = this.#run;
+    this.#prevGlyph = glyph;
+    this.#prevTransform.set(transform);
+    this.#prevTextRise = textRise;
+    this.#space = false;
+    this.#trackingStart = false;
+  }
+  addEmptyText(transform, textRise, vertical) {
+    const prevRun = this.#prevRun;
+    if (prevRun?.vertical !== vertical) {
+      return;
+    }
+    const axis = vertical ? 2 : 0;
+    const sign = vertical ? -1 : 1;
+    const prevTransform = this.#prevTransform;
+    const lineShift = getLineShift(prevTransform, this.#prevTextRise, transform, textRise, sign * prevTransform[axis], sign * prevTransform[axis + 1], 1000 * prevRun.scale);
+    if (Math.abs(lineShift) > 0.5 * Math.hypot(prevTransform[2 - axis], prevTransform[3 - axis])) {
+      this.flush(true);
+    }
+  }
+  settlePendingBreak() {
+    const pending = this.#pendingBreak;
+    if (pending) {
+      pending.before.hasEOL = true;
+      pending.after.leadingSpace = null;
+      this.#pendingBreak = null;
+    }
+  }
+  flush(hasEOL = false) {
+    if (hasEOL) {
+      this.settlePendingBreak();
+    }
+    const run = this.#run;
+    if (run) {
+      run.hasEOL = hasEOL;
+      this.#emit(run);
+      this.#run = null;
+    } else if (hasEOL && this.#prevRun) {
+      const {
+        vertical,
+        fontName
+      } = this.#prevRun;
+      this.#emit({
+        str: "",
+        dir: vertical ? "ttb" : "ltr",
+        transform: this.#prevTransform.slice(),
+        fontName,
+        width: 0,
+        height: 0,
+        hasEOL
+      });
+    }
+  }
+  reset() {
+    this.settlePendingBreak();
+    this.flush();
+    this.#prevRun = this.#prevGlyph = null;
+    this.#space = false;
+  }
+}
+function getGap(left, right) {
+  return right.offset - left.offset - left.advance;
+}
+function inferTracking(glyphs, start, end, threshold) {
+  const bins = new Map();
+  let samples = 0;
+  for (let i = start + 1; i < end; i++) {
+    const left = glyphs[i - 1],
+      right = glyphs[i];
+    if (right.space) {
+      continue;
+    }
+    const gap = getGap(left, right) - left.charSpacing;
+    const value = roundTextGap(gap);
+    const bin = bins.get(value);
+    if (bin) {
+      bin.count++;
+      bin.differentPairs ||= left.unicode !== bin.left || right.unicode !== bin.right;
+    } else {
+      bins.set(value, {
+        left: left.unicode,
+        right: right.unicode,
+        count: 1,
+        differentPairs: false
+      });
+    }
+    samples++;
+  }
+  let value = 0,
+    count = 0;
+  for (const [gap, {
+    count: frequency
+  }] of bins) {
+    if (frequency > count || frequency === count && Math.abs(gap) < Math.abs(value)) {
+      value = gap;
+      count = frequency;
+    }
+  }
+  if (!value || count < 2 || !bins.get(value).differentPairs) {
+    return 0;
+  }
+  if (Math.abs(value) <= threshold) {
+    return value;
+  }
+  const maxTracking = bins.keys().some(gap => gap > value + threshold) ? 2.5 * threshold : 1.5 * threshold;
+  return value > 0 && value < maxTracking && 2 * count >= samples ? value : 0;
+}
+function inferSpaces({
+  glyphs,
+  spaceWidth
+}, fonts, font, unmirrored) {
+  if (glyphs.length < 2) {
+    return;
+  }
+  for (let start = 0, end; start < glyphs.length; start = end) {
+    end = start + 1;
+    while (end < glyphs.length && !glyphs[end].trackingStart) {
+      end++;
+    }
+    const tracking = spaceWidth === null ? 0 : inferTracking(glyphs, start, end, getSpaceThreshold(spaceWidth));
+    for (let i = Math.max(1, start); i < end; i++) {
+      const left = glyphs[i - 1],
+        right = glyphs[i];
+      const gap = getGap(left, right);
+      const pairTracking = i === start ? 0 : tracking;
+      const adjustedGap = gap - left.charSpacing - pairTracking;
+      const threshold = getSpaceThreshold(spaceWidth, left.advance, right.advance);
+      right.space = right.space ? gap > MIN_SPACE_GAP : adjustedGap > (pairTracking > 0 ? 0.8 : 1) * threshold && isVisibleSpace(gap, left.charSpacing);
+      if (!fonts) {
+        continue;
+      }
+      if (right.space) {
+        if (adjustedGap > 0) {
+          fonts.addSpaceGap(font, adjustedGap);
+        }
+      } else if (!left.ligature && !right.ligature) {
+        fonts.addKerning(font, (unmirrored ? right : left).unicode, (unmirrored ? left : right).unicode, adjustedGap);
+      }
+    }
+  }
+}
+function makeTextItem(run, first, last, str, dir = run.vertical ? "ttb" : "ltr") {
+  const {
+    glyphs,
+    scale,
+    fontName
+  } = run;
+  const start = glyphs[first].offset;
+  const {
+    offset,
+    advance
+  } = glyphs[last];
+  const end = offset + advance;
+  return makeItem(str, dir, transformAt(run.transform, start, run.vertical), Math.abs(end - start) * scale, fontName);
+}
+function getSpanText(glyphs, first, last, rtl, fixedSpaces) {
+  const text = [glyphs[first].unicode];
+  for (let i = first + 1; i <= last; i++) {
+    const {
+      space,
+      unicode
+    } = glyphs[i];
+    if (space) {
+      text.push(fixedSpaces?.get(i)?.char ?? " ");
+    }
+    text.push(unicode);
+  }
+  return (rtl ? text.reverse() : text).join("");
+}
+function hasSimpleGlyphOrder({
+  str,
+  dir
+}, parts, visualText) {
+  return dir === "rtl" ? SIMPLE_RTL_TEXT.test(str) && str === parts.toReversed().join("") : (SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str)) && str === visualText;
+}
+function widthFittedItem(item, metrics, visualText) {
+  const {
+    str
+  } = item;
+  if (str.length > 1 && /\S/.test(str) && (item.dir !== "rtl" || !/\p{Bidi_Mirrored}/u.test(visualText)) && !/\p{Variation_Selector}/u.test(visualText) && visualText === visualText.normalize("NFC")) {
+    const width = getTextAdvance(visualText, metrics);
+    if (width > 0) {
+      item.textLayerAdvance = width / 1000;
+    }
+  }
+  return item;
+}
+function spacingFits({
+  glyphs,
+  first,
+  last,
+  tolerance
+}, {
+  letterSpacing,
+  spaceWidth,
+  fixedSpaces
+}) {
+  let error = 0;
+  for (let i = first + 1; i <= last; i++) {
+    const {
+      space,
+      delta,
+      letterCount
+    } = glyphs[i];
+    const gapError = letterCount * letterSpacing + (space ? fixedSpaces?.get(i)?.advance ?? spaceWidth : 0) - delta;
+    if (space && Math.abs(gapError) > tolerance / 2) {
+      return false;
+    }
+    error += gapError;
+    if (Math.abs(error) > tolerance) {
+      return false;
+    }
+  }
+  return true;
+}
+function fitSpacing(span, minSpacing, font) {
+  const {
+    glyphs,
+    first,
+    last
+  } = span;
+  const {
+    spaceAdvance
+  } = font;
+  let letters = 0,
+    spaces = 0,
+    letterDelta = 0,
+    wordDelta = 0,
+    wordLetters = 0;
+  for (let i = first + 1; i <= last; i++) {
+    const {
+      space,
+      delta,
+      letterCount
+    } = glyphs[i];
+    if (space) {
+      spaces++;
+      wordDelta += delta;
+      wordLetters += letterCount;
+    } else {
+      letters += letterCount;
+      letterDelta += delta;
+    }
+  }
+  const letterSpacing = letters ? letterDelta / letters : 0;
+  const spaceWidth = spaces ? (wordDelta - wordLetters * letterSpacing) / spaces : spaceAdvance;
+  const exact = {
+    letterSpacing,
+    spaceWidth
+  };
+  const rounded = {
+    letterSpacing: Math.abs(letterSpacing) < minSpacing ? 0 : letterSpacing,
+    spaceWidth: Math.abs(spaceWidth - spaceAdvance) < minSpacing ? spaceAdvance : spaceWidth
+  };
+  if (spacingFits(span, rounded)) {
+    return rounded;
+  }
+  if ((rounded.letterSpacing !== letterSpacing || rounded.spaceWidth !== spaceWidth) && spacingFits(span, exact)) {
+    return exact;
+  }
+  if (spaces <= 1) {
+    return null;
+  }
+  return rounded.letterSpacing !== letterSpacing && fitUnevenSpaces(span, rounded.letterSpacing, minSpacing, font) || fitUnevenSpaces(span, letterSpacing, minSpacing, font);
+}
+function fitUnevenSpaces(span, letterSpacing, minSpacing, font) {
+  const {
+    glyphs,
+    first,
+    last,
+    tolerance
+  } = span;
+  const {
+    spaceAdvance
+  } = font;
+  const gaps = [];
+  for (let i = first + 1; i <= last; i++) {
+    const {
+      space,
+      delta,
+      letterCount
+    } = glyphs[i];
+    if (space) {
+      gaps.push(delta - letterCount * letterSpacing);
+    }
+  }
+  gaps.sort((a, b) => a - b);
+  let spaceWidth = gaps[Math.floor(gaps.length / 2)];
+  if (Math.abs(spaceWidth - spaceAdvance) < minSpacing) {
+    spaceWidth = spaceAdvance;
+  }
+  const fixedSpaces = new Map();
+  const addedAdvances = new Map();
+  const spaceTolerance = tolerance / 2;
+  for (let i = first + 1; i <= last; i++) {
+    const {
+      space,
+      delta,
+      letterCount
+    } = glyphs[i];
+    if (!space) {
+      continue;
+    }
+    const gap = delta - letterCount * letterSpacing;
+    if (Math.abs(gap - spaceWidth) <= spaceTolerance) {
+      continue;
+    }
+    const fixed = reserveFixedSpace(gap, font, spaceTolerance, addedAdvances);
+    if (!fixed) {
+      return null;
+    }
+    fixedSpaces.set(i, fixed);
+  }
+  const spacing = {
+    letterSpacing,
+    spaceWidth,
+    fixedSpaces
+  };
+  return spacingFits(span, spacing) ? spacing : null;
+}
+function measureGlyphGaps(glyphs, first, last, font, tolerance) {
+  const {
+    kerning
+  } = font;
+  const codePoints = [];
+  let previous, previousWidth, previousLastCodePoint, previousLength;
+  for (let i = first; i <= last; i++) {
+    const glyph = glyphs[i];
+    const {
+      space,
+      unicode
+    } = glyph;
+    codePoints.length = 0;
+    const width = getTextAdvance(unicode, font, codePoints);
+    if (!codePoints.length || !Number.isFinite(width) || unicode.includes(" ")) {
+      return false;
+    }
+    if (codePoints.length === 1 && width > 0 && Math.abs(width - glyph.advance) > tolerance) {
+      glyph.textLayerAdvance = width / 1000;
+    }
+    if (previous) {
+      const kern = space ? 0 : kerning.get(getKerningKey(previousLastCodePoint, codePoints[0])) ?? 0;
+      glyph.delta = glyph.offset - previous.offset - previousWidth - kern;
+      glyph.letterCount = previousLength + Number(space);
+    }
+    previous = glyph;
+    previousWidth = width;
+    previousLastCodePoint = codePoints.at(-1);
+    previousLength = codePoints.length;
+  }
+  return true;
+}
+function getBidiRun(run, unmirrored, onMirror) {
+  const {
+    glyphs,
+    vertical
+  } = run;
+  const fullItem = makeTextItem(run, 0, glyphs.length - 1, "");
+  if (unmirrored) {
+    unmirrorTransform(fullItem.transform, fullItem.width);
+  }
+  if (run.isActualText) {
+    const {
+      unicode
+    } = glyphs[0];
+    fullItem.str = unicode;
+    fullItem.dir = vertical ? "ttb" : (0,bidi.getLogicalDirection)(unicode);
+    return {
+      run,
+      item: fullItem,
+      text: [unicode],
+      unmirrored
+    };
+  }
+  const parts = [];
+  for (const glyph of glyphs) {
+    if (glyph.space) {
+      parts.push(" ");
+    }
+    parts.push(glyph);
+  }
+  if (unmirrored) {
+    parts.reverse();
+  }
+  Object.assign(fullItem, (0,bidi.bidi)(parts, -1, vertical, onMirror));
+  return {
+    run,
+    item: fullItem,
+    text: parts.map(part => part.unicode ?? part),
+    unmirrored
+  };
+}
+function appendTextItem(run, first, item, items) {
+  const {
+    glyphs,
+    scale
+  } = run;
+  if (first > 0 && glyphs[first].space) {
+    const left = glyphs[first - 1];
+    items.push(makeSpaceItem(run.transform, left.offset + left.advance, getGap(left, glyphs[first]) * scale, run.fontName, item.dir));
+  }
+  items.push(item);
+}
+function layoutRun(entry, font, items) {
+  const {
+    run,
+    item,
+    text,
+    unmirrored
+  } = entry;
+  const {
+    glyphs,
+    hasLigatures
+  } = run;
+  const last = glyphs.length - 1;
+  const visualText = text.join("");
+  if (!hasLigatures || unmirrored || item.dir !== "ltr" || item.str !== visualText) {
+    layoutSpan(entry, font, items, 0, last, visualText);
+    return;
+  }
+  let first = 0;
+  for (let i = 0; i <= last; i++) {
+    const glyph = glyphs[i];
+    if (!glyph.ligature) {
+      continue;
+    }
+    if (first < i) {
+      layoutPlainSpan(first, i - 1);
+    }
+    const span = last === 0 ? item : makeTextItem(run, i, i, glyph.unicode);
+    const rule = addLigature(font, span.str, glyph.advance);
+    if (rule) {
+      span.textLayerLigature = rule.feature;
+      span.textLayerAdvance = rule.advance;
+    }
+    appendTextItem(run, i, span, items);
+    first = i + 1;
+  }
+  if (first <= last) {
+    layoutPlainSpan(first, last);
+  }
+  function layoutPlainSpan(start, end) {
+    const str = getSpanText(glyphs, start, end, false);
+    const span = makeTextItem(run, start, end, str);
+    layoutSpan({
+      run,
+      item: span,
+      text: null
+    }, font, items, start, end, str);
+  }
+}
+function layoutSpan({
+  run,
+  item: fullItem,
+  text,
+  unmirrored
+}, font, items, start, last, visualText) {
+  const {
+    glyphs,
+    scale,
+    vertical
+  } = run;
+  if (!hasSimpleGlyphOrder(fullItem, text, visualText)) {
+    appendTextItem(run, start, fullItem, items);
+    return;
+  }
+  const fontSize = vertical ? fullItem.width : fullItem.height;
+  if (unmirrored || vertical && !fontSize) {
+    appendTextItem(run, start, widthFittedItem(fullItem, font, visualText), items);
+    return;
+  }
+  const tolerance = POSITION_TOLERANCE / scale;
+  const fit = measureGlyphGaps(glyphs, start, last, font, tolerance);
+  const {
+    dir
+  } = fullItem;
+  const rtl = dir === "rtl";
+  const firstItem = items.length;
+  const minSpacing = 1000 * MIN_CSS_SPACING / fontSize;
+  const getSpacing = (first, end) => fitSpacing({
+    glyphs,
+    first,
+    last: end,
+    tolerance
+  }, minSpacing, font);
+  function appendFitted(first, end) {
+    let fails = end;
+    while (first <= end) {
+      let fits = first;
+      for (let step = 1; fits + step < fails; step *= 2) {
+        if (!getSpacing(first, fits + step)) {
+          fails = fits + step;
+          break;
+        }
+        fits += step;
+      }
+      while (fails - fits > 1) {
+        const middle = fits + fails >> 1;
+        if (getSpacing(first, middle)) {
+          fits = middle;
+        } else {
+          fails = middle;
+        }
+      }
+      let split = fits;
+      for (let i = fits; fits < end && i >= first; i--) {
+        if (glyphs[i + 1].space) {
+          if (i === fits || getSpacing(first, i)) {
+            split = i;
+          }
+          break;
+        }
+      }
+      emit(first, split, getSpacing(first, split));
+      first = split + 1;
+      fails = end + 1;
+    }
+  }
+  function append(first, end) {
+    const advance = fit && first === end && glyphs[first].textLayerAdvance;
+    const spacing = fit && !advance ? getSpacing(first, end) : undefined;
+    if (spacing === null) {
+      appendFitted(first, end);
+    } else {
+      emit(first, end, spacing, advance);
+    }
+  }
+  function emit(first, end, spacing, advance) {
+    const item = first === start && end === last ? fullItem : makeTextItem(run, first, end, getSpanText(glyphs, first, end, rtl), dir);
+    if (spacing) {
+      const {
+        letterSpacing,
+        spaceWidth,
+        fixedSpaces
+      } = spacing;
+      item.letterSpacing = letterSpacing / 1000;
+      item.wordSpacing = (spaceWidth - font.spaceAdvance) / 1000;
+      if (fixedSpaces?.size) {
+        for (const {
+          char,
+          advance: width
+        } of fixedSpaces.values()) {
+          font.advances.set(char.charCodeAt(0), width);
+        }
+        item.textLayerStr = getSpanText(glyphs, first, end, rtl, fixedSpaces);
+      }
+    } else if (advance) {
+      item.textLayerAdvance = advance;
+    } else {
+      widthFittedItem(item, font, item === fullItem ? visualText : getSpanText(glyphs, first, end, false));
+    }
+    appendTextItem(run, first, item, items);
+  }
+  let first = start;
+  for (let i = start + 1; i <= last; i++) {
+    const left = glyphs[i - 1],
+      right = glyphs[i];
+    if (fit && (left.textLayerAdvance || right.textLayerAdvance) || right.space && getGap(left, right) > MAX_INLINE_SPACE) {
+      append(first, i - 1);
+      first = i;
+    }
+  }
+  append(first, last);
+  if (rtl) {
+    let end = items.length - 1;
+    for (let i = firstItem; i < end; i++, end--) {
+      const item = items[i];
+      items[i] = items[end];
+      items[end] = item;
+    }
+  }
+}
+function intersectRun(intersector, run) {
+  const {
+    glyphs,
+    transform,
+    vertical
+  } = run;
+  if (run.leadingSpace) {
+    intersector.addExtraChar(" ");
+  }
+  const a = vertical ? -transform[2] : transform[0],
+    b = vertical ? -transform[3] : transform[1];
+  if (run.isActualText) {
+    const {
+      unicode,
+      offset,
+      advance
+    } = glyphs[0];
+    const {
+      chars,
+      centers
+    } = run.actualTextPositions;
+    const useCenters = centers?.length === 2 * chars.length;
+    const positions = vertical || chars.length === 1 ? null : (0,bidi.getVisualPositions)(unicode);
+    const step = advance / (1000 * chars.length);
+    const start = offset / 1000 + step / 2;
+    for (let i = 0, ii = chars.length; i < ii; i++) {
+      const j = positions?.[i] ?? i;
+      const middle = start + step * j;
+      intersector.addGlyph(useCenters ? centers[2 * j] : transform[4] + a * middle, useCenters ? centers[2 * j + 1] : transform[5] + b * middle, chars[i]);
+    }
+  } else {
+    for (const {
+      unicode,
+      offset,
+      advance,
+      space
+    } of glyphs) {
+      if (space) {
+        intersector.addExtraChar(" ");
+      }
+      const middle = (offset + advance / 2) / 1000;
+      intersector.addGlyph(transform[4] + a * middle, transform[5] + b * middle, unicode);
+    }
+  }
+  if (run.hasEOL) {
+    intersector.addExtraChar("\n");
+  }
+}
+function attachSpace(space, span, suffix, getMetrics) {
+  if (span?.dir !== space.dir || span.letterSpacing === undefined || suffix && span.hasEOL || !hasSameAxes(space.transform, span.transform)) {
+    return false;
+  }
+  const atRight = suffix !== (space.dir === "rtl");
+  const left = atRight ? span : space;
+  const right = atRight ? space : span;
+  const transform = left.transform;
+  const a = transform[0],
+    b = transform[1];
+  const scale = Math.hypot(a, b);
+  const width = left.width / scale;
+  if (Math.hypot(right.transform[4] - transform[4] - a * width, right.transform[5] - transform[5] - b * width) > EDGE_TOLERANCE) {
+    return false;
+  }
+  const gap = 1000 * (space.width / scale - (atRight ? 2 : 1) * span.letterSpacing);
+  if (gap < 0) {
+    return false;
+  }
+  const font = getMetrics(span.fontName);
+  const wordSpacing = (gap - font.spaceAdvance) / 1000;
+  const rendered = span.textLayerStr ?? span.str;
+  let renderedSpace = " ";
+  if (!rendered.includes(" ")) {
+    span.wordSpacing = wordSpacing;
+  } else if (Math.abs(wordSpacing - span.wordSpacing) * scale > MIN_CSS_SPACING) {
+    const fixed = reserveFixedSpace(gap, font, 1000 * POSITION_TOLERANCE / scale);
+    if (!fixed) {
+      return false;
+    }
+    renderedSpace = fixed.char;
+  }
+  span.str = suffix ? span.str + " " : " " + span.str;
+  if (span.textLayerStr || renderedSpace !== " ") {
+    span.textLayerStr = suffix ? rendered + renderedSpace : renderedSpace + rendered;
+  }
+  if (!atRight) {
+    span.transform = space.transform;
+  }
+  span.width += space.width;
+  return true;
+}
+function compactSpaces(items, getMetrics) {
+  let previous, previousText;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const {
+      str
+    } = item;
+    if (str === " " && item.dir === "ttb") {
+      const spaceAdvance = getMetrics(item.fontName)?.spaceAdvance;
+      if (spaceAdvance > 0) {
+        item.textLayerAdvance = spaceAdvance / 1000;
+      }
+    } else if (str === " " && !item.hasEOL) {
+      const next = items[i + 1];
+      const rtl = item.dir === "rtl";
+      const attach = (before, after) => rtl ? attachSpace(item, after, false, getMetrics) || attachSpace(item, before, true, getMetrics) : attachSpace(item, before, true, getMetrics) || attachSpace(item, after, false, getMetrics);
+      let attached = attach(previous, next);
+      if (!attached) {
+        let j = i + 1;
+        while (j < items.length && items[j].str === undefined) {
+          j++;
+        }
+        attached = attach(previous === previousText ? null : previousText, j === i + 1 ? null : items[j]);
+      }
+      if (attached) {
+        items[i] = null;
+        continue;
+      }
+    }
+    previous = item;
+    if (str !== undefined) {
+      previousText = item;
+    }
+  }
+}
+class TextExtraction {
+  #buffered;
+  #content = null;
+  #fonts = new Map();
+  #actualTextStates = null;
+  #intersector;
+  #sink;
+  chunkCount = 0;
+  constructor(sink, {
+    idFactory = null,
+    buffered = false,
+    debugFonts = false,
+    intersector = null,
+    loadStructActualText = null
+  } = {}) {
+    this.#sink = sink;
+    this.#intersector = intersector;
+    this.#buffered = buffered || !!idFactory;
+    this.loadStructActualText = loadStructActualText;
+    this.fonts = idFactory ? new TextLayerFonts(idFactory, debugFonts) : null;
+  }
+  ensureNotCancelled() {
+    if (this.#sink?.isCancelled) {
+      throw new util.AbortException("Text content stream cancelled.");
+    }
+  }
+  createActualText(replacement, level, enableNormalization, structEntry = null) {
+    if (typeof replacement !== "string") {
+      return null;
+    }
+    const state = structEntry ? (this.#actualTextStates ??= new Map()).getOrInsertComputed(structEntry, createActualTextState) : null;
+    if (state?.emitted) {
+      return new ActualText("", level, false);
+    }
+    const text = (0,string_utils.stringToPDFString)(replacement).replaceAll(/[\t\n\v\f\r\u0085\p{Zl}\p{Zp}]+/gu, " ").replaceAll(/\p{Cc}/gu, "");
+    return /^\p{Cf}+$/u.test(text) ? null : new ActualText(enableNormalization ? (0,util.normalizeUnicode)(text) : text, level, !!this.#intersector, state);
+  }
+  collect(chunk) {
+    this.chunkCount++;
+    const {
+      fonts
+    } = this;
+    const intersector = this.#intersector;
+    const {
+      items,
+      styles,
+      lang
+    } = chunk;
+    for (let i = 0, ii = items.length; i < ii; i++) {
+      const run = items[i];
+      if (!run.glyphs) {
+        if (run.hasEOL) {
+          intersector?.addExtraChar("\n");
+        }
+        continue;
+      }
+      const font = this.#fonts.get(run.fontName);
+      if (fonts && run.isActualText) {
+        const {
+          unicode,
+          advance
+        } = run.glyphs[0];
+        fonts.addGlyph(font, unicode, advance);
+      }
+      const unmirrored = hasReflectedBaseline(run);
+      inferSpaces(run, fonts, font, unmirrored);
+      if (intersector) {
+        intersectRun(intersector, run);
+        continue;
+      }
+      items[i] = getBidiRun(run, unmirrored, fonts && ((glyph, unicode) => fonts.addGlyph(font, unicode, glyph.advance)));
+    }
+    if (intersector) {
+      return;
+    }
+    const collected = fonts ? items : this.#layoutItems(items);
+    if (!this.#buffered) {
+      this.#sink?.enqueue({
+        items: collected,
+        styles,
+        lang
+      }, collected.length);
+      return;
+    }
+    const content = this.#content ??= {
+      items: [],
+      styles: Object.create(null),
+      lang
+    };
+    for (const item of collected) {
+      content.items.push(item);
+    }
+    Object.assign(content.styles, styles);
+  }
+  #layoutItems(items, getMetrics) {
+    const result = [];
+    for (const entry of items) {
+      const {
+        run
+      } = entry;
+      if (!run) {
+        result.push(entry);
+        continue;
+      }
+      if (run.leadingSpace) {
+        result.push(run.leadingSpace);
+      }
+      const metrics = getMetrics?.(entry.item.fontName);
+      if (metrics) {
+        layoutRun(entry, metrics, result);
+      } else {
+        result.push(entry.item);
+      }
+      result.at(-1).hasEOL = run.hasEOL;
+    }
+    return result;
+  }
+  addFont(name, font, heightScaled = false) {
+    this.#fonts.set(name, font);
+    if (heightScaled) {
+      this.fonts?.addHeightScaledFont(font);
+    }
+  }
+  send() {
+    const content = this.#content;
+    if (!content || this.#sink.isCancelled) {
+      return;
+    }
+    this.#content = null;
+    if (this.fonts) {
+      content.items = this.#fitItems(content.items, content.styles);
+    }
+    this.#sink.enqueue(content, content.items.length);
+  }
+  #fitItems(entries, styles) {
+    const {
+      fonts
+    } = this;
+    const metrics = new Map();
+    const computeMetrics = font => fonts.getMetrics(font);
+    const getFontMetrics = font => metrics.getOrInsertComputed(font, computeMetrics);
+    const getMetrics = name => getFontMetrics(this.#fonts.get(name));
+    const items = this.#layoutItems(entries, getMetrics);
+    compactSpaces(items, getMetrics);
+    const textLayerFonts = new Map();
+    const build = font => fonts.build(font, getFontMetrics(font));
+    for (const name of Object.keys(styles)) {
+      const textLayerFont = textLayerFonts.getOrInsertComputed(this.#fonts.get(name), build);
+      if (textLayerFont) {
+        styles[name].textLayerFont = textLayerFont;
+      }
+    }
+    return items.filter(Boolean);
+  }
+}
+;
 
 /***/ },
 
@@ -44897,7 +46042,7 @@ class IdentityToUnicodeMap {
     ;(0,_shared_util_js__WEBPACK_IMPORTED_MODULE_0__.unreachable)("Should not call amend()");
   }
 }
-
+;
 
 /***/ },
 
@@ -45020,7 +46165,7 @@ function getCharUnicodeCategory(char) {
 function clearUnicodeCaches() {
   CategoryCache.clear();
 }
-
+;
 
 /***/ },
 
@@ -45076,7 +46221,7 @@ class WasmImage {
     ;(0,_shared_util_js__WEBPACK_IMPORTED_MODULE_0__.unreachable)("Abstract method `decode` called");
   }
 }
-
+;
 
 /***/ },
 
@@ -45192,7 +46337,7 @@ class WasmLoader {
     return false;
   }
 }
-
+;
 
 /***/ },
 
@@ -45617,7 +46762,7 @@ class SimpleXMLParser extends XMLParserBase {
     this._errorCode = code;
   }
 }
-
+;
 /* harmony export */ __webpack_require__.d(__webpack_exports__, [
 /* harmony export */   "XMLParserErrorCode", 0, /* binding */ XMLParserErrorCode
 /* harmony export */ ]);
@@ -45629,6 +46774,7 @@ class SimpleXMLParser extends XMLParserBase {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   CONTROL_CHAR_REGEXP: () => (/* binding */ CONTROL_CHAR_REGEXP),
 /* harmony export */   serializeFontFamily: () => (/* binding */ serializeFontFamily)
 /* harmony export */ });
 const CONTROL_CHAR_REGEXP = /\p{Cc}/u;
@@ -45658,11 +46804,7 @@ function serializeFontFamily(fontFamily) {
   const escaped = fontFamily.replaceAll(/["\\\p{Cc}]/gu, char => char === `"` || char === "\\" ? `\\${char}` : `\\${char.codePointAt(0).toString(16)} `);
   return `"${escaped}"`;
 }
-
-/* harmony export */ __webpack_require__.d(__webpack_exports__, [
-/* harmony export */   "CONTROL_CHAR_REGEXP", 0, /* binding */ CONTROL_CHAR_REGEXP
-/* harmony export */ ]);
-
+;
 
 /***/ },
 
@@ -45787,7 +46929,7 @@ function grayToRGBA(src, dest) {
     }
   }
 }
-
+;
 
 /***/ },
 
@@ -45800,7 +46942,7 @@ function grayToRGBA(src, dest) {
 function MathClamp(v, min, max) {
   return Math.min(Math.max(v, min), max);
 }
-
+;
 
 /***/ },
 
@@ -45901,7 +47043,7 @@ class MurmurHash3_64 {
     return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
   }
 }
-
+;
 
 /***/ },
 
@@ -45910,11 +47052,37 @@ class MurmurHash3_64 {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   AbortException: () => (/* binding */ AbortException),
+/* harmony export */   AnnotationActionEventType: () => (/* binding */ AnnotationActionEventType),
+/* harmony export */   AnnotationBorderStyleType: () => (/* binding */ AnnotationBorderStyleType),
+/* harmony export */   AnnotationEditorPrefix: () => (/* binding */ AnnotationEditorPrefix),
+/* harmony export */   AnnotationEditorType: () => (/* binding */ AnnotationEditorType),
+/* harmony export */   AnnotationFieldFlag: () => (/* binding */ AnnotationFieldFlag),
+/* harmony export */   AnnotationFlag: () => (/* binding */ AnnotationFlag),
+/* harmony export */   AnnotationPrefix: () => (/* binding */ AnnotationPrefix),
+/* harmony export */   AnnotationRenditionOperation: () => (/* binding */ AnnotationRenditionOperation),
+/* harmony export */   AnnotationReplyType: () => (/* binding */ AnnotationReplyType),
+/* harmony export */   AnnotationType: () => (/* binding */ AnnotationType),
+/* harmony export */   BASELINE_FACTOR: () => (/* binding */ BASELINE_FACTOR),
+/* harmony export */   BBOX_INIT: () => (/* binding */ BBOX_INIT),
+/* harmony export */   BaseException: () => (/* binding */ BaseException),
+/* harmony export */   DocumentActionEventType: () => (/* binding */ DocumentActionEventType),
+/* harmony export */   DrawOPS: () => (/* binding */ DrawOPS),
+/* harmony export */   F32_BBOX_INIT: () => (/* binding */ F32_BBOX_INIT),
+/* harmony export */   FONT_IDENTITY_MATRIX: () => (/* binding */ FONT_IDENTITY_MATRIX),
 /* harmony export */   FeatureTest: () => (/* binding */ FeatureTest),
 /* harmony export */   FormatError: () => (/* binding */ FormatError),
+/* harmony export */   ImageKind: () => (/* binding */ ImageKind),
 /* harmony export */   InvalidPDFException: () => (/* binding */ InvalidPDFException),
+/* harmony export */   MeshFigureType: () => (/* binding */ MeshFigureType),
+/* harmony export */   OPS: () => (/* binding */ OPS),
+/* harmony export */   PageActionEventType: () => (/* binding */ PageActionEventType),
 /* harmony export */   PasswordException: () => (/* binding */ PasswordException),
+/* harmony export */   PasswordResponses: () => (/* binding */ PasswordResponses),
+/* harmony export */   PermissionFlag: () => (/* binding */ PermissionFlag),
+/* harmony export */   RenderingIntentFlag: () => (/* binding */ RenderingIntentFlag),
 /* harmony export */   ResponseException: () => (/* binding */ ResponseException),
+/* harmony export */   SVG_NS: () => (/* binding */ SVG_NS),
+/* harmony export */   TextRenderingMode: () => (/* binding */ TextRenderingMode),
 /* harmony export */   UnknownErrorException: () => (/* binding */ UnknownErrorException),
 /* harmony export */   Util: () => (/* binding */ Util),
 /* harmony export */   _isValidExplicitDest: () => (/* binding */ _isValidExplicitDest),
@@ -45924,6 +47092,10 @@ class MurmurHash3_64 {
 /* harmony export */   createValidAbsoluteUrl: () => (/* binding */ createValidAbsoluteUrl),
 /* harmony export */   info: () => (/* binding */ info),
 /* harmony export */   isArrayEqual: () => (/* binding */ isArrayEqual),
+/* harmony export */   makeArr: () => (/* binding */ makeArr),
+/* harmony export */   makeMap: () => (/* binding */ makeMap),
+/* harmony export */   makeObj: () => (/* binding */ makeObj),
+/* harmony export */   makeSet: () => (/* binding */ makeSet),
 /* harmony export */   noopFn: () => (/* binding */ noopFn),
 /* harmony export */   normalizeUnicode: () => (/* binding */ normalizeUnicode),
 /* harmony export */   setVerbosityLevel: () => (/* binding */ setVerbosityLevel),
@@ -46728,40 +47900,7 @@ if (typeof Iterator.prototype.join !== "function") {
     return [...this].join(separator);
   };
 }
-
-/* harmony export */ __webpack_require__.d(__webpack_exports__, [
-/* harmony export */   "AnnotationActionEventType", 0, /* binding */ AnnotationActionEventType,
-/* harmony export */   "AnnotationBorderStyleType", 0, /* binding */ AnnotationBorderStyleType,
-/* harmony export */   "AnnotationEditorPrefix", 0, /* binding */ AnnotationEditorPrefix,
-/* harmony export */   "AnnotationEditorType", 0, /* binding */ AnnotationEditorType,
-/* harmony export */   "AnnotationFieldFlag", 0, /* binding */ AnnotationFieldFlag,
-/* harmony export */   "AnnotationFlag", 0, /* binding */ AnnotationFlag,
-/* harmony export */   "AnnotationPrefix", 0, /* binding */ AnnotationPrefix,
-/* harmony export */   "AnnotationRenditionOperation", 0, /* binding */ AnnotationRenditionOperation,
-/* harmony export */   "AnnotationReplyType", 0, /* binding */ AnnotationReplyType,
-/* harmony export */   "AnnotationType", 0, /* binding */ AnnotationType,
-/* harmony export */   "BASELINE_FACTOR", 0, /* binding */ BASELINE_FACTOR,
-/* harmony export */   "BBOX_INIT", 0, /* binding */ BBOX_INIT,
-/* harmony export */   "BaseException", 0, /* binding */ BaseException,
-/* harmony export */   "DocumentActionEventType", 0, /* binding */ DocumentActionEventType,
-/* harmony export */   "DrawOPS", 0, /* binding */ DrawOPS,
-/* harmony export */   "F32_BBOX_INIT", 0, /* binding */ F32_BBOX_INIT,
-/* harmony export */   "FONT_IDENTITY_MATRIX", 0, /* binding */ FONT_IDENTITY_MATRIX,
-/* harmony export */   "ImageKind", 0, /* binding */ ImageKind,
-/* harmony export */   "MeshFigureType", 0, /* binding */ MeshFigureType,
-/* harmony export */   "OPS", 0, /* binding */ OPS,
-/* harmony export */   "PageActionEventType", 0, /* binding */ PageActionEventType,
-/* harmony export */   "PasswordResponses", 0, /* binding */ PasswordResponses,
-/* harmony export */   "PermissionFlag", 0, /* binding */ PermissionFlag,
-/* harmony export */   "RenderingIntentFlag", 0, /* binding */ RenderingIntentFlag,
-/* harmony export */   "SVG_NS", 0, /* binding */ SVG_NS,
-/* harmony export */   "TextRenderingMode", 0, /* binding */ TextRenderingMode,
-/* harmony export */   "makeArr", 0, /* binding */ makeArr,
-/* harmony export */   "makeMap", 0, /* binding */ makeMap,
-/* harmony export */   "makeObj", 0, /* binding */ makeObj,
-/* harmony export */   "makeSet", 0, /* binding */ makeSet
-/* harmony export */ ]);
-
+;
 
 /***/ }
 
@@ -46803,7 +47942,7 @@ if (typeof Iterator.prototype.join !== "function") {
 /******/ 		while(i < definition.length) {
 /******/ 			var key = definition[i++];
 /******/ 			var binding = definition[i++];
-/******/ 			var descriptor = binding === 0 ? { enumerable: true, value: definition[i++] } : { enumerable: true, get: binding };
+/******/ 			var descriptor = binding ? { enumerable: true, get: binding } : { enumerable: true, value: definition[i++] };
 /******/ 			if(!__webpack_require__.o(exports, key)) Object.defineProperty(exports, key, descriptor);
 /******/ 		}
 /******/ 	} else {
@@ -46831,8 +47970,7 @@ if (typeof Iterator.prototype.join !== "function") {
 /******/ /* webpack/runtime/make namespace object */
 /******/ // define __esModule on exports
 /******/ __webpack_require__.r = (exports) => {
-/******/ 	Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
-/******/ 	Object.defineProperty(exports, '__esModule', { value: true });
+/******/ 	Object.defineProperties(exports, { [Symbol.toStringTag]: { value: 'Module' }, __esModule: { value: true } });
 /******/ };
 /******/ 
 /******/ /* webpack/runtime/import chunk loading */
@@ -46893,11 +48031,10 @@ if (typeof Iterator.prototype.join !== "function") {
 /******/ 				} else {
 /******/ 					if(true) { // all chunks have JS
 /******/ 						// setup Promise in chunk cache
-/******/ 						let promise = chunkImports[chunkId]().then(installChunk, (e) => {
+/******/ 						const promise = Promise.race([chunkImports[chunkId]().then(installChunk, (e) => {
 /******/ 							if(installedChunks[chunkId] !== 0) installedChunks[chunkId] = undefined;
 /******/ 							throw e;
-/******/ 						});
-/******/ 						promise = Promise.race([promise, new Promise((resolve) => (installedChunkData = installedChunks[chunkId] = [resolve]))])
+/******/ 						}), new Promise((resolve) => (installedChunkData = installedChunks[chunkId] = [resolve]))]);
 /******/ 						promises.push(installedChunkData[1] = promise);
 /******/ 					}
 /******/ 				}
@@ -47332,9 +48469,9 @@ class MessageHandler {
     this.#messageAC = null;
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/annotation.js + 2 modules
-var annotation = __webpack_require__(3738);
+var core_annotation = __webpack_require__(3738);
 // EXTERNAL MODULE: ./src/core/cleanup_helper.js
 var cleanup_helper = __webpack_require__(3447);
 ;// ./src/shared/base_pdf_stream.js
@@ -47424,7 +48561,7 @@ class BasePDFStreamRangeReader {
     ;(0,util.unreachable)("Abstract method `cancel` called");
   }
 }
-
+;
 ;// ./src/core/worker_stream.js
 
 
@@ -47499,7 +48636,7 @@ class PDFWorkerStreamRangeReader extends BasePDFStreamRangeReader {
     this._reader.cancel(reason).catch(util.noopFn);
   }
 }
-
+;
 // EXTERNAL MODULE: ./src/core/string_utils.js
 var string_utils = __webpack_require__(5389);
 // EXTERNAL MODULE: ./src/core/struct_tree.js
@@ -47557,7 +48694,7 @@ class WorkerMessageHandler {
       docId,
       apiVersion
     } = docParams;
-    const workerVersion = "7.0.241";
+    const workerVersion = "7.0.359";
     if (apiVersion !== workerVersion) {
       throw new Error(`The API version "${apiVersion}" does not match the Worker version "${workerVersion}".`);
     }
@@ -47904,6 +49041,7 @@ class WorkerMessageHandler {
     handler.on("ExtractPages", async function ({
       pageInfos,
       annotationStorage,
+      printToPDFId,
       flatten,
       intent
     }) {
@@ -47985,7 +49123,8 @@ class WorkerMessageHandler {
         const pdfEditor = new PDFEditor();
         task = new WorkerTask(`ExtractPages: ${pageInfos.length} page(s)`);
         startWorkerTask(task);
-        const data = await pdfEditor.extractPages(pageInfos, annotationStorage, pdfManager.pdfDocument, handler, task);
+        const generateAnnotationAppearances = printToPDFId ? generateAppearances.bind(null, printToPDFId) : null;
+        const data = await pdfEditor.extractPages(pageInfos, annotationStorage, pdfManager.pdfDocument, handler, task, generateAnnotationAppearances);
         if (!data || !flatten) {
           return data;
         }
@@ -48038,7 +49177,6 @@ class WorkerMessageHandler {
           isPureXfa: false,
           numPages: await manager.ensureDoc("numPages"),
           annotationStorage,
-          supportsPrintToPDF: false,
           filename: null,
           flatten,
           intent
@@ -48117,36 +49255,39 @@ class WorkerMessageHandler {
         flattenForms
       });
     }
-    async function generateAppearances({
-      annotationStorage,
-      changes,
-      xref
-    }) {
-      const entries = [];
-      for (const [key, value] of annotationStorage) {
-        const entry = annotation.AnnotationFactory.getPrintData(value);
-        if (entry) {
-          entries.push({
-            key,
-            ...entry
-          });
-        }
-      }
-      if (entries.length === 0) {
-        return;
-      }
+    async function generateAppearances(printToPDFId, annotations, xref) {
       try {
-        const buffer = await handler.sendWithPromise("PrintToPDF", entries.map(({
-          data
-        }) => ({
-          data
-        })));
+        const entries = [];
+        for (const annotation of annotations) {
+          if (annotation?.deleted) {
+            continue;
+          }
+          const entry = await pdfManager.ensure(core_annotation.AnnotationFactory, "getPrintData", [annotation, pdfManager.pdfDocument.xref]);
+          if (entry) {
+            entries.push({
+              annotation,
+              ...entry
+            });
+          }
+        }
+        if (entries.length === 0) {
+          return null;
+        }
+        const buffer = await handler.sendWithPromise("PrintToPDF", {
+          id: printToPDFId,
+          entries: entries.map(({
+            data
+          }) => ({
+            data
+          }))
+        });
         if (!buffer) {
-          return;
+          return null;
         }
         const {
           importPrintedAppearances
         } = await __webpack_require__.e(/* import() | print-appearances */ "print-appearances").then(() => (__webpack_require__(7631)));
+        const changes = new primitives.RefMap();
         const appearances = await importPrintedAppearances({
           buffer,
           changes,
@@ -48158,18 +49299,20 @@ class WorkerMessageHandler {
           handler,
           xref
         });
-        for (const [key, ref] of appearances) {
-          annotationStorage.get(key).appearanceRef = ref;
+        for (const [annotation, ref] of appearances) {
+          annotation.appearanceRef = ref;
         }
+        return changes;
       } catch (reason) {
         ;(0,util.warn)(`generateAppearances: "${reason}".`);
+        return null;
       }
     }
     async function saveDocument(manager, {
       isPureXfa,
       numPages,
       annotationStorage,
-      supportsPrintToPDF,
+      printToPDFId,
       filename,
       flatten,
       intent
@@ -48178,17 +49321,14 @@ class WorkerMessageHandler {
         flatten = false;
       }
       const globalPromises = [manager.requestLoadedStream(), manager.ensureCatalog("acroForm"), manager.ensureCatalog("acroFormRef"), manager.ensureDoc("startXRef"), manager.ensureDoc("xref"), manager.ensureCatalog("structTreeRoot")];
-      const changes = new primitives.RefMap();
       const promises = [];
       const newAnnotationsByPage = !isPureXfa ? (0,core_utils.getNewAnnotationsMap)(annotationStorage) : null;
       const [stream, acroForm, acroFormRef, startXRef, xref, _structTreeRoot] = await Promise.all(globalPromises);
-      if (!isPureXfa && supportsPrintToPDF && annotationStorage) {
-        await generateAppearances({
-          annotationStorage,
-          changes,
-          xref
-        });
+      let changes;
+      if (!isPureXfa && printToPDFId) {
+        changes = await generateAppearances(printToPDFId, annotationStorage.values(), xref);
       }
+      changes ||= new primitives.RefMap();
       const catalogRef = xref.trailer.getRaw("Root") || null;
       let structTreeRoot;
       if (newAnnotationsByPage) {
@@ -48206,7 +49346,7 @@ class WorkerMessageHandler {
         })) {
           structTreeRoot = _structTreeRoot;
         }
-        const imagePromises = annotation.AnnotationFactory.generateImages(annotationStorage.values(), xref, manager.evaluatorOptions.isOffscreenCanvasSupported);
+        const imagePromises = core_annotation.AnnotationFactory.generateImages(annotationStorage.values(), xref, manager.evaluatorOptions.isOffscreenCanvasSupported);
         const newAnnotationPromises = structTreeRoot === undefined ? promises : [];
         for (const [pageIndex, annotations] of newAnnotationsByPage) {
           newAnnotationPromises.push(runPageTask(manager, pageIndex, "Save (editor)", (page, task) => page.saveNewAnnotations(handler, task, annotations, imagePromises, changes)));
@@ -48428,7 +49568,7 @@ class WorkerMessageHandler {
     handler.send("ready", testObj, [testObj.buffer]);
   }
 }
-
+;
 ;// ./src/pdf.worker.js
 
 globalThis.pdfjsWorker = {

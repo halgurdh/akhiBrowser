@@ -444,8 +444,8 @@ bool js::RunScript(JSContext* cx, RunState& state) {
 
   MOZ_ASSERT(cx->realm() == state.script()->realm());
 
-  // Interrupt handlers must not run script in the current realm.
-  MOZ_RELEASE_ASSERT(!cx->realm()->handlingInterrupt());
+  // Interrupt handlers must not run script in the current compartment.
+  MOZ_RELEASE_ASSERT(!cx->compartment()->handlingInterrupt());
 
   MOZ_DIAGNOSTIC_ASSERT(cx->realm()->isSystem() ||
                         cx->runtime()->allowContentJS());
@@ -525,6 +525,9 @@ MOZ_ALWAYS_INLINE bool CallJSNative(JSContext* cx, Native native,
   if (switchToCalleeRealm) {
     MOZ_ASSERT(!args.callee().is<BoundFunctionObject>());
     ar.emplace(cx, &args.callee());
+
+    // Interrupt handlers must not call natives in the current compartment.
+    MOZ_RELEASE_ASSERT(!cx->compartment()->handlingInterrupt());
   }
 
   bool ok = native(cx, args.length(), args.base());
@@ -924,11 +927,19 @@ bool js::Execute(JSContext* cx, HandleScript script, HandleObject envChain,
                        rval);
 }
 
+bool js::InstanceofOperator(JSContext* cx, HandleObject obj, HandleValue v,
+                            bool* bp) {
+  if (obj->is<ProxyObject>()) {
+    return Proxy::instanceOf(cx, obj, v, bp);
+  }
+  return InstanceofOperatorGeneric(cx, obj, v, bp);
+}
+
 /*
  * ES6 (4-25-16) 12.10.4 InstanceofOperator
  */
-bool js::InstanceofOperator(JSContext* cx, HandleObject obj, HandleValue v,
-                            bool* bp) {
+bool js::InstanceofOperatorGeneric(JSContext* cx, HandleObject obj,
+                                   HandleValue v, bool* bp) {
   /* Step 1. is handled by caller. */
 
   /* Step 2. */
@@ -2104,10 +2115,16 @@ bool MOZ_NEVER_INLINE JS_HAZ_JSNATIVE_CALLER js::Interpret(JSContext* cx,
     }
     END_CASE(DupAt)
 
-    CASE(SetRval) { POP_RETURN_VALUE(); }
+    CASE(SetRval) {
+      MOZ_ASSERT(!script->noScriptRval());
+      POP_RETURN_VALUE();
+    }
     END_CASE(SetRval)
 
-    CASE(GetRval) { PUSH_COPY(REGS.fp()->returnValue()); }
+    CASE(GetRval) {
+      MOZ_ASSERT(!script->noScriptRval());
+      PUSH_COPY(REGS.fp()->returnValue());
+    }
     END_CASE(GetRval)
 
     CASE(EnterWith) {
@@ -3910,6 +3927,16 @@ bool MOZ_NEVER_INLINE JS_HAZ_JSNATIVE_CALLER js::Interpret(JSContext* cx,
     }
     END_CASE(NewInit)
 
+    CASE(CloneObject) {
+      ReservedRooted<Value> val(&rootValue0, REGS.sp[-1]);
+      JSObject* obj = CloneObjectOperation(cx, val, GET_UINT8(REGS.pc));
+      if (!obj) {
+        goto error;
+      }
+      REGS.sp[-1].setObject(*obj);
+    }
+    END_CASE(CloneObject)
+
     CASE(NewArray) {
       uint32_t length = GET_UINT32(REGS.pc);
       ArrayObject* obj = NewArrayOperation(cx, length);
@@ -5216,6 +5243,111 @@ JSObject* js::NewObjectOperation(JSContext* cx, HandleScript script,
     return NewPlainObject(cx, {.allocKind = allocKind});
   }
   return NewPlainObject(cx);
+}
+
+gc::AllocKind js::CloneObjectAllocKind(NativeObject* from,
+                                       uint32_t propertyCount) {
+  // Room for |from|'s enumerable own properties and the ones the literal adds
+  // after the spread.
+  uint32_t numEnumerable = 0;
+  for (ShapePropertyIter<NoGC> iter(from->shape()); !iter.done(); iter++) {
+    if (iter->enumerable()) {
+      numEnumerable++;
+    }
+  }
+  return gc::GetGCObjectKind(numEnumerable + propertyCount);
+}
+
+gc::AllocKind js::CloneObjectEmptyAllocKind(uint32_t propertyCount) {
+  // Room for the properties the literal adds after the spread. We start with
+  // the default 4 from NewObjectGCKind, so `{...undefined}` and `{}` have the
+  // same shape, and a source whose properties we can't count up front gets as
+  // much room as NewInit would give it.
+  MOZ_ASSERT(NewObjectGCKind() == gc::AllocKind::OBJECT4);
+  return gc::GetGCObjectKind(4 + propertyCount);
+}
+
+JSObject* js::CloneObjectOperation(JSContext* cx, HandleValue val,
+                                   uint32_t propertyCount) {
+  // Fast path: reuse |from|'s shape.
+  if (val.isObject() && val.toObject().is<PlainObject>()) {
+    Rooted<PlainObject*> from(cx, &val.toObject().as<PlainObject>());
+    if (ObjectAllowsCloneByReuse(
+            from, GlobalObject::getEmptyPlainObjectShape(cx)->base())) {
+      Rooted<SharedShape*> shape(cx, from->sharedShape());
+      Rooted<PlainObject*> clone(cx, PlainObject::createWithShape(cx, shape));
+      if (!clone) {
+        return nullptr;
+      }
+      MOZ_ASSERT(clone->slotSpan() == from->slotSpan());
+      for (uint32_t i = 0, len = from->slotSpan(); i < len; i++) {
+        clone->initSlot(i, from->getSlot(i));
+      }
+      return clone;
+    }
+  }
+
+  if (val.isNullOrUndefined()) {
+    return NewPlainObject(
+        cx, {.allocKind = CloneObjectEmptyAllocKind(propertyCount)});
+  }
+
+  NewObjectOptions options;
+  if (val.isObject() && val.toObject().is<NativeObject>()) {
+    options.allocKind =
+        CloneObjectAllocKind(&val.toObject().as<NativeObject>(), propertyCount);
+  } else {
+    options.allocKind = CloneObjectEmptyAllocKind(propertyCount);
+  }
+  Rooted<PlainObject*> obj(cx, NewPlainObject(cx, options));
+  if (!obj) {
+    return nullptr;
+  }
+  return CloneObjectCopyInto(cx, obj, val);
+}
+
+JSObject* js::CloneObjectCopyInto(JSContext* cx, Handle<PlainObject*> target,
+                                  HandleValue val) {
+  if (!CopyDataProperties(cx, target, val, nullptr)) {
+    return nullptr;
+  }
+
+  return target;
+}
+
+JSObject* js::CloneObjectBaselineFallback(JSContext* cx, HandleValue val,
+                                          gc::AllocSite* site) {
+  Rooted<PlainObject*> from(cx, &val.toObject().as<PlainObject>());
+  MOZ_ASSERT(from->getDenseInitializedLength() == 0);
+  MOZ_ASSERT(from->shape()->realm() == cx->realm());
+
+  Rooted<SharedShape*> shape(cx, from->sharedShape());
+  PlainObject* clone = NativeObject::create<PlainObject>(
+      cx, from->allocKindForTenure(), site->initialHeap(), shape, site);
+  if (!clone) {
+    return nullptr;
+  }
+  MOZ_ASSERT(clone->slotSpan() == from->slotSpan());
+  for (uint32_t i = 0, len = from->slotSpan(); i < len; i++) {
+    clone->initSlot(i, from->getSlot(i));
+  }
+  return clone;
+}
+
+JSObject* js::CloneObjectCopyPropertiesBaselineFallback(
+    JSContext* cx, HandleValue val, Handle<SharedShape*> shape,
+    gc::AllocKind allocKind, gc::AllocSite* site) {
+  MOZ_ASSERT(shape->getObjectClass() == &PlainObject::class_);
+  MOZ_ASSERT(shape->realm() == cx->realm());
+  MOZ_ASSERT(shape->slotSpan() == 0);
+
+  Rooted<PlainObject*> target(
+      cx, NativeObject::create<PlainObject>(cx, allocKind, site->initialHeap(),
+                                            shape, site));
+  if (!target) {
+    return nullptr;
+  }
+  return CloneObjectCopyInto(cx, target, val);
 }
 
 JSObject* js::NewPlainObjectBaselineFallback(JSContext* cx,

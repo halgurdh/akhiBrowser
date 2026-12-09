@@ -477,7 +477,10 @@ class GeckoEngine(
                     GeckoResult<Void>()
                 },
                 { throwable ->
-                    onError(extension.id, GeckoWebExtensionException(throwable))
+                    onError(
+                        GeckoWebExtensionException.describeUpdateError(throwable),
+                        GeckoWebExtensionException(throwable),
+                    )
                     GeckoResult<Void>()
                 },
             )
@@ -1614,6 +1617,12 @@ class GeckoEngine(
                         defaultSettings?.suspendMediaWhenInactive = value
                     }
 
+                override var pictureInPictureWindowAvailable: Boolean
+                    get() = defaultSettings?.pictureInPictureWindowAvailable ?: false
+                    set(value) {
+                        defaultSettings?.pictureInPictureWindowAvailable = value
+                    }
+
                 override var clearColor: Int?
                     get() = defaultSettings?.clearColor
                     set(value) {
@@ -2053,7 +2062,7 @@ class GeckoEngine(
                 }
             }
 
-    internal fun ContentBlockingController.LogEntry.BlockingData.getLoadedCategory(): TrackingCategory {
+    internal fun BlockingData.getLoadedCategory(): TrackingCategory {
         val socialTrackingProtectionEnabled = settings.trackingProtectionPolicy?.strictSocialTrackingProtection ?: false
 
         return when (category) {
@@ -2160,7 +2169,7 @@ class GeckoEngine(
     }
 }
 
-internal fun ContentBlockingController.LogEntry.BlockingData.hasBlockedCookies(): Boolean {
+internal fun BlockingData.hasBlockedCookies(): Boolean {
     return category == Event.COOKIES_BLOCKED_BY_PERMISSION ||
         category == Event.COOKIES_BLOCKED_TRACKER ||
         category == Event.COOKIES_BLOCKED_ALL ||
@@ -2170,11 +2179,11 @@ internal fun ContentBlockingController.LogEntry.BlockingData.hasBlockedCookies()
         category == Event.COOKIES_BLOCKED_SOCIALTRACKER
 }
 
-internal fun ContentBlockingController.LogEntry.BlockingData.unBlockedBySmartBlock(): Boolean {
+internal fun BlockingData.unBlockedBySmartBlock(): Boolean {
     return category == Event.ALLOWED_TRACKING_CONTENT
 }
 
-internal fun ContentBlockingController.LogEntry.BlockingData.getBlockedCategory(): TrackingCategory {
+internal fun BlockingData.getBlockedCategory(): TrackingCategory {
     return when (category) {
         Event.BLOCKED_FINGERPRINTING_CONTENT,
         Event.BLOCKED_SUSPICIOUS_FINGERPRINTING,

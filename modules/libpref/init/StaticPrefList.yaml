@@ -2112,10 +2112,11 @@
   mirror: always
 
 # Gates about:smartpage, the viewer for pages Firefox generated on the user's
-# request. Read from C++ on the load and history paths, so it is static.
+# request. Read from C++ on the load and history paths, so it is static. Kill
+# switch only: the markets are set by browser.smartwindow.aitab.supportedRegions.
 - name: browser.smartwindow.aitab.enabled
   type: bool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
 
 # Whether to show an about:blank window as early as possible for quick startup feedback.
@@ -2403,6 +2404,21 @@
   value: false
   mirror: always
 
+# Whether the source URL attached to copied content (text/x-moz-url-priv,
+# SourceURL in CF_HTML on Windows) is the full document URL instead of only
+# its origin.
+- name: clipboard.copyFullSourceURL
+  type: bool
+  value: false
+  mirror: always
+
+# Same as clipboard.copyFullSourceURL, but for private browsing, where
+# about:internet is used otherwise.
+- name: clipboard.copyFullSourceURL.pbmode
+  type: bool
+  value: false
+  mirror: always
+
 #ifdef XP_WIN
   # Whether to put a file promise onto the clipboard when copying images on Windows
 -   name: clipboard.imageAsFile.enabled
@@ -2426,20 +2442,10 @@
     mirror: always
 #endif
 
-# When false, web custom format flavors written by other applications are
-# hidden from the Async Clipboard read paths (Firefox-authored content read
-# back from the in-process clipboard cache is unaffected).
-- name: clipboard.readCustomFormatsFromClipboard.enabled
-  type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
-  mirror: always
-
 # When false, web custom format flavors are only exposed to a reader that is
 # same-origin with the data in the clipboard cache, or to an extension with the
-# clipboardRead permission. Data written by other
-# applications is treated as cross-origin, so reading web custom formats from
-# it also requires clipboard.readCustomFormatsFromClipboard.enabled. Writing
-# web custom formats is unaffected.
+# clipboardRead permission. Data written by other applications is treated as
+# cross-origin. Writing web custom formats is unaffected.
 - name: clipboard.readCrossOriginCustomFormats.enabled
   type: RelaxedAtomicBool
   value: false
@@ -2926,6 +2932,11 @@
   value: false
   mirror: always
 
+- name: dom.element.set-html-unsafe.run-scripts.enabled
+  type: bool
+  value: @IS_NIGHTLY_BUILD@
+  mirror: always
+
 - name: dom.element.transform-getters.enabled
   type: bool
   value: false
@@ -3214,6 +3225,19 @@
   value: true
   mirror: always
 
+# Whether to keep exposing application/x-moz-file in DataTransfer.types on
+# pages whose script is known to require it.
+- name: dom.events.dataTransfer.mozFileTypeCompatHack.enabled
+  type: bool
+  value: true
+  mirror: always
+
+# Per-domain blocklist for the previous hack.
+- name: dom.events.dataTransfer.mozFileTypeCompatHack.disabled-domains
+  type: String
+  value: ""
+  mirror: never
+
 # User interaction timer interval, in ms
 - name: dom.events.user_interaction_interval
   type: uint32_t
@@ -3245,6 +3269,17 @@
 - name: dom.events.textevent.enabled
   type: bool
   value: true
+  mirror: always
+
+# Whether EventDispatcher::Dispatch crashes if script is not safe to run when
+# dispatching an event.
+- name: dom.events.check_safe_to_run_script
+  type: bool
+#ifdef DEBUG
+  value: true
+#else
+  value: false
+#endif
   mirror: always
 
 # Whether to expose execCommand("paste") to web content.
@@ -4477,9 +4512,8 @@
 
 # Should we try to load origin information from the secondary cache?
 #
-# When enabled, quota information may be initialized from metadata files
-# instead of scanning origin directories, if the cached data is considered
-# valid.
+# When enabled, a repository scan initializes an origin from its clean row in
+# the storage database instead of scanning its directory.
 #
 # For the L2 quota info cache to work effectively, the following pref must also
 # be enabled:
@@ -5052,23 +5086,47 @@
   value: true
   mirror: always
 
-# Maximum time (ms) to wait for an in-flight prefetch to complete before
-# falling back to a normal navigation fetch. Used by the
+# Maximum time (ms) a navigation waits for an in-flight prefetch to complete
+# before falling back to a normal navigation fetch, when every in-flight
+# prefetch it could use has "immediate" eagerness. Used by the
 # "wait for a matching prefetch record" algorithm:
 # https://wicg.github.io/nav-speculation/prefetch.html#wait-for-a-matching-prefetch-record
-# Matches Chromium's practical default. Lower in tests to avoid timeouts.
-- name: dom.speculation_rules.wait_timeout_ms
+- name: dom.speculation_rules.wait_timeout_immediate_ms
   type: RelaxedAtomicUint32
   value: 2000
   mirror: always
 
-# Maximum number of prefetch records (ongoing + completed) allowed per
-# document. Enforced in SpeculationRulesManager::StartPrefetch; excess
-# candidates are silently dropped (best-effort per spec). Lower in tests
-# to verify cap behaviour without creating 20 actual fetches.
-- name: dom.speculation_rules.max_records_per_document
+# Same as dom.speculation_rules.wait_timeout_immediate_ms, when at least one of
+# those prefetches has non-immediate eagerness. Such a prefetch starts only
+# shortly before the navigation (on hover or pointerdown), so it is usually
+# still in flight, and refetching would throw away its head start.
+- name: dom.speculation_rules.wait_timeout_non_immediate_ms
   type: RelaxedAtomicUint32
-  value: 20
+  value: 20000
+  mirror: always
+
+# Maximum number of "immediate" eagerness prefetch records per document that
+# are in flight or completed and not yet expired. Enforced in
+# WindowGlobalParent::AdmitPrefetchRecord; further records are canceled
+# without being fetched.
+- name: dom.speculation_rules.max_immediate_prefetches
+  type: RelaxedAtomicUint32
+  value: 50
+  mirror: always
+
+# Same as dom.speculation_rules.max_immediate_prefetches, for "eager",
+# "moderate" and "conservative" records, which share one budget. When it is
+# full, the oldest completed such record is canceled to make room for the new
+# one.
+- name: dom.speculation_rules.max_non_immediate_prefetches
+  type: RelaxedAtomicUint32
+  value: 5
+  mirror: always
+
+# Maximum number of prefetches a document can have in flight at once
+- name: dom.speculation_rules.max_inflight_prefetches_per_document
+  type: RelaxedAtomicUint32
+  value: 3
   mirror: always
 
 # Maximum response body bytes allowed per prefetch record before the fetch
@@ -5078,6 +5136,16 @@
 - name: dom.speculation_rules.max_body_bytes
   type: RelaxedAtomicUint32
   value: 5242880
+  mirror: always
+
+# Maximum response body bytes a document's prefetches can receive in total over
+# the document's lifetime, counting records that were later used, evicted,
+# expired or canceled. The fetch that goes over it is cancelled with
+# NS_ERROR_FILE_TOO_BIG, and no further prefetch is started for the document.
+# Enforced in WindowGlobalParent.
+- name: dom.speculation_rules.max_total_bytes_per_document
+  type: RelaxedAtomicUint32
+  value: 20971520
   mirror: always
 
 # Time-to-live (ms) for a completed prefetch record, measured from the
@@ -5697,6 +5765,12 @@
   value: false
   mirror: always
 
+# Delay before flushing pending LocalStorage writes when testing is enabled.
+- name: dom.storage.testing.flushDelayMs
+  type: RelaxedAtomicUint32
+  value: 5000
+  mirror: always
+
 # A pref that is used to slow down database initialization for testing purposes.
 - name: dom.storage.databaseInitialization.pauseOnIOThreadMs
   type: RelaxedAtomicUint32
@@ -6214,15 +6288,9 @@
 
 # W3C touch events
 # 0 - disabled, 1 - enabled, 2 - autodetect
-# Autodetection is currently only supported on Windows and GTK3 (and assumed on
-# Android).
 - name: dom.w3c_touch_events.enabled
   type: int32_t
-#if defined(XP_MACOSX)
-  value: 0
-#else
   value: 2
-#endif
   mirror: always
 
 # Is support for the Web Audio API enabled?
@@ -7459,6 +7527,11 @@
 # Prefs starting with "gfx."
 #---------------------------------------------------------------------------
 
+- name: gfx.angle.vulkan.enabled
+  type: bool
+  value: false
+  mirror: once
+
 - name: gfx.apitrace.enabled
   type: bool
   value: false
@@ -7800,6 +7873,8 @@
   type: RelaxedAtomicBool
 #if defined(XP_MACOSX) || defined(XP_WIN)
   value: true
+#elif defined(MOZ_WAYLAND) && defined(NIGHTLY_BUILD)
+  value: true
 #else
   value: false
 #endif
@@ -8117,6 +8192,13 @@
     value: false
     mirror: always
 #endif
+
+# Whether to always use the avar v2 polyfill even if the platform rasterizer
+# supports it.
+- name: gfx.font_rendering.avar2.force_polyfill
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
 
 - name: gfx.font_rendering.opentype_svg.enabled
   type: RelaxedAtomicBool
@@ -8591,6 +8673,23 @@
   value: true
   mirror: always
 
+# Filled SVG shapes that are not drawn as WebRender rects or rounded rects,
+# such as <path> and <polygon>, without a stroke or markers, are drawn with a
+# WebRender path clip when the fill is a solid color and the shape is only
+# scaled and translated. WebRender fills such paths directly in the
+# destination. Requires gfx.webrender.paths (or gfx.webrender.paths.swgl).
+- name: gfx.webrender.svg-path-solid
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
+# Same as gfx.webrender.svg-path-solid, for the other cases: gradient fills
+# and shapes under a rotation or a skew. They are drawn through a mask.
+- name: gfx.webrender.svg-path
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+
 # SVG <text> with a plain opaque fill and no stroke is drawn with WebRender
 # text primitives instead of being rasterized in a blob image.
 - name: gfx.webrender.svg-text
@@ -8933,7 +9032,7 @@
 #if defined(MOZ_WIDGET_ANDROID)
 - name: gfx.video.force-aimage-reader-android
   type: bool
-  value: false
+  value: @IS_NIGHTLY_BUILD@
   mirror: once
 #endif
 
@@ -10046,13 +10145,6 @@
   mirror: always
   set_spidermonkey_pref: startup
 
-  # Experimental support for Error.isError in JavaScript.
-- name: javascript.options.experimental.error_iserror
-  type: bool
-  value: true
-  mirror: always
-  set_spidermonkey_pref: always
-
 # Support for Atomics.waitAsync in JavaScript.
 - name: javascript.options.atomics_wait_async
   type: bool
@@ -10129,6 +10221,13 @@
   value: true
   mirror: always
   set_spidermonkey_pref: startup
+
+  # Experimental support for Promise.isPromise in JavaScript.
+- name: javascript.options.experimental.promise_ispromise
+  type: bool
+  value: false
+  mirror: always
+  set_spidermonkey_pref: always
 
   # Improve field initializer bytecode.
 - name: javascript.options.experimental.inline_simple_field_initializers
@@ -11110,7 +11209,7 @@
 # https://drafts.csswg.org/css-anchor-position-1/#determining
 - name: layout.css.anchor-positioning.follows-transforms.enabled
   type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
   rust: true
 
@@ -11378,14 +11477,6 @@
   mirror: always
   rust: true
 
-# Is support for CSS calc() typed arithmetic (unit multiplication/division) enabled?
-# https://drafts.csswg.org/css-values-4/#calc-type-checking
-- name: layout.css.calc-typed-arithmetic.enabled
-  type: RelaxedAtomicBool
-  value: true
-  mirror: always
-  rust: true
-
 # Is support for fit-content() enabled?
 - name: layout.css.fit-content-function.enabled
   type: RelaxedAtomicBool
@@ -11451,7 +11542,7 @@
 # https://drafts.csswg.org/css-grid-3/
 - name: layout.css.display-grid-lanes.enabled
   type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
+  value: false
   mirror: always
   rust: true
 
@@ -11459,7 +11550,7 @@
 # https://drafts.csswg.org/css-values-5/#ident
 - name: layout.css.ident-function.enabled
   type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
   rust: true
 
@@ -11473,6 +11564,14 @@
 
 # Is support for CSS initial-letter property enabled?
 - name: layout.css.initial-letter.enabled
+  type: bool
+  value: false
+  mirror: always
+
+# Is support for intrinsic sizing keywords (min-content, max-content,
+# fit-content) on min-block-size and max-block-size enabled?
+# See https://bugzilla.mozilla.org/show_bug.cgi?id=1672559
+- name: layout.css.intrinsic-min-max-block-size.enabled
   type: bool
   value: false
   mirror: always
@@ -11493,6 +11592,16 @@
   value: 2
 #else
   value: 0
+#endif
+  mirror: always
+
+# Whether letter-spacing after the last character of a line is trimmed.
+- name: layout.css.letter-spacing.trim-end
+  type: bool
+#ifdef NIGHTLY_BUILD
+  value: true
+#else
+  value: false
 #endif
   mirror: always
 
@@ -12031,6 +12140,13 @@
 - name: layout.image.eager_broken_image_icon
   type: bool
   value: false
+  mirror: always
+
+# Whether inlines try to handle negative margins more correctly.
+# Remove me after shipping for a release or two.
+- name: layout.inline.improved-negative-margins.enabled
+  type: bool
+  value: true
   mirror: always
 
 # Enable/disable interruptible reflow, which allows reflows to stop
@@ -13024,7 +13140,11 @@
 # for platform implemented codecs in the RDD or GPU process.
 - name: media.use-remote-encoder.video.platform
   type: RelaxedAtomicBool
+#if defined(ANDROID)
+  value: true
+#else
   value: @IS_NIGHTLY_BUILD@
+#endif
   mirror: always
 
 # Specifies whether the PEMFactory can create PEMs for remote video encoding
@@ -13039,7 +13159,7 @@
 #if defined(XP_WIN)
   value: true
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #else
   value: false
 #endif
@@ -13047,8 +13167,10 @@
 
 - name: media.gpu-process-encoder
   type: RelaxedAtomicBool
-#if defined(XP_WIN) || defined(ANDROID)
+#if defined(XP_WIN)
   value: @IS_NIGHTLY_BUILD@
+#elif defined(ANDROID)
+  value: true
 #else
   value: false
 #endif
@@ -13061,7 +13183,7 @@
 #elif defined(XP_WIN)
   value: @IS_NIGHTLY_BUILD@
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #else
   value: false
 #endif
@@ -13090,7 +13212,7 @@
 #elif defined(XP_MACOSX)
   value: true
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #elif defined(XP_LINUX)
   value: true
 #elif defined(XP_FREEBSD)
@@ -13112,6 +13234,14 @@
 - name: media.rdd-process.startup_timeout_ms
   type: RelaxedAtomicInt32
   value: 5000
+  mirror: always
+
+# Whether the RDD process is eagerly launched on content process startup. This
+# improves latency when we first begin media playback, but at the expense of
+# slower startup and wasted memory if the process is unused.
+- name: media.rdd-process.eager-launch
+  type: bool
+  value: @IS_NOT_ANDROID@
   mirror: always
 
 # Specifies how many times we restart RDD process after crash till we give up.
@@ -13136,7 +13266,7 @@
 #elif defined(XP_MACOSX)
   value: true
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #elif defined(XP_LINUX)
   value: true
 #elif defined(XP_FREEBSD)
@@ -13171,7 +13301,7 @@
 #elif defined(XP_MACOSX)
   value: true
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #elif defined(XP_LINUX)
   value: true
 #elif defined(XP_FREEBSD)
@@ -13192,7 +13322,7 @@
 #elif defined(XP_MACOSX)
   value: true
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #elif defined(XP_LINUX)
   value: true
 #elif defined(XP_FREEBSD)
@@ -13213,7 +13343,7 @@
 #elif defined(XP_MACOSX)
   value: true
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #elif defined(XP_LINUX)
   value: true
 #elif defined(XP_FREEBSD)
@@ -13234,7 +13364,7 @@
 #elif defined(XP_MACOSX)
   value: true
 #elif defined(ANDROID)
-  value: @IS_NIGHTLY_BUILD@
+  value: true
 #elif defined(XP_LINUX)
   value: true
 #elif defined(XP_FREEBSD)
@@ -13287,7 +13417,7 @@
   # Enable the MediaCodec PlatformDecoderModule by default.
 -   name: media.android-media-codec.enabled
     type: RelaxedAtomicBool
-    value: @IS_NOT_NIGHTLY_BUILD@
+    value: false
     mirror: always
 
   # Bug 1771196
@@ -13299,7 +13429,7 @@
 
 -   name: media.android-media-codec.preferred
     type: RelaxedAtomicBool
-    value: @IS_NOT_NIGHTLY_BUILD@
+    value: false
     mirror: always
 #endif  # ANDROID
 
@@ -13342,11 +13472,7 @@
 # Allow using ffmpeg encoder
 -   name: media.ffmpeg.encoder.enabled
     type: RelaxedAtomicBool
-#if !defined(MOZ_WIDGET_ANDROID)
     value: true
-#else
-    value: @IS_NIGHTLY_BUILD@
-#endif
     mirror: always
 
 # A high quantizer value allows the encoder to use higher compression, but
@@ -15051,6 +15177,16 @@
   value: false
   mirror: always
 
+# When true, WWW-Authenticate / Proxy-Authenticate challenges are parsed
+# following RFC 9110: quoted-pairs are honoured, auth-param names may use any
+# token character, unquoted values end at a comma, and a token68 or bare word
+# ends the parameter list. When false, the previous, more lenient parser is
+# used for HTTP authentication.
+- name: network.auth.use_rfc9110_challenge_parser
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
 # Default to using the SSPI instead of GSSAPI on Windows.
 #if defined(XP_WIN)
 - name: network.auth.use-sspi
@@ -15593,6 +15729,13 @@
   value: true
   mirror: always
 
+# Whether e10s flow control (see network.http.send_window_size) applies to
+# responses without a Content-Length.
+- name: network.http.flow_control_unknown_content_length
+  type: bool
+  value: true
+  mirror: once
+
 # The factor by which to increase the keepalive timeout when the
 # NS_HTTP_LARGE_KEEPALIVE flag is used for a connection
 - name: network.http.largeKeepaliveFactor
@@ -15714,6 +15857,12 @@
 - name: network.predictor.enable-hover-on-ssl
   type: bool
   value: false
+  mirror: always
+
+# When true, file: and jar: URLs can't load paths under /proc.
+- name: network.file.block_proc.enabled
+  type: RelaxedAtomicBool
+  value: true
   mirror: always
 
 # Indicates whether the `fetchpriority` attribute for elements which support it
@@ -16553,8 +16702,9 @@
 # Enable persistence of the SSL tokens cache to disk
 - name: network.ssl_tokens_cache_persistence
   type: RelaxedAtomicBool
-  value: false
+  value: @IS_NIGHTLY_BUILD@
   mirror: always
+  rust: true
 
 # The maximum allowed length for a URL - 1MB default.
 - name: network.standard-url.max-length
@@ -17190,6 +17340,14 @@
   value: true
   mirror: always
 
+# Maximum consecutive PTOs before closing an HTTP/3 connection. Set to zero
+# to disable the black-hole detector.
+- name: network.http.http3.max_pto
+  type: RelaxedAtomicUint32
+  value: 0
+  mirror: always
+  rust: true
+
 # Receive buffer size of QUIC socket
 - name: network.http.http3.recvBufferSize
   type: RelaxedAtomicInt32
@@ -17265,7 +17423,7 @@
 # false to disable probing and usage without restarting Firefox.
 - name: network.http.http3.apple_fast_datapath
   type: RelaxedAtomicBool
-  value: false # Until https://bugzilla.mozilla.org/show_bug.cgi?id=2065491 is resolved.
+  value: true
   mirror: always
   rust: true
 
@@ -17641,6 +17799,23 @@
   value: false
   mirror: always
 
+# When true, and no DoH provider is configured, DoHController may run RFC 9462
+# Discovery of Designated Resolvers (DDR) to find a DoH server designated by the
+# network's unencrypted resolver.
+- name: network.trr.ddr.enabled
+  type: RelaxedAtomicBool
+  value: @IS_NIGHTLY_BUILD@
+  mirror: always
+
+# When true, a resolver discovered via RFC 9462 DDR is set as the
+# system TRR endpoint once verified. When false, DDR discovery still runs and
+# records telemetry, but the discovered resolver is not used - this lets us
+# measure DDR availability without changing users' DNS.
+- name: network.trr.ddr.use_resolver
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+
 # When true, the HTTP cache uses the No-Vary-Search response header to match
 # URL variants against existing cache entries, implementing the "equivalent
 # modulo variation config" algorithm from the No-Vary-Search spec
@@ -17816,6 +17991,15 @@
   value: ""
   mirror: never
 
+
+# When true, chunked response bodies with lines terminated by a bare LF instead
+# of CRLF, or with control characters in chunk extensions, are rejected for
+# http:// requests sent over an HTTP/1.x connection to an HTTP or HTTPS proxy.
+- name: network.http.chunked.require_crlf
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
 - name: network.http.happy_eyeballs_enabled
   type: RelaxedAtomicBool
 #if defined(ANDROID)
@@ -17836,7 +18020,11 @@
 # rolled out independently of the main Happy Eyeballs pref.
 - name: network.http.happy_eyeballs_upgrade_enabled
   type: RelaxedAtomicBool
+#if defined(ANDROID)
   value: @IS_NIGHTLY_BUILD@
+#else
+  value: true
+#endif
   mirror: always
 
 # When true, Happy Eyeballs establishes the outer connection to a proxy
@@ -17845,6 +18033,21 @@
 - name: network.http.happy_eyeballs_proxy_enabled
   type: RelaxedAtomicBool
   value: @IS_NIGHTLY_BUILD@
+  mirror: always
+
+# Use Happy Eyeballs to establish the inner connection through a CONNECT
+# tunnel, instead of creating the tunnel synchronously and letting the real
+# transaction drive the CONNECT.
+- name: network.http.happy_eyeballs_tunnel_enabled
+  type: RelaxedAtomicBool
+  value: @IS_NIGHTLY_BUILD@
+  mirror: always
+
+# The time to wait before starting the next inner connection attempt through a
+# CONNECT tunnel (ms).
+- name: network.http.happy_eyeballs_inner_connection_attempt_delay
+  type: RelaxedAtomicUint32
+  value: 500
   mirror: always
 
 # The time to wait after receiving the first DNS response before moving on
@@ -18033,6 +18236,15 @@
 
 # Enable HTTP Compression Dictionary support
 - name: network.http.dictionaries.enable
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
+# Only store compression dictionaries received over connections whose
+# certificate chain ends in a built-in root (or to loopback hosts).  TLS
+# intercepting middleboxes may strip dcb/dcz from Accept-Encoding or mangle
+# dictionary-compressed responses.
+- name: network.http.dictionaries.require_built_in_root
   type: RelaxedAtomicBool
   value: true
   mirror: always
@@ -18467,12 +18679,6 @@
   value: 101
   mirror: always
 
-# Whether to print on Windows using Skia's GDI backend rather than cairo.
-- name: print.windows.skia-gdi.enabled
-  type: RelaxedAtomicBool
-  value: true
-  mirror: always
-
 # Resolution of the bitmaps used by the Skia GDI print backend for content that
 # GDI can't draw natively, in dots per inch.
 - name: print.windows.skia-gdi.raster-dpi
@@ -18714,7 +18920,7 @@
 # Unrecognized values behave as 0.
 - name: privacy.trackingprotection.content.mirror.mode
   type: uint32_t
-#if defined(NIGHTLY_BUILD) && !defined(ANDROID)
+#if defined(NIGHTLY_BUILD)
   value: 1
 #else
   value: 0
@@ -18747,7 +18953,7 @@
 # classifier) engine is active.
 - name: privacy.trackingprotection.urlclassifier.disable_for_channel_classifier
   type: bool
-#if defined(NIGHTLY_BUILD) && !defined(ANDROID)
+#if defined(NIGHTLY_BUILD)
   value: true
 #else
   value: false
@@ -18967,28 +19173,10 @@
   value: true
   mirror: always
 
-# Enable the heuristic to allow storage access for windows opened using window.open()
-- name: privacy.restrict3rdpartystorage.heuristic.window_open
-  type: bool
-  value: false
-  mirror: always
-
-# Enable the heuristic to allow storage access for windows opened using window.open()
-- name: privacy.restrict3rdpartystorage.heuristic.redirect
-  type: bool
-  value: false
-  mirror: always
-
 # Enable the heuristic to allow storage access for extended navigations with interaction
 - name: privacy.restrict3rdpartystorage.heuristic.navigation
   type: bool
   value: true
-  mirror: always
-
-# Anti-tracking permission expiration.
-- name: privacy.restrict3rdpartystorage.expiration_redirect
-  type: uint32_t
-  value: 2592000   # 30 days (in seconds)
   mirror: always
 
 # Anti-tracking user-interaction expiration.
@@ -19826,7 +20014,7 @@
 # processing is enabled.
 - name: security.qwacs.enabled
   type: bool
-  value: @IS_NOT_ANDROID@
+  value: true
   mirror: always
 
 # Whether or not to enable the test trust anchor list when verifying QWACs.
@@ -19924,10 +20112,18 @@
   mirror: always
   rust: true
 
+# Whether to send a P-384 key share, in place of a P-256 key share, in TLS and
+# HTTP/3 client hellos.
+- name: security.tls.client_hello.send_p384_keyshare
+  type: RelaxedAtomicBool
+  value: @IS_NIGHTLY_BUILD@
+  mirror: always
+  rust: true
+
 # Whether to enable ML-DSA in TLS and in certificate verification.
 - name: security.tls.enable_mldsa
   type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
 
 - name: security.tls.enable_certificate_compression_zlib
@@ -20220,23 +20416,16 @@
   value: ""
   mirror: never
 
-# Is support for the new getBBox method from SVG 2 enabled?
-# See https://svgwg.org/svg2-draft/single-page.html#types-SVGBoundingBoxOptions
-- name: svg.new-getBBox.enabled
-  type: bool
-  value: true
-  mirror: always
-
-# Whether we use Moz2D Path::GetStrokedBounds to get the stroke bounds.
-- name: svg.Moz2D.strokeBounds.enabled
-  type: bool
-  value: true
-  mirror: always
-
 # Whether SVGImageElement loading is forced to be sync.
 - name: svg.image-element.force-sync-load
   type: bool
   value: true
+  mirror: always
+
+# Whether foreignObject can be used in the parent process
+- name: svg.foreignObject.parent-process.enabled
+  type: bool
+  value: false
   mirror: always
 
 # Tweak which elements are allowed in <svg:use> subtrees, and in which
@@ -20323,7 +20512,7 @@
 
 - name: telemetry.fog.enable_fog_transport
   type: RelaxedAtomicBool
-  value: false
+  value: true
   mirror: always
 
 - name: telemetry.fog.test.decelerate_early_events
@@ -20625,6 +20814,14 @@
 # Whether native key bindings in the environment or builtin shortcut key
 # definitions in Gecko are used first in <input> and <textarea>
 - name: ui.key.textcontrol.prefer_native_key_bindings_over_builtin_shortcut_key_definitions
+  type: bool
+  value: true
+  mirror: always
+
+# Whether PageUp/PageDown without Shift in a single-line text control scroll
+# the nearest scrollable ancestor (usually the document) instead of being
+# confined to the text control, which can never scroll a page.
+- name: ui.key.textcontrol.single_line_page_keys_scroll_ancestor
   type: bool
   value: true
   mirror: always
@@ -21458,6 +21655,15 @@
   value: true
   mirror: always
 
+# Whether one native menubar, the hidden window's, serves every window that uses
+# the shared browser menubar markup and is installed as NSApp.mainMenu once.
+# Otherwise each window has its own native menubar, installed whenever the
+# window becomes main.
+- name: widget.macos.single-menubar
+  type: bool
+  value: false
+  mirror: always
+
 - name: widget.macos.allow-native-select
   type: bool
   value: true
@@ -21781,8 +21987,9 @@
 #  - 0: never
 #  - 1: always
 #  - 2: auto (for now only true for flatpak, see bug 1516290)
+# Atomic, so that nsIGIOService::GetAppForURIScheme() can read it on any thread.
 - name: widget.use-xdg-desktop-portal.mime-handler
-  type: int32_t
+  type: RelaxedAtomicInt32
   value: 2
   mirror: always
 

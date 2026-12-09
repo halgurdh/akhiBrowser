@@ -776,25 +776,24 @@ void MacroAssembler::newGCBigInt(Register result, Register temp,
   freeListAllocate(result, temp, allocKind, fail);
 }
 
-void MacroAssembler::preserveWrapper(Register wrapper, Register scratchSuccess,
+void MacroAssembler::preserveWrapper(Register wrapper, Register scratch1,
                                      Register scratch2,
                                      const LiveRegisterSet& liveRegs) {
   Label done, abiCall;
   CompileZone* zone = realm()->zone();
 
   loadPtr(AbsoluteAddress(zone->zone()->addressOfPreservedWrappersCount()),
-          scratchSuccess);
+          scratch1);
   branchPtr(Assembler::Equal,
             AbsoluteAddress(zone->zone()->addressOfPreservedWrappersCapacity()),
-            scratchSuccess, &abiCall);
+            scratch1, &abiCall);
   loadPtr(AbsoluteAddress(zone->zone()->addressOfPreservedWrappers()),
           scratch2);
 
-  storePtr(wrapper, BaseIndex(scratch2, scratchSuccess, ScalePointer));
-  addPtr(Imm32(1), scratchSuccess);
-  storePtr(scratchSuccess,
+  storePtr(wrapper, BaseIndex(scratch2, scratch1, ScalePointer));
+  addPtr(Imm32(1), scratch1);
+  storePtr(scratch1,
            AbsoluteAddress(zone->zone()->addressOfPreservedWrappersCount()));
-  move32(Imm32(1), scratchSuccess);
 
   jump(&done);
   bind(&abiCall);
@@ -802,15 +801,13 @@ void MacroAssembler::preserveWrapper(Register wrapper, Register scratchSuccess,
   save.set() = RegisterSet::Intersect(liveRegs.set(), RegisterSet::Volatile());
   PushRegsInMask(save);
 
-  using Fn = bool (*)(JSContext* cx, JSObject* wrapper);
+  using Fn = void (*)(JSContext* cx, JSObject* wrapper);
   setupUnalignedABICall(scratch2);
   loadJSContext(scratch2);
   passABIArg(scratch2);
   passABIArg(wrapper);
   callWithABI<Fn, js::jit::PreserveWrapper>();
-  storeCallBoolResult(scratchSuccess);
 
-  MOZ_ASSERT(!save.has(scratchSuccess));
   PopRegsInMask(save);
   bind(&done);
 }
@@ -2790,27 +2787,38 @@ void MacroAssembler::isCallableOrConstructor(bool isCallable, Register obj,
 }
 
 void MacroAssembler::loadJSContext(Register dest) {
+#ifdef JS_USE_CONTEXT_REGISTER
+  debugAssertContextReg();
+  movePtr(ContextReg, dest);
+#else
   movePtr(ImmPtr(runtime()->mainContextPtr()), dest);
+#endif
 }
 
-static const uint8_t* ContextRealmPtr(CompileRuntime* rt) {
-  return (static_cast<const uint8_t*>(rt->mainContextPtr()) +
-          JSContext::offsetOfRealm());
+MacroAssembler::ContextFieldAddress MacroAssembler::contextField(
+    size_t offset) {
+#ifdef JS_USE_CONTEXT_REGISTER
+  debugAssertContextReg();
+  return Address(ContextReg, int32_t(offset));
+#else
+  const uint8_t* cx = static_cast<const uint8_t*>(runtime()->mainContextPtr());
+  return AbsoluteAddress(cx + offset);
+#endif
 }
 
 void MacroAssembler::loadGlobalObjectData(Register dest) {
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), dest);
+  loadPtr(contextField(JSContext::offsetOfRealm()), dest);
   loadPtr(Address(dest, Realm::offsetOfActiveGlobal()), dest);
   loadPrivate(Address(dest, GlobalObject::offsetOfGlobalDataSlot()), dest);
 }
 
 void MacroAssembler::switchToRealm(Register realm) {
-  storePtr(realm, AbsoluteAddress(ContextRealmPtr(runtime())));
+  storePtr(realm, contextField(JSContext::offsetOfRealm()));
 }
 
 void MacroAssembler::loadRealmFuse(RealmFuses::FuseIndex index, Register dest) {
   // Load Realm pointer
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), dest);
+  loadPtr(contextField(JSContext::offsetOfRealm()), dest);
   loadPtr(Address(dest, RealmFuses::offsetOfFuseWordRelativeToRealm(index)),
           dest);
 }
@@ -2856,7 +2864,7 @@ void MacroAssembler::switchToWasmInstanceRealm(Register scratch1,
 
 template <typename ValueType>
 void MacroAssembler::storeLocalAllocSite(ValueType value, Register scratch) {
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), scratch);
+  loadPtr(contextField(JSContext::offsetOfRealm()), scratch);
   storePtr(value, Address(scratch, JS::Realm::offsetOfLocalAllocSite()));
 }
 
@@ -2869,8 +2877,8 @@ void MacroAssembler::debugAssertContextRealm(const void* realm,
 #ifdef DEBUG
   Label ok;
   movePtr(ImmPtr(realm), scratch);
-  branchPtr(Assembler::Equal, AbsoluteAddress(ContextRealmPtr(runtime())),
-            scratch, &ok);
+  branchPtr(Assembler::Equal, contextField(JSContext::offsetOfRealm()), scratch,
+            &ok);
   assumeUnreachable("Unexpected context realm");
   bind(&ok);
 #endif
@@ -2890,8 +2898,8 @@ void MacroAssembler::setIsCrossRealmArrayConstructor(Register obj,
   loadPtr(Address(obj, JSObject::offsetOfShape()), output);
   loadPtr(Address(output, Shape::offsetOfBaseShape()), output);
   loadPtr(Address(output, BaseShape::offsetOfRealm()), output);
-  branchPtr(Assembler::Equal, AbsoluteAddress(ContextRealmPtr(runtime())),
-            output, &isFalse);
+  branchPtr(Assembler::Equal, contextField(JSContext::offsetOfRealm()), output,
+            &isFalse);
 
   // The object must be a function.
   branchTestObjIsFunction(Assembler::NotEqual, obj, output, obj, &isFalse);
@@ -2915,7 +2923,7 @@ void MacroAssembler::guardObjectHasSameRealm(Register obj, Register scratch,
   loadPtr(Address(obj, JSObject::offsetOfShape()), scratch);
   loadPtr(Address(scratch, Shape::offsetOfBaseShape()), scratch);
   loadPtr(Address(scratch, BaseShape::offsetOfRealm()), scratch);
-  branchPtr(Assembler::NotEqual, AbsoluteAddress(ContextRealmPtr(runtime())),
+  branchPtr(Assembler::NotEqual, contextField(JSContext::offsetOfRealm()),
             scratch, fail);
 }
 
@@ -3440,7 +3448,6 @@ void MacroAssembler::emitMegamorphicCachedSetSlot(
     save.takeUnchecked(scratch1);
     save.takeUnchecked(scratch2);
     preserveWrapper(obj, scratch1, scratch2, save);
-    branchIfFalseBool(scratch1, &cacheMiss);
   }
   bind(&skipPreserve);
 
@@ -3503,14 +3510,22 @@ void MacroAssembler::emitMegamorphicCachedSetSlot(
   andPtr(Imm32(~int32_t(MegamorphicSetPropCache::Entry::ShouldPreserveBit)),
          scratch3);
 
+  // Initialize the slot before updating the shape. This is not required on x86
+  // where concurrent marking is not supported and the value registers are used
+  // as scratch registers.
+#ifndef JS_CODEGEN_X86
+  storeValue(value, slotAddr);
+#endif
+
   storeObjShape(scratch3, obj,
                 [emitPreBarrier](MacroAssembler& masm, const Address& addr) {
                   emitPreBarrier(masm, addr, MIRType::Shape);
                 });
+
 #ifdef JS_CODEGEN_X86
   popValue(value);
-#endif
   storeValue(value, slotAddr);
+#endif
   jump(cacheHit);
 
   bind(&doSetDynamic);
@@ -4002,7 +4017,7 @@ void MacroAssembler::loadJitActivation(Register dest) {
 }
 
 void MacroAssembler::loadBaselineCompileQueue(Register dest) {
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), dest);
+  loadPtr(contextField(JSContext::offsetOfRealm()), dest);
   computeEffectiveAddress(Address(dest, Realm::offsetOfBaselineCompileQueue()),
                           dest);
 }
@@ -4779,8 +4794,44 @@ void MacroAssembler::link(JitCode* code) {
   linkProfilerCallSites(code);
 }
 
-void MacroAssembler::instrumentProfilerCallSite() {
-  AutoProfilerCallInstrumentation profiler(*this);
+static void BranchIfGeckoProfilerDisabled(MacroAssembler& masm, Label* label) {
+  masm.branch32(
+      Assembler::Equal,
+      AbsoluteAddress(
+          GetJitContext()->runtime->geckoProfiler().addressOfEnabled()),
+      Imm32(0), label);
+}
+
+static void StoreProfilerCallSite(MacroAssembler& masm, Register callSite) {
+  Register temp = callSite == CallTempReg0 ? CallTempReg1 : CallTempReg0;
+  masm.push(temp);
+  masm.loadJSContext(temp);
+  masm.loadPtr(Address(temp, JSContext::offsetOfProfilingActivation()), temp);
+
+  masm.storePtr(callSite,
+                Address(temp, JitActivation::offsetOfLastProfilingCallSite()));
+  masm.pop(temp);
+}
+
+void MacroAssembler::storeProfilerCallSiteIfEnabled(Register callSite) {
+  Label done;
+  BranchIfGeckoProfilerDisabled(*this, &done);
+  StoreProfilerCallSite(*this, callSite);
+  bind(&done);
+}
+
+void MacroAssembler::storeProfilerCallSiteIfEnabled(const Address& callSiteAddr,
+                                                    Register scratch) {
+  Label done;
+  BranchIfGeckoProfilerDisabled(*this, &done);
+  storeProfilerCallSite(callSiteAddr, scratch);
+  bind(&done);
+}
+
+void MacroAssembler::storeProfilerCallSite(const Address& callSiteAddr,
+                                           Register scratch) {
+  loadPtr(callSiteAddr, scratch);
+  StoreProfilerCallSite(*this, scratch);
 }
 
 MacroAssembler::AutoProfilerCallInstrumentation::
@@ -6333,6 +6384,17 @@ void MacroAssembler::appendAndVerify(const wasm::MemoryAccessDesc& access,
 
 FaultingCodeRange MacroAssembler::wasmTrap(
     wasm::Trap trap, const wasm::TrapSiteDesc& trapSiteDesc) {
+#ifdef JS_CODEGEN_ARM64
+  // A constant pool between a resumable trap and its landing pad would leave
+  // the pool's header at the resume address.
+  mozilla::Maybe<AutoForbidPoolsAndNops> afp;
+  if (wasm::TrapMightResume(trap)) {
+    // Treat the handling of a resumable trap as a call.
+    syncStackPtr();
+    afp.emplace(this, /* max number of instructions in scope = */ 2);
+  }
+#endif
+
   FaultingCodeRange fcr = wasmTrapInstruction();
   MOZ_ASSERT_IF(!oom(),
                 currentOffset() - fcr.get() == WasmTrapInstructionLength);
@@ -6483,6 +6545,18 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
 #ifndef JS_USE_LINK_REGISTER
   masm.push(tempForRA);
 #endif
+#ifdef JS_CODEGEN_ARM
+  // tempForRA is lr, which is also the default second scratch register that
+  // storePtr uses for large offsets below. Use another one while the return
+  // address is live.
+  static constexpr Register secondScratch = WasmTailCallSecondScratchReg;
+  static_assert(tempForRA == lr);
+  static_assert(secondScratch != tempForCaller && secondScratch != tempForFP);
+  const Address secondScratchSave(
+      InstanceReg, wasm::Instance::offsetOfBaselineScratchWords());
+  masm.storePtr(secondScratch, secondScratchSave);
+  masm.setSecondScratchReg(secondScratch);
+#endif
 
   // Load the FP, RA, and instance slots into registers to preserve them while
   // the new frame is collapsed over the current one.
@@ -6519,6 +6593,11 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
   masm.storePtr(
       InstanceReg,
       Address(FramePointer, newArgDest + WasmCalleeInstanceOffsetBeforeCall));
+
+#ifdef JS_CODEGEN_ARM
+  masm.setSecondScratchReg(lr);
+  masm.loadPtr(secondScratchSave, secondScratch);
+#endif
 
 #ifdef JS_USE_LINK_REGISTER
   // RA is already in its place, just move stack.
@@ -6598,7 +6677,7 @@ CodeOffset MacroAssembler::wasmCallImport(const wasm::CallSiteDesc& desc,
                                offsetof(wasm::FuncImportInstanceData, code))),
       ABINonArgReg0);
 
-#if !defined(JS_CODEGEN_NONE) && !defined(JS_CODEGEN_WASM32)
+#if !defined(JS_CODEGEN_NONE)
   static_assert(ABINonArgReg0 != InstanceReg, "by constraint");
 #endif
 
@@ -6640,7 +6719,7 @@ void MacroAssembler::wasmReturnCallImport(
                                offsetof(wasm::FuncImportInstanceData, code))),
       ABINonArgReg0);
 
-#if !defined(JS_CODEGEN_NONE) && !defined(JS_CODEGEN_WASM32)
+#if !defined(JS_CODEGEN_NONE)
   static_assert(ABINonArgReg0 != InstanceReg, "by constraint");
 #endif
 
@@ -10027,7 +10106,7 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
 
   // Clear objectBeingIterated.
   Address iterObjAddr(temp1, NativeIterator::offsetOfObjectBeingIterated());
-  guardedCallPreBarrierAnyZone(iterObjAddr, MIRType::Object, temp2);
+  guardedCallPreBarrier(iterObjAddr, MIRType::Object);
   storePtr(ImmPtr(nullptr), iterObjAddr);
 
   // Reset property cursor.

@@ -730,7 +730,7 @@ public class GeckoSession {
             final String event,
             final GeckoBundle message,
             final EventCallback callback) {
-          Log.d(LOGTAG, "handleMessage " + event + " uri=" + message.getString("uri"));
+          if (DEBUG) Log.d(LOGTAG, "handleMessage " + event + " uri=" + message.getString("uri"));
           if ("GeckoView:LocationChange".equals(event)) {
             if (message.getBoolean("isTopLevel")) {
               final GeckoBundle[] perms = message.getBundleArray("permissions");
@@ -1009,7 +1009,7 @@ public class GeckoSession {
             final String event,
             final GeckoBundle message,
             final EventCallback eventCallback) {
-          Log.d(LOGTAG, "handleMessage " + event + " uri=" + message.getString("uri"));
+          if (DEBUG) Log.d(LOGTAG, "handleMessage " + event + " uri=" + message.getString("uri"));
 
           final GeckoResult<SlowScriptResponse> result =
               delegate.onSlowScript(GeckoSession.this, message.getString("scriptFileName"));
@@ -1056,7 +1056,7 @@ public class GeckoSession {
             final String event,
             final GeckoBundle message,
             final EventCallback callback) {
-          Log.d(LOGTAG, "handleMessage " + event + " uri=" + message.getString("uri"));
+          if (DEBUG) Log.d(LOGTAG, "handleMessage " + event + " uri=" + message.getString("uri"));
           if ("GeckoView:PageStart".equals(event)) {
             if (getSelectionActionDelegate() != null) {
               getSelectionActionDelegate().onDismissClipboardPermissionRequest(GeckoSession.this);
@@ -1140,7 +1140,7 @@ public class GeckoSession {
             final String event,
             final GeckoBundle message,
             final EventCallback callback) {
-          Log.d(LOGTAG, "handleMessage: " + event);
+          if (DEBUG) Log.d(LOGTAG, "handleMessage: " + event);
           if (delegate == null) {
             callback.sendSuccess(/* granted */ false);
             return;
@@ -1218,7 +1218,7 @@ public class GeckoSession {
             final String event,
             final GeckoBundle message,
             final EventCallback callback) {
-          Log.d(LOGTAG, "handleMessage: " + event);
+          if (DEBUG) Log.d(LOGTAG, "handleMessage: " + event);
           if ("GeckoView:ShowSelectionAction".equals(event)) {
             final @SelectionActionDelegateAction HashSet<String> actionsSet =
                 new HashSet<>(Arrays.asList(message.getStringArray("actions")));
@@ -1769,7 +1769,7 @@ public class GeckoSession {
     @Override
     public void handleMessage(
         final String event, final GeckoBundle message, final EventCallback callback) {
-      Log.d(LOGTAG, "handleMessage " + event);
+      if (DEBUG) Log.d(LOGTAG, "handleMessage " + event);
 
       if ("GeckoView:PinOnScreen".equals(event)) {
         GeckoSession.this.setShouldPinOnScreen(message.getBoolean("pinned"));
@@ -2071,6 +2071,7 @@ public class GeckoSession {
         LOAD_FLAGS_BYPASS_PROXY,
         LOAD_FLAGS_EXTERNAL,
         LOAD_FLAGS_ALLOW_POPUPS,
+        LOAD_FLAGS_BYPASS_CLASSIFIER,
         LOAD_FLAGS_FORCE_ALLOW_DATA_URI,
         LOAD_FLAGS_REPLACE_HISTORY,
         LOAD_FLAGS_BYPASS_LOAD_URI_DELEGATE,
@@ -2234,11 +2235,17 @@ public class GeckoSession {
 
     @Override
     public int hashCode() {
-      // Move to Objects.hashCode once our MIN_SDK >= 19
-      return Arrays.hashCode(
-          new Object[] {
-            mUri, mReferrerSession, mReferrerUri, mHeaders, mLoadFlags, mIsDataUri, mHeaderFilter
-          });
+      return Objects.hash(
+          mUri,
+          mReferrerSession,
+          mReferrerUri,
+          mHeaders,
+          mLoadFlags,
+          mIsDataUri,
+          mHeaderFilter,
+          mOriginalInput,
+          mTextDirectiveUserActivation,
+          mAppLinkLaunchType);
     }
 
     private static boolean equals(final Object a, final Object b) {
@@ -2259,7 +2266,9 @@ public class GeckoSession {
           && equals(mLoadFlags, other.mLoadFlags)
           && equals(mIsDataUri, other.mIsDataUri)
           && equals(mHeaderFilter, other.mHeaderFilter)
-          && equals(mTextDirectiveUserActivation, other.mTextDirectiveUserActivation);
+          && equals(mOriginalInput, other.mOriginalInput)
+          && equals(mTextDirectiveUserActivation, other.mTextDirectiveUserActivation)
+          && equals(mAppLinkLaunchType, other.mAppLinkLaunchType);
     }
 
     /**
@@ -5377,7 +5386,11 @@ public class GeckoSession {
 
     /** Contains all the Identity credential prompts (FedCM) */
     final class IdentityCredential {
-      /** Public constructor for IdentityCredential. */
+      /**
+       * @deprecated Not meant to be instantiated. This constructor will become private.
+       */
+      @Deprecated
+      @DeprecationSchedule(id = "private-api-constructors", version = 167)
       public IdentityCredential() {}
 
       /**

@@ -39,10 +39,7 @@ already_AddRefed<AndroidImageConsumer> AndroidImageConsumer::Create(
 AndroidImageConsumer::AndroidImageConsumer(AndroidImageReader* aImageReader,
                                            gl::GLContext* aGL,
                                            const GLuint aTextureHandle)
-    : mImageReaderId(aImageReader->mImageReaderId),
-      mGL(aGL),
-      mTextureHandle(aTextureHandle),
-      mImageReader(aImageReader) {
+    : mGL(aGL), mTextureHandle(aTextureHandle), mImageReader(aImageReader) {
   MOZ_RELEASE_ASSERT(mImageReader);
   MOZ_RELEASE_ASSERT(mGL);
 }
@@ -50,10 +47,8 @@ AndroidImageConsumer::AndroidImageConsumer(AndroidImageReader* aImageReader,
 AndroidImageConsumer::~AndroidImageConsumer() {
   MOZ_ASSERT(wr::RenderThread::IsInRenderThread());
 
-  auto imageReaderMap = layers::GpuProcessAndroidImageReaderMap::Get();
-  if (imageReaderMap) {
-    imageReaderMap->UnregisterImageConsumer(mImageReaderId);
-  }
+  // mImageReader is released after this body, so the reader is still alive.
+  mImageReader->ForgetImageConsumer(this);
 
   mGL->fDeleteTextures(1, &mTextureHandle);
 }
@@ -85,6 +80,20 @@ gfx::IntSize AndroidImageConsumer::GetSize() {
     return gfx::IntSize();
   }
   return mCurrentImage->mSize;
+}
+
+gfx::IntRect AndroidImageConsumer::GetCropRect() {
+  if (!mCurrentImage) {
+    return gfx::IntRect();
+  }
+  return mCurrentImage->mCropRect;
+}
+
+gfx::Matrix4x4 AndroidImageConsumer::GetCropTransform() {
+  if (!mCurrentImage) {
+    return gfx::Matrix4x4();
+  }
+  return mCurrentImage->GetCropTransform();
 }
 
 void AndroidImageConsumer::SetReadFenceFd(UniqueFileHandle&& aFenceFd) {

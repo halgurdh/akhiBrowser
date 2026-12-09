@@ -23,6 +23,7 @@
 #include "StickyScrollContainer.h"
 #include "TextDrawTarget.h"
 #include "UnitTransforms.h"
+#include "WrPathRecorder.h"
 #include "gfx2DGlue.h"
 #include "gfxContext.h"
 #include "gfxMatrix.h"
@@ -382,21 +383,7 @@ static uint64_t AddAnimationsForWebRender(
   animationInfo.AddAnimationsForDisplayItem(
       frame, aDisplayListBuilder, aItem, aItem->GetType(),
       aManager->LayerManager(), aPosition);
-
-  // Note that animationsId can be 0 (uninitialized in AnimationInfo) if there
-  // are no active animations.
-  uint64_t animationsId = animationInfo.GetCompositorAnimationsId();
-  if (!animationInfo.GetAnimations().IsEmpty()) {
-    OpAddCompositorAnimations anim(
-        CompositorAnimations(animationInfo.GetAnimations(), animationsId));
-    aManager->WrBridge()->AddWebRenderParentCommand(anim);
-    aManager->AddActiveCompositorAnimationId(animationsId);
-  } else if (animationsId) {
-    aManager->AddCompositorAnimationsIdForDiscard(animationsId);
-    animationsId = 0;
-  }
-
-  return animationsId;
+  return animationInfo.SendToCompositor(aManager);
 }
 
 static bool NeedsBorderAreaMask(nsIFrame* aFrame, StyleBackgroundClip aClip) {
@@ -941,7 +928,6 @@ nsDisplayListBuilder::nsDisplayListBuilder(nsIFrame* aReferenceFrame,
       mAllowMergingAndFlattening(true),
       mInTransform(false),
       mInEventsOnly(false),
-      mInFilter(false),
       mInViewTransitionCapture(false),
       mIsInChromePresContext(false),
       mSyncDecodeImages(false),
@@ -988,7 +974,6 @@ void nsDisplayListBuilder::BeginFrame() {
   mUseHighQualityScaling = false;
   mIgnoreSuppression = false;
   mInTransform = false;
-  mInFilter = false;
   mSyncDecodeImages = false;
 }
 
@@ -2744,8 +2729,7 @@ nsDisplayItem::nsDisplayItem(nsDisplayListBuilder* aBuilder, nsIFrame* aFrame,
                    aBuilder->GetCurrentFrameOffsetToReferenceFrame();
   SetBuildingRect(visible);
 
-  const nsStyleDisplay* disp = mFrame->StyleDisplay();
-  if (mFrame->BackfaceIsHidden(disp)) {
+  if (mFrame->BackfaceIsHidden()) {
     mItemFlags += ItemFlag::BackfaceHidden;
   }
   if (mFrame->Combines3DTransformWithAncestors()) {
@@ -3973,7 +3957,7 @@ nsDisplayThemedBackground::nsDisplayThemedBackground(
 void nsDisplayThemedBackground::Init(nsDisplayListBuilder* aBuilder) {
   const nsStyleDisplay* disp = StyleFrame()->StyleDisplay();
   mAppearance = disp->EffectiveAppearance();
-  StyleFrame()->IsThemed(disp, &mThemeTransparency);
+  StyleFrame()->IsThemed(&mThemeTransparency);
 
   // Perform necessary RegisterThemeGeometry
   nsITheme* theme = StyleFrame()->PresContext()->Theme();
@@ -7884,21 +7868,7 @@ nsDisplayText::nsDisplayText(nsDisplayListBuilder* aBuilder,
 
 bool nsDisplayText::CanApplyOpacity(WebRenderLayerManager* aManager,
                                     nsDisplayListBuilder* aBuilder) const {
-  auto* f = static_cast<nsTextFrame*>(mFrame);
-
-  if (f->IsSelected()) {
-    return false;
-  }
-
-  const nsStyleText* textStyle = f->StyleText();
-  if (textStyle->HasTextShadow()) {
-    return false;
-  }
-
-  nsTextFrame::TextDecorations decorations;
-  f->GetTextDecorations(f->PresContext(), nsTextFrame::eResolvedColors,
-                        decorations);
-  return !decorations.HasDecorationLines();
+  return static_cast<nsTextFrame*>(mFrame)->CanPaintWithOpacity();
 }
 
 void nsDisplayText::Paint(nsDisplayListBuilder* aBuilder, gfxContext* aCtx) {
@@ -7921,10 +7891,23 @@ WebRenderCommandsResult nsDisplayText::CreateWebRenderCommands(
     wr::DisplayListBuilder& aBuilder, wr::IpcResourceUpdateQueue& aResources,
     const StackingContextHelper& aSc, RenderRootStateManager* aManager,
     nsDisplayListBuilder* aDisplayListBuilder) {
-  auto* f = static_cast<nsTextFrame*>(mFrame);
-  auto appUnitsPerDevPixel = f->PresContext()->AppUnitsPerDevPixel();
+  return CreateWebRenderCommandsForFrame(
+      static_cast<nsTextFrame*>(mFrame), ToReferenceFrame(), mVisibleRect,
+      mVisIStartEdge, mVisIEndEdge, BackfaceIsHidden(),
+      aDisplayListBuilder->GetImageDecodeFlags(), aBuilder, aResources, aSc,
+      aManager);
+}
 
-  nsRect bounds = f->WebRenderBounds() + ToReferenceFrame();
+/* static */
+WebRenderCommandsResult nsDisplayText::CreateWebRenderCommandsForFrame(
+    nsTextFrame* aFrame, const nsPoint& aToReferenceFrame,
+    const nsRect& aVisibleRect, nscoord aVisIStartEdge, nscoord aVisIEndEdge,
+    bool aBackfaceHidden, uint32_t aImageDecodeFlags,
+    wr::DisplayListBuilder& aBuilder, wr::IpcResourceUpdateQueue& aResources,
+    const StackingContextHelper& aSc, RenderRootStateManager* aManager) {
+  auto appUnitsPerDevPixel = aFrame->PresContext()->AppUnitsPerDevPixel();
+
+  nsRect bounds = aFrame->WebRenderBounds() + aToReferenceFrame;
   // Bug 748228
   bounds.Inflate(appUnitsPerDevPixel);
 
@@ -7946,8 +7929,8 @@ WebRenderCommandsResult nsDisplayText::CreateWebRenderCommands(
   // mean we might sometimes end up with webrender still applying some bitmap
   // scaling, or bail out when we didn't really need to.
   constexpr float kWebRenderFontSizeLimit = 320.0;
-  f->EnsureTextRun(nsTextFrame::eInflated);
-  gfxTextRun* textRun = f->GetTextRun(nsTextFrame::eInflated);
+  aFrame->EnsureTextRun(nsTextFrame::eInflated);
+  gfxTextRun* textRun = aFrame->GetTextRun(nsTextFrame::eInflated);
   if (textRun &&
       textRun->GetFontGroup()->GetStyle()->size > kWebRenderFontSizeLimit) {
     return Err("font size exceeds the WebRender glyph rasterization limit");
@@ -7959,15 +7942,15 @@ WebRenderCommandsResult nsDisplayText::CreateWebRenderCommands(
 
   // Clipping the bounds to the PaintRect (factoring in what's covered by parent
   // frames) lets us early reject a bunch of things.
-  nsRect visible = mVisibleRect;
+  nsRect visible = aVisibleRect;
 
   // Add the "source rect" area from which the given shadows could intersect
-  // with mVisibleRect, and which therefore needs to included in the paint
+  // with aVisibleRect, and which therefore needs to included in the paint
   // operation, to the `visible` rect that we will use to limit the bounds of
   // what we send to the renderer.
   auto addShadowSourceToVisible = [&](Span<const StyleSimpleShadow> aShadows) {
     for (const auto& shadow : aShadows) {
-      nsRect sourceRect = mVisibleRect;
+      nsRect sourceRect = aVisibleRect;
       // Negate the offsets, because we're looking for the "source" rect that
       // could cast a shadow into the visible rect, rather than a "target" area
       // onto which the visible rect would cast a shadow.
@@ -7983,15 +7966,15 @@ WebRenderCommandsResult nsDisplayText::CreateWebRenderCommands(
   // Shadows can translate things back into view, so we enlarge the notional
   // "visible" rect to ensure we don't skip painting relevant parts that might
   // cast a shadow within the visible area.
-  addShadowSourceToVisible(f->StyleText()->mTextShadow.AsSpan());
+  addShadowSourceToVisible(aFrame->StyleText()->mTextShadow.AsSpan());
 
   // Similarly for shadows that may be cast by selection pseudo-elements
   // (::selection, ::target-text) and custom highlights (::highlight()).
-  if (f->IsSelected()) {
-    nsTextPaintStyle textPaint(f);
-    UniquePtr<SelectionDetails> details = f->GetSelectionDetails();
+  if (aFrame->IsSelected()) {
+    nsTextPaintStyle textPaint(aFrame);
+    UniquePtr<SelectionDetails> details = aFrame->GetSelectionDetails();
     for (const auto* sd = details.get(); sd; sd = sd->mNext.get()) {
-      Span<const StyleSimpleShadow> shadows = f->GetSelectionTextShadow(
+      Span<const StyleSimpleShadow> shadows = aFrame->GetSelectionTextShadow(
           sd->mSelectionType, textPaint, sd->mHighlightData.mHighlightName);
       addShadowSourceToVisible(shadows);
     }
@@ -8001,18 +7984,20 @@ WebRenderCommandsResult nsDisplayText::CreateWebRenderCommands(
   visible.Inflate(3 * appUnitsPerDevPixel);
   bounds = bounds.Intersect(visible);
 
-  gfxContext* textDrawer = aBuilder.GetTextContext(aResources, aSc, aManager,
-                                                   this, bounds, deviceOffset);
+  gfxContext* textDrawer = aBuilder.GetTextContext(
+      aResources, aSc, aManager, aFrame, aBackfaceHidden, bounds, deviceOffset);
 
-  nsRect boundsRelativeToSelf = bounds - ToReferenceFrame();
+  nsRect boundsRelativeToSelf = bounds - aToReferenceFrame;
 
-  ContainerTimingHelpers::MaybeProcessPaintForContainer(f->GetContent(), f,
-                                                        boundsRelativeToSelf);
+  ContainerTimingHelpers::MaybeProcessPaintForContainer(
+      aFrame->GetContent(), aFrame, boundsRelativeToSelf);
 
-  LCPTextFrameHelper::MaybeUnionTextFrame(f, boundsRelativeToSelf);
+  LCPTextFrameHelper::MaybeUnionTextFrame(aFrame, boundsRelativeToSelf);
 
-  RenderToContext(textDrawer, aDisplayListBuilder, mVisibleRect,
-                  aBuilder.GetInheritedOpacity(), true);
+  RenderTextFrame(aFrame, textDrawer, aToReferenceFrame, aVisibleRect,
+                  aVisIStartEdge, aVisIEndEdge, aImageDecodeFlags,
+                  /* aForGlyphMask */ false, aBuilder.GetInheritedOpacity(),
+                  true);
   if (!textDrawer->GetTextDrawer()->Finish()) {
     return Err("text drawer could not emit all glyph commands");
   }
@@ -8024,13 +8009,23 @@ void nsDisplayText::RenderToContext(gfxContext* aCtx,
                                     nsDisplayListBuilder* aBuilder,
                                     const nsRect& aVisibleRect, float aOpacity,
                                     bool aIsRecording) {
-  nsTextFrame* f = static_cast<nsTextFrame*>(mFrame);
+  RenderTextFrame(static_cast<nsTextFrame*>(mFrame), aCtx, ToReferenceFrame(),
+                  aVisibleRect, mVisIStartEdge, mVisIEndEdge,
+                  aBuilder->GetImageDecodeFlags(),
+                  aBuilder->IsForGenerateGlyphMask(), aOpacity, aIsRecording);
+}
 
-  // Add 1 pixel of dirty area around mVisibleRect to allow us to paint
+/* static */
+void nsDisplayText::RenderTextFrame(
+    nsTextFrame* aFrame, gfxContext* aCtx, const nsPoint& aToReferenceFrame,
+    const nsRect& aVisibleRect, nscoord aVisIStartEdge, nscoord aVisIEndEdge,
+    uint32_t aImageDecodeFlags, bool aForGlyphMask, float aOpacity,
+    bool aIsRecording) {
+  // Add 1 pixel of dirty area around aVisibleRect to allow us to paint
   // antialiased pixels beyond the measured text extents.
   // This is temporary until we do this in the actual calculation of text
   // extents.
-  auto A2D = mFrame->PresContext()->AppUnitsPerDevPixel();
+  auto A2D = aFrame->PresContext()->AppUnitsPerDevPixel();
   LayoutDeviceRect extraVisible =
       LayoutDeviceRect::FromAppUnits(aVisibleRect, A2D);
   extraVisible.Inflate(1);
@@ -8041,19 +8036,19 @@ void nsDisplayText::RenderToContext(gfxContext* aCtx,
   pixelVisible.RoundOut();
 
   gfxClipAutoSaveRestore autoSaveClip(aCtx);
-  if (!aBuilder->IsForGenerateGlyphMask() && !aIsRecording) {
+  if (!aForGlyphMask && !aIsRecording) {
     autoSaveClip.Clip(pixelVisible);
   }
 
-  NS_ASSERTION(mVisIStartEdge >= 0, "illegal start edge");
-  NS_ASSERTION(mVisIEndEdge >= 0, "illegal end edge");
+  NS_ASSERTION(aVisIStartEdge >= 0, "illegal start edge");
+  NS_ASSERTION(aVisIEndEdge >= 0, "illegal end edge");
 
   gfxContextMatrixAutoSaveRestore matrixSR;
 
-  nsPoint framePt = ToReferenceFrame();
-  if (f->Style()->IsTextCombined()) {
-    auto [offset, scale] = f->GetTextCombineOffsetAndScale();
-    gfxTextRun* textRun = f->GetTextRun(nsTextFrame::eInflated);
+  nsPoint framePt = aToReferenceFrame;
+  if (aFrame->Style()->IsTextCombined()) {
+    auto [offset, scale] = aFrame->GetTextCombineOffsetAndScale();
+    gfxTextRun* textRun = aFrame->GetTextRun(nsTextFrame::eInflated);
     bool rtl = textRun && textRun->IsRightToLeft();
     if (rtl) {
       framePt.x -= offset;
@@ -8072,7 +8067,7 @@ void nsDisplayText::RenderToContext(gfxContext* aCtx,
       // compressed at the same time as text.
       gfxPoint pt = nsLayoutUtils::PointToGfxPoint(framePt, A2D);
       if (rtl) {
-        pt.x += gfxFloat(f->GetSize().width) / A2D;
+        pt.x += gfxFloat(aFrame->GetSize().width) / A2D;
       }
       gfxMatrix mat = aCtx->CurrentMatrixDouble()
                           .PreTranslate(pt)
@@ -8085,15 +8080,15 @@ void nsDisplayText::RenderToContext(gfxContext* aCtx,
   params.framePt = gfx::Point(framePt.x, framePt.y);
   params.dirtyRect = extraVisible;
 
-  if (aBuilder->IsForGenerateGlyphMask()) {
+  if (aForGlyphMask) {
     params.state = nsTextFrame::PaintTextParams::GenerateTextMask;
   } else {
     params.state = nsTextFrame::PaintTextParams::PaintText;
   }
 
-  imgDrawingParams imgParams(aBuilder->GetImageDecodeFlags());
-  f->PaintText(params, mVisIStartEdge, mVisIEndEdge, ToReferenceFrame(),
-               f->IsSelected(), imgParams, aOpacity);
+  imgDrawingParams imgParams(aImageDecodeFlags);
+  aFrame->PaintText(params, aVisIStartEdge, aVisIEndEdge, aToReferenceFrame,
+                    aFrame->IsSelected(), imgParams, aOpacity);
 }
 
 // This could go to nsDisplayListInvalidation.h, but
@@ -8377,11 +8372,20 @@ bool nsDisplayMasksAndClipPaths::PaintMask(nsDisplayListBuilder* aBuilder,
                                            gfxContext* aMaskContext,
                                            bool aHandleOpacity,
                                            bool* aMaskPainted) {
+  return PaintMask(mFrame, aBuilder, ToReferenceFrame(), mBounds, aMaskContext,
+                   aHandleOpacity, aMaskPainted);
+}
+
+/* static */
+bool nsDisplayMasksAndClipPaths::PaintMask(
+    nsIFrame* aFrame, nsDisplayListBuilder* aBuilder,
+    const nsPoint& aToReferenceFrame, const nsRect& aBounds,
+    gfxContext* aMaskContext, bool aHandleOpacity, bool* aMaskPainted) {
   MOZ_ASSERT(aMaskContext->GetDrawTarget()->GetFormat() == SurfaceFormat::A8);
 
   imgDrawingParams imgParams(aBuilder->GetImageDecodeFlags());
-  nsRect borderArea = nsRect(ToReferenceFrame(), mFrame->GetSize());
-  PaintFramesParams params(*aMaskContext, mFrame, mBounds, borderArea, aBuilder,
+  nsRect borderArea = nsRect(aToReferenceFrame, aFrame->GetSize());
+  PaintFramesParams params(*aMaskContext, aFrame, aBounds, borderArea, aBuilder,
                            aHandleOpacity, imgParams);
   ComputeMaskGeometry(params);
   bool maskIsComplete = false;
@@ -8451,166 +8455,6 @@ void nsDisplayMasksAndClipPaths::Paint(nsDisplayListBuilder* aBuilder,
   });
 }
 
-// Records the commands of a path, to define a WebRender path clip with them.
-class WrPathRecorder final : public gfx::PathBuilder {
- public:
-  MOZ_DECLARE_REFCOUNTED_VIRTUAL_TYPENAME(WrPathRecorder, override)
-
-  WrPathRecorder() : PathBuilder(gfx::FillRule::FILL_WINDING) {}
-
-  void MoveTo(const gfx::Point& aPoint) override {
-    EndSubPath();
-    BeginSubPath(aPoint);
-  }
-
-  void LineTo(const gfx::Point& aPoint) override {
-    EnsureSubPath();
-    mCommands.AppendElement(wr::PathCommand::LineTo);
-    PushPoint(aPoint);
-    mCurrentPoint = aPoint;
-  }
-
-  void BezierTo(const gfx::Point& aCP1, const gfx::Point& aCP2,
-                const gfx::Point& aCP3) override {
-    EnsureSubPath();
-    mCommands.AppendElement(wr::PathCommand::CubicTo);
-    PushPoint(aCP1);
-    PushPoint(aCP2);
-    PushPoint(aCP3);
-    mCurrentPoint = aCP3;
-  }
-
-  void QuadraticBezierTo(const gfx::Point& aCP1,
-                         const gfx::Point& aCP2) override {
-    EnsureSubPath();
-    mCommands.AppendElement(wr::PathCommand::QuadraticTo);
-    PushPoint(aCP1);
-    PushPoint(aCP2);
-    mCurrentPoint = aCP2;
-  }
-
-  void Close() override {
-    if (mInSubPath) {
-      mCommands.AppendElement(wr::PathCommand::Close);
-      mInSubPath = false;
-    }
-    mCurrentPoint = mBeginPoint;
-  }
-
-  void Arc(const gfx::Point& aOrigin, float aRadius, float aStartAngle,
-           float aEndAngle, bool aAntiClockwise) override {
-    gfx::ArcToBezier(this, aOrigin, gfx::Size(aRadius, aRadius), aStartAngle,
-                     aEndAngle, aAntiClockwise);
-  }
-
-  // The commands are read from the recorder rather than from a Path.
-  already_AddRefed<gfx::Path> Finish() override {
-    EndSubPath();
-    return nullptr;
-  }
-
-  void Reset(gfx::FillRule aFillRule) override {
-    mCommands.Clear();
-    mPoints.Clear();
-    mInSubPath = false;
-    ResetBounds();
-    mFillRule = aFillRule;
-  }
-
-  void Transform(const gfx::Matrix& aTransform) override {
-    ResetBounds();
-    for (auto& point : mPoints) {
-      gfx::Point p = aTransform.TransformPoint(gfx::Point(point.x, point.y));
-      point = wr::LayoutPoint{p.x, p.y};
-      AccumulateBounds(p);
-    }
-  }
-
-  gfx::BackendType GetBackendType() const override {
-    return gfx::BackendType::NONE;
-  }
-
-  bool IsActive() const override { return !mCommands.IsEmpty(); }
-
-  // Defines a clip to the inside of the recorded path. Makes the points
-  // relative to the clip rect's origin in place, so that a path that only
-  // moves keeps interning to the same WebRender path.
-  wr::WrClipId DefineClip(wr::DisplayListBuilder& aBuilder,
-                          wr::FillRule aFillRule) {
-    MOZ_ASSERT(!mInSubPath, "Finish() must be called first");
-    if (mPoints.IsEmpty() || !mAllFinite) {
-      // Nothing is inside of an empty or non-finite path.
-      return aBuilder.DefineRectClip(Nothing(), wr::LayoutRect{});
-    }
-
-    // Path clips are positioned by a rect that also clips their content.
-    // Inflate it so that it does not clip the path's anti-aliasing.
-    const gfx::Point origin(mMin.x - 1.0f, mMin.y - 1.0f);
-    const wr::LayoutRect rect{wr::LayoutPoint{origin.x, origin.y},
-                              wr::LayoutPoint{mMax.x + 1.0f, mMax.y + 1.0f}};
-    for (auto& point : mPoints) {
-      point.x -= origin.x;
-      point.y -= origin.y;
-    }
-    const wr::LayoutRect aabb{
-        wr::LayoutPoint{mMin.x - origin.x, mMin.y - origin.y},
-        wr::LayoutPoint{mMax.x - origin.x, mMax.y - origin.y}};
-
-    return aBuilder.DefinePathClip(mCommands, mPoints, aabb, rect, aFillRule);
-  }
-
- private:
-  void BeginSubPath(const gfx::Point& aPoint) {
-    mCommands.AppendElement(wr::PathCommand::Begin);
-    PushPoint(aPoint);
-    mInSubPath = true;
-    mBeginPoint = aPoint;
-    mCurrentPoint = aPoint;
-  }
-
-  // Drawing after a Close() resumes from the closed sub-path's first point.
-  void EnsureSubPath() {
-    if (!mInSubPath) {
-      BeginSubPath(mCurrentPoint);
-    }
-  }
-
-  void EndSubPath() {
-    if (mInSubPath) {
-      mCommands.AppendElement(wr::PathCommand::End);
-      mInSubPath = false;
-    }
-  }
-
-  void PushPoint(const gfx::Point& aPoint) {
-    mPoints.AppendElement(wr::LayoutPoint{aPoint.x, aPoint.y});
-    AccumulateBounds(aPoint);
-  }
-
-  void AccumulateBounds(const gfx::Point& aPoint) {
-    mMin.x = std::min(mMin.x, aPoint.x);
-    mMin.y = std::min(mMin.y, aPoint.y);
-    mMax.x = std::max(mMax.x, aPoint.x);
-    mMax.y = std::max(mMax.y, aPoint.y);
-    mAllFinite &= std::isfinite(aPoint.x) && std::isfinite(aPoint.y);
-  }
-
-  void ResetBounds() {
-    mMin = gfx::Point(kInfinity, kInfinity);
-    mMax = gfx::Point(-kInfinity, -kInfinity);
-    mAllFinite = true;
-  }
-
-  static constexpr float kInfinity = std::numeric_limits<float>::infinity();
-
-  nsTArray<wr::PathCommand> mCommands;
-  nsTArray<wr::LayoutPoint> mPoints;
-  gfx::Point mMin{kInfinity, kInfinity};
-  gfx::Point mMax{-kInfinity, -kInfinity};
-  bool mAllFinite = true;
-  bool mInSubPath = false;
-};
-
 // Offset from the clip path's user space to the reference frame, snapped like
 // the mask image for non-SVG frames, see ComputeEffectOffset.
 static nsPoint ClipPathToUserSpaceOffset(nsIFrame* aFrame,
@@ -8626,10 +8470,10 @@ static nsPoint ClipPathToUserSpaceOffset(nsIFrame* aFrame,
          toBoundingBox;
 }
 
-static Maybe<wr::WrClipChainId> CreateSimpleClipRegion(
-    const nsDisplayMasksAndClipPaths& aDisplayItem,
+/* static */
+Maybe<wr::WrClipChainId> nsDisplayMasksAndClipPaths::CreateSimpleClipRegion(
+    nsIFrame* frame, const nsPoint& aToReferenceFrame,
     wr::DisplayListBuilder& aBuilder) {
-  nsIFrame* frame = aDisplayItem.Frame();
   const auto* style = frame->StyleSVGReset();
   MOZ_ASSERT(style->HasClipPath() || style->HasMask());
   if (!SVGUtils::DetermineMaskUsage(frame, false).IsSimpleClipShape()) {
@@ -8657,8 +8501,7 @@ static Maybe<wr::WrClipChainId> CreateSimpleClipRegion(
     }
 
     nsPoint offsetToBoundingBox =
-        aDisplayItem.ToReferenceFrame() -
-        SVGIntegrationUtils::GetOffsetToBoundingBox(frame);
+        aToReferenceFrame - SVGIntegrationUtils::GetOffsetToBoundingBox(frame);
     if (!frame->IsSVGFrame()) {
       nsPresContext* pc = frame->PresContext();
       offsetToBoundingBox =
@@ -8724,7 +8567,7 @@ static Maybe<wr::WrClipChainId> CreateSimpleClipRegion(
   // The reference box of an SVG frame is in its user space, which for leaf
   // frames does not include the frame's own position while ToReferenceFrame()
   // does.
-  nsPoint toReferenceFrame = aDisplayItem.ToReferenceFrame();
+  nsPoint toReferenceFrame = aToReferenceFrame;
   if (frame->HasAnyStateBits(NS_FRAME_SVG_LAYOUT)) {
     toReferenceFrame -= CSSPixel::ToAppUnits(
         SVGUtils::FrameSpaceInCSSPxToUserSpaceOffset(frame));
@@ -8843,10 +8686,10 @@ static Maybe<wr::WrClipChainId> CreateSimpleClipRegion(
   return Some(clipChainId);
 }
 
-static void FillPolygonDataForDisplayItem(
-    const nsDisplayMasksAndClipPaths& aDisplayItem,
-    nsTArray<wr::LayoutPoint>& aPoints, wr::FillRule& aFillRule) {
-  nsIFrame* frame = aDisplayItem.Frame();
+/* static */
+void nsDisplayMasksAndClipPaths::FillPolygonData(
+    nsIFrame* frame, nsTArray<wr::LayoutPoint>& aPoints,
+    wr::FillRule& aFillRule) {
   const auto* style = frame->StyleSVGReset();
   bool isPolygon = style->HasClipPath() && style->mClipPath.IsShape() &&
                    style->mClipPath.AsShape()._0->IsPolygon();
@@ -8885,7 +8728,8 @@ static Maybe<wr::WrClipChainId> CreateWRClipPathAndMasks(
     wr::IpcResourceUpdateQueue& aResources, wr::DisplayListBuilder& aBuilder,
     const StackingContextHelper& aSc, RenderRootStateManager* aManager,
     nsDisplayListBuilder* aDisplayListBuilder) {
-  if (auto clip = CreateSimpleClipRegion(*aDisplayItem, aBuilder)) {
+  if (auto clip = nsDisplayMasksAndClipPaths::CreateSimpleClipRegion(
+          aDisplayItem->Frame(), aDisplayItem->ToReferenceFrame(), aBuilder)) {
     return clip;
   }
 
@@ -8899,7 +8743,8 @@ static Maybe<wr::WrClipChainId> CreateWRClipPathAndMasks(
   // mask clip, see if we can get a polygon clip to add to it.
   nsTArray<wr::LayoutPoint> points;
   wr::FillRule fillRule = wr::FillRule::Nonzero;
-  FillPolygonDataForDisplayItem(*aDisplayItem, points, fillRule);
+  nsDisplayMasksAndClipPaths::FillPolygonData(aDisplayItem->Frame(), points,
+                                              fillRule);
 
   wr::WrClipId clipId =
       aBuilder.DefineImageMaskClip(mask.ref(), points, fillRule);

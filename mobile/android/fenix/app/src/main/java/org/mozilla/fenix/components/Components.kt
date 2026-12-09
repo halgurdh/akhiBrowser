@@ -6,24 +6,30 @@ package org.mozilla.fenix.components
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.getSystemService
 import com.google.android.play.core.review.ReviewManagerFactory
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import mozilla.components.concept.ai.controls.AIFeatureBlock
 import mozilla.components.concept.ai.controls.AIFeatureRegistry
 import mozilla.components.concept.integrity.RequestHashProvider
 import mozilla.components.feature.addons.AddonManager
-import mozilla.components.feature.addons.amo.AMOAddonsProvider
-import mozilla.components.feature.addons.migration.DefaultSupportedAddonsChecker
+import mozilla.components.feature.addons.amo.AmoAddonsProvider
 import mozilla.components.feature.addons.update.DefaultAddonUpdater
 import mozilla.components.feature.autofill.AutofillConfiguration
 import mozilla.components.feature.summarize.PageSummaryFeature
 import mozilla.components.feature.summarize.settings.SummarizationSettings
+import mozilla.components.feature.tab.settings.data.TabSettings
+import mozilla.components.feature.tab.settings.repository.DefaultTabSettingsRepository
+import mozilla.components.feature.tab.settings.repository.TabSettingsRepository
 import mozilla.components.feature.tabdata.coordinator.DefaultTabDataCoordinator
 import mozilla.components.feature.tabdata.coordinator.TabDataCoordinator
 import mozilla.components.lib.ai.controls.AIFeatureBlockStorage
@@ -55,6 +61,7 @@ import org.mozilla.fenix.R
 import org.mozilla.fenix.autofill.AutofillConfirmActivity
 import org.mozilla.fenix.autofill.AutofillSearchActivity
 import org.mozilla.fenix.autofill.AutofillUnlockActivity
+import org.mozilla.fenix.browser.applinks.isBrowserFirstFeatureEnabled
 import org.mozilla.fenix.browser.relay.ErrorMessages
 import org.mozilla.fenix.browser.relay.RelayFeatureIntegration
 import org.mozilla.fenix.components.appstate.AppAction
@@ -84,6 +91,7 @@ import org.mozilla.fenix.distributions.DistributionIdManager
 import org.mozilla.fenix.ext.asRecentTabs
 import org.mozilla.fenix.ext.components
 import org.mozilla.fenix.ext.filterState
+import org.mozilla.fenix.ext.isOnline
 import org.mozilla.fenix.ext.isToolbarAtBottom
 import org.mozilla.fenix.ext.sort
 import org.mozilla.fenix.home.PocketMiddleware
@@ -201,7 +209,7 @@ class Components(
     val addonsProvider by lazy {
         // Check if we have a customized (overridden) AMO collection (supported in Nightly & Beta)
         if (FeatureFlags.customExtensionCollectionFeature && settings.amoCollectionOverrideConfigured()) {
-            AMOAddonsProvider(
+            AmoAddonsProvider(
                 context,
                 core.client,
                 collectionUser = settings.overrideAmoUser,
@@ -210,7 +218,7 @@ class Components(
         }
         // Use build config otherwise
         else if (BuildConfig.AMO_COLLECTION_USER.isNotEmpty() && BuildConfig.AMO_COLLECTION_NAME.isNotEmpty()) {
-            AMOAddonsProvider(
+            AmoAddonsProvider(
                 context,
                 core.client,
                 serverURL = BuildConfig.AMO_SERVER_URL,
@@ -221,21 +229,13 @@ class Components(
         }
         // Fall back to defaults
         else {
-            AMOAddonsProvider(context, core.client, maxCacheAgeInMinutes = AMO_COLLECTION_MAX_CACHE_AGE)
+            AmoAddonsProvider(context, core.client, maxCacheAgeInMinutes = AMO_COLLECTION_MAX_CACHE_AGE)
         }
     }
 
     @Suppress("MagicNumber")
     val addonUpdater by lazy {
         DefaultAddonUpdater(context, Frequency(12, TimeUnit.HOURS), core.store)
-    }
-
-    @Suppress("MagicNumber")
-    val supportedAddonsChecker by lazy {
-        DefaultSupportedAddonsChecker(
-            context,
-            Frequency(12, TimeUnit.HOURS),
-        )
     }
 
     @Suppress("MagicNumber")
@@ -388,6 +388,14 @@ class Components(
                         SportsWidgetRefreshMiddleware(
                             merinoSportsUpdater = lazy { sports.merinoSportsUpdater },
                             merinoMatchesStorage = lazy { sports.merinoMatchesStorage },
+                            merinoSportsUseCases = lazy { sports.merinoSportsUseCases },
+                            isOnline = { context.getSystemService<ConnectivityManager>()?.isOnline() == true },
+                            fetchMinIntervalSeconds = {
+                                FxNimbus.features.homepageWrexhamWidget.value().fetchThrottleSeconds
+                            },
+                            livePollIntervalSeconds = {
+                                FxNimbus.features.homepageWrexhamWidget.value().liveMatchPollIntervalSeconds
+                            },
                             is24HourFormat = { DateFormat.is24HourFormat(context) },
                             visualCompletenessQueue = performance.visualCompletenessQueue,
                         ),
@@ -415,11 +423,7 @@ class Components(
         )
     }
 
-    private fun setupSportsWidgetState() =
-        SportsWidgetState(
-            isFeatureEnabled = settings.enableHomepageWrexhamWidget,
-            isVisible = settings.showHomepageWrexhamWidget,
-        )
+    private fun setupSportsWidgetState() = SportsWidgetState(isVisible = settings.showHomepageWrexhamWidget)
 
     private fun setupChecklistState() =
         if (settings.showSetupChecklist) {
@@ -502,13 +506,15 @@ class Components(
             add(context.getString(R.string.pref_key_show_homepage_weather_widget))
         }
 
-        if (!settings.enableHomepageWrexhamWidget) {
-            add(context.getString(R.string.pref_key_show_homepage_wrexham_widget))
-        }
-
         if (!settings.enableHomepageCustomization) {
             add(context.getString(R.string.pref_key_homepage_search_location_top))
             add(context.getString(R.string.pref_key_enable_homepage_searchbar2))
+        }
+
+        if (!isBrowserFirstFeatureEnabled(settings)) {
+            add(context.getString(R.string.pref_key_open_links_in_video_sharing_always))
+            add(context.getString(R.string.pref_key_open_links_in_video_sharing_ask))
+            add(context.getString(R.string.pref_key_open_links_in_video_sharing_never))
         }
     }
 
@@ -531,7 +537,9 @@ class Components(
     }
 
     val collectionsMigrationRepository: CollectionsMigrationRepository by lazy {
-        DefaultCollectionsMigrationRepository(settings)
+        DefaultCollectionsMigrationRepository(settings = settings) {
+            tabDataCoordinator.tabSettings.filterNotNull().first().tabGroupsEnabled
+        }
     }
 
     val relayFeatureIntegration by lazy {
@@ -612,9 +620,20 @@ class Components(
                     integrityClient = lazy { integrityClient },
                 ),
             lazyAppStore = lazy { appStore },
-            lazyNimbusController = lazy { nimbus.messaging },
             settings = settings,
             context = context,
+        )
+    }
+
+    private val tabSettingsRepository: TabSettingsRepository by lazy {
+        DefaultTabSettingsRepository(
+            context = context,
+            scope = applicationScope,
+            defaultSettings =
+                TabSettings(
+                    tabGroupsEnabled = true,
+                    inactiveTabsEnabled = true,
+                ),
         )
     }
 
@@ -627,8 +646,7 @@ class Components(
                     fenixBrowserUseCases = useCases.fenixBrowserUseCases,
                 ),
             tabGroupRepository = core.tabGroupRepository,
-            isInactiveTabsEnabled = settings::inactiveTabsAreEnabled,
-            isTabGroupsEnabled = settings::tabGroupsEnabled,
+            tabSettingsRepository = tabSettingsRepository,
             scope = applicationScope,
         )
     }

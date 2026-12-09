@@ -22,6 +22,7 @@
 #include "mozilla/JSONStringWriteFuncs.h"
 #include "mozilla/Logging.h"
 #include "mozilla/Result.h"
+#include "mozilla/Services.h"
 #include "mozilla/TimeStamp.h"
 #include "mozilla/Tokenizer.h"
 #include "mozilla/WindowsVersion.h"
@@ -31,6 +32,8 @@
 #include "nsDirectoryServiceDefs.h"
 #include "nsDirectoryServiceUtils.h"
 #include "nsIDUtils.h"
+#include "nsIObserverService.h"
+#include "nsIPrincipal.h"
 #include "nsIStringBundle.h"
 #include "nsIToolkitProfile.h"
 #include "nsIToolkitProfileService.h"
@@ -67,6 +70,14 @@ using IVectorView_ToastNotification =
     Collections::IVectorView<WinToastNotification*>;
 
 NS_IMPL_ISUPPORTS0(ToastNotificationHandler)
+
+// Keys of the JSON object in the arguments of a toast item:
+// - kActionKey: the toast body (empty value) and the site's own buttons (the
+//   site's action name).
+// - kMenuActionKey: the built-in "..." menu items, e.g. kAlertActionSettings
+//   Sites cannot set this key, so a site action can never match one of them.
+static constexpr char kActionKey[] = "action";
+static constexpr char kMenuActionKey[] = "menuAction";
 
 static bool SetNodeValueString(const nsString& aString, IXmlNode* node,
                                IXmlDocument* xml) {
@@ -341,14 +352,15 @@ nsresult ToastNotificationHandler::InitAlertAsync() {
 }
 
 nsString ToastNotificationHandler::ActionArgsJSONString(
-    const nsString& aAction, const nsString& aOpaqueRelaunchData = u""_ns) {
+    const char* aKey, const nsString& aAction,
+    const nsString& aOpaqueRelaunchData = u""_ns) {
   nsAutoCString actionArgsData;
 
   JSONStringRefWriteFunc js(actionArgsData);
   JSONWriter w(js, JSONWriter::SingleLineStyle);
   w.Start();
 
-  w.StringProperty("action", NS_ConvertUTF16toUTF8(aAction));
+  w.StringProperty(MakeStringSpan(aKey), NS_ConvertUTF16toUTF8(aAction));
 
   if (mIsSystemPrincipal) {
     // Privileged/chrome alerts (not activated by Windows) can have custom
@@ -488,7 +500,7 @@ ComPtr<IXmlDocument> ToastNotificationHandler::CreateToastXmlDocument() {
   }
 
   launchArg += u"\n"_ns + nsDependentString(kLaunchArgAction) + u"\n"_ns +
-               ActionArgsJSONString(u""_ns, mOpaqueRelaunchData);
+               ActionArgsJSONString(kActionKey, u""_ns, mOpaqueRelaunchData);
 
   success = SetAttribute(toastElement, HStringReference(L"launch"), launchArg);
   NS_ENSURE_TRUE(success, nullptr);
@@ -535,6 +547,26 @@ ComPtr<IXmlDocument> ToastNotificationHandler::CreateToastXmlDocument() {
                     getter_AddRefs(bundle));
   NS_ENSURE_TRUE(bundle, nullptr);
 
+  bool wantSettings = true;
+#ifdef MOZ_BACKGROUNDTASKS
+  if (BackgroundTasks::IsBackgroundTaskMode()) {
+    // Notifications popped from a background task want to invoke Firefox with a
+    // different profile -- the default browsing profile.  Don't link to Firefox
+    // settings in some different profile: the relevant Firefox settings won't
+    // take effect.
+    wantSettings = false;
+  }
+#endif
+  RefPtr<intl::Localization> l10n;
+  if (wantSettings || (mRequireInteraction && !mActions.Length()) ||
+      !mHostPort.IsEmpty()) {
+    nsTArray<nsCString> resIds = {
+        "branding/brand.ftl"_ns,
+        "toolkit/global/alert.ftl"_ns,
+    };
+    l10n = intl::Localization::Create(resIds, true);
+  }
+
   if (!mHostPort.IsEmpty()) {
     AutoTArray<nsString, 1> formatStrings = {mHostPort};
 
@@ -567,26 +599,41 @@ ComPtr<IXmlDocument> ToastNotificationHandler::CreateToastXmlDocument() {
     AddActionNode(toastXml, actionsNode, disableButtonTitle,
                   // TODO: launch into `about:preferences`?
                   launchArgWithoutAction,
-                  ActionArgsJSONString(kAlertActionDisable), u"contextmenu"_ns);
+                  ActionArgsJSONString(kMenuActionKey, kAlertActionDisable),
+                  u"contextmenu"_ns);
+
+    bool deliveringWhileClosed = false;
+    mBackend->GetDeliveringWhileClosed(&deliveringWhileClosed);
+    if (deliveringWhileClosed &&
+        Preferences::GetBool("app.backgroundNotifications.helper.available") &&
+        Preferences::GetBool("app.backgroundNotifications.helper.enabled")) {
+      IgnoredErrorResult rv;
+      nsAutoCString whenClosedTitleUtf8;
+      l10n->FormatValueSync("notification-disable-when-closed"_ns,
+                            whenClosedTitleUtf8, rv);
+      if (!rv.Failed() && !whenClosedTitleUtf8.IsEmpty()) {
+        success = AddActionNode(
+            toastXml, actionsNode, NS_ConvertUTF8toUTF16(whenClosedTitleUtf8),
+            launchArgWithoutAction,
+            ActionArgsJSONString(kMenuActionKey, kAlertActionDisableWhenClosed),
+            u"contextmenu"_ns);
+        NS_ENSURE_TRUE(success, nullptr);
+      }
+    }
   }
 
-  bool wantSettings = true;
-#ifdef MOZ_BACKGROUNDTASKS
-  if (BackgroundTasks::IsBackgroundTaskMode()) {
-    // Notifications popped from a background task want to invoke Firefox with a
-    // different profile -- the default browsing profile.  Don't link to Firefox
-    // settings in some different profile: the relevant Firefox settings won't
-    // take effect.
-    wantSettings = false;
-  }
-#endif
   if (MOZ_LIKELY(wantSettings)) {
-    nsAutoString settingsButtonTitle;
-    bundle->GetStringFromName("webActions.settings.label", settingsButtonTitle);
+    IgnoredErrorResult rv;
+    nsAutoCString settingsTitle;
+    l10n->FormatValueSync("notification-settings-with-brand"_ns, settingsTitle,
+                          rv);
+    NS_ENSURE_TRUE(!rv.Failed(), nullptr);
     success = AddActionNode(
-        toastXml, actionsNode, settingsButtonTitle, launchArgWithoutAction,
+        toastXml, actionsNode, NS_ConvertUTF8toUTF16(settingsTitle),
+        launchArgWithoutAction,
         // TODO: launch into `about:preferences`?
-        ActionArgsJSONString(kAlertActionSettings), u"contextmenu"_ns);
+        ActionArgsJSONString(kMenuActionKey, kAlertActionSettings),
+        u"contextmenu"_ns);
     NS_ENSURE_TRUE(success, nullptr);
   }
 
@@ -638,7 +685,8 @@ ComPtr<IXmlDocument> ToastNotificationHandler::CreateToastXmlDocument() {
                            "action with `windowsSystemActivationType=true` "
                            "should have trivial `opaqueRelaunchData`");
     } else {
-      actionArgs = ActionArgsJSONString(actionString, opaqueRelaunchData);
+      actionArgs =
+          ActionArgsJSONString(kActionKey, actionString, opaqueRelaunchData);
     }
 
     success = AddActionNode(toastXml, actionsNode, title,
@@ -655,10 +703,6 @@ ComPtr<IXmlDocument> ToastNotificationHandler::CreateToastXmlDocument() {
     // `activationType="system" arguments="dismiss" content=""` provides
     // localized text from Windows, but we support more locales than Windows
     // does, so let's have our own.
-    nsTArray<nsCString> resIds = {
-        "toolkit/global/alert.ftl"_ns,
-    };
-    RefPtr<intl::Localization> l10n = intl::Localization::Create(resIds, true);
     IgnoredErrorResult rv;
     nsAutoCString closeTitle;
     l10n->FormatValueSync("notification-default-dismiss"_ns, closeTitle, rv);
@@ -886,14 +930,17 @@ ToastNotificationHandler::OnActivate(
     Json::Value jsonData;
     Json::Reader jsonReader;
     Maybe<nsString> actionValue;
+    Maybe<nsString> menuActionValue;
 
     if (jsonReader.parse(NS_ConvertUTF16toUTF8(actionString).get(), jsonData,
                          false)) {
-      char actionKey[] = "action";
-      if (jsonData.isMember(actionKey) && jsonData[actionKey].isString()) {
-        actionValue.emplace(
-            NS_ConvertUTF8toUTF16(jsonData[actionKey].asCString()));
-      }
+      auto readString = [&jsonData](const char* aKey, Maybe<nsString>& aOut) {
+        if (jsonData.isMember(aKey) && jsonData[aKey].isString()) {
+          aOut.emplace(NS_ConvertUTF8toUTF16(jsonData[aKey].asCString()));
+        }
+      };
+      readString(kActionKey, actionValue);
+      readString(kMenuActionKey, menuActionValue);
     }
 
     if (argumentsString.EqualsLiteral("dismiss")) {
@@ -903,10 +950,29 @@ ToastNotificationHandler::OnActivate(
       // dismiss action. For this case `arguments` only includes a keyword so we
       // don't need to compare with a parsed result.
       SendFinished();
-    } else if (actionValue && *actionValue == kAlertActionSettings) {
+    } else if (menuActionValue && *menuActionValue == kAlertActionSettings) {
       mAlertCallbacks->OnAlertSettings();
-    } else if (actionValue && *actionValue == kAlertActionDisable) {
+    } else if (menuActionValue &&
+               *menuActionValue == kAlertActionDisableWhenClosed) {
+      mAlertCallbacks->OnAlertDisableWhenClosed();
+    } else if (menuActionValue && *menuActionValue == kAlertActionDisable) {
       mAlertCallbacks->OnAlertDisable();
+
+      // Without a browser window the user would see no result, so show the
+      // notification settings like when Firefox was closed
+      nsCOMPtr<nsIWindowMediator> winMediator(
+          do_GetService(NS_WINDOWMEDIATOR_CONTRACTID));
+      nsCOMPtr<mozIDOMWindowProxy> navWin;
+      if (winMediator) {
+        winMediator->GetMostRecentBrowserWindow(getter_AddRefs(navWin));
+      }
+      nsCOMPtr<nsIObserverService> obs =
+          mozilla::services::GetObserverService();
+      nsCOMPtr<nsIPrincipal> principal;
+      mAlertNotification->GetPrincipal(getter_AddRefs(principal));
+      if (!navWin && obs && principal) {
+        obs->NotifyObservers(principal, "notifications-open-settings", nullptr);
+      }
     } else if (mClickable) {
       nsIAlertCallbacks::ApplicationState state = GetApplicationState();
 

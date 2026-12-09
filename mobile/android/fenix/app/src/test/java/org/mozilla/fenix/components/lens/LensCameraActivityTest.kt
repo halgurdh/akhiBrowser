@@ -9,11 +9,12 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -67,9 +68,9 @@ class LensCameraActivityTest {
 
     private lateinit var settings: Settings
     private val uploader: LensImageUploader = mockk()
-    private val pickedImageUri = Uri.parse("content://test/picked_image.jpg")
-    private val capturedImageUri = Uri.parse("content://test/lens_capture.jpg")
-    private val pickedImage = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888)
+    private val pickedImageUri = "content://test/picked_image.jpg".toUri()
+    private val capturedImageUri = "content://test/lens_capture.jpg".toUri()
+    private val pickedImage = createBitmap(80, 40, Bitmap.Config.ARGB_8888)
 
     @Before
     fun setUp() {
@@ -78,6 +79,8 @@ class LensCameraActivityTest {
         // been acknowledged; the opt-out tests below override this.
         every { settings.hasAcceptedGoogleLensFirstRun } returns true
         every { settings.lensCameraLastMode } returns CameraMode.LENS
+        // Settings is a relaxed mock, so the Google Lens integration would otherwise read as turned off.
+        every { settings.googleLensIntegrationUserEnabled } returns true
         // FirefoxTheme, used by the opt-out sheet, resolves the theme through FenixApplication,
         // which reads the AppStore's browsing mode.
         every { testContext.components.appStore } returns AppStore()
@@ -807,7 +810,7 @@ class LensCameraActivityTest {
     }
 
     @Test
-    fun `GIVEN the opt-out sheet is shown WHEN it is cancelled without a choice THEN the activity returns RESULT_CANCELED and finishes`() {
+    fun `GIVEN the opt-out sheet is shown WHEN it is cancelled without a choice THEN Google Lens stays on and the activity returns RESULT_CANCELED and finishes`() {
         every { settings.hasAcceptedGoogleLensFirstRun } returns false
         val activity = Robolectric.buildActivity(LensCameraActivity::class.java).setup().get()
         activity.supportFragmentManager.executePendingTransactions()
@@ -820,6 +823,7 @@ class LensCameraActivityTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         activity.supportFragmentManager.executePendingTransactions()
 
+        verify(exactly = 0) { settings.googleLensIntegrationUserEnabled = any() }
         assertEquals(Activity.RESULT_CANCELED, Shadows.shadowOf(activity).resultCode)
         assertTrue(activity.isFinishing)
     }
@@ -861,7 +865,7 @@ class LensCameraActivityTest {
     }
 
     @Test
-    fun `GIVEN the opt-out sheet is shown WHEN try it now leads to the camera THEN the backdrop is hidden`() {
+    fun `GIVEN the opt-out sheet is shown WHEN try Google Lens leads to the camera THEN the backdrop is hidden`() {
         every { settings.hasAcceptedGoogleLensFirstRun } returns false
         val shadowApp = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>())
         shadowApp.grantPermissions(Manifest.permission.CAMERA)
@@ -869,7 +873,7 @@ class LensCameraActivityTest {
         val backdrop = activity.findViewById<ComposeView>(R.id.lens_opt_out_backdrop)
         assertTrue(backdrop.isVisible)
 
-        activity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_TRY_IT_NOW)
+        activity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_TRY_GOOGLE_LENS)
         activity.supportFragmentManager.executePendingTransactions()
 
         // Only covered by the fragment container, so it has to be gone rather than obscured or its
@@ -888,12 +892,12 @@ class LensCameraActivityTest {
     }
 
     @Test
-    fun `WHEN the opt-out sheet reports try it now THEN the acknowledgement is recorded and the camera fragment is added`() {
+    fun `WHEN the opt-out sheet reports try Google Lens THEN the acknowledgement is recorded and the camera fragment is added`() {
         val shadowApp = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>())
         shadowApp.grantPermissions(Manifest.permission.CAMERA)
         val activity = Robolectric.buildActivity(LensCameraActivity::class.java).create().get()
 
-        activity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_TRY_IT_NOW)
+        activity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_TRY_GOOGLE_LENS)
         activity.supportFragmentManager.executePendingTransactions()
 
         verify { settings.hasAcceptedGoogleLensFirstRun = true }
@@ -904,14 +908,78 @@ class LensCameraActivityTest {
     }
 
     @Test
-    fun `WHEN the opt-out sheet reports not now THEN the activity returns RESULT_CANCELED and finishes`() {
-        val activity = Robolectric.buildActivity(LensCameraActivity::class.java).create().get()
+    fun `GIVEN the camera permission is granted WHEN the opt-out sheet reports always use a QR code scanner THEN Google Lens is turned off and a QR only camera fragment is added`() {
+        every { settings.hasAcceptedGoogleLensFirstRun } returns false
+        stubGoogleLensUserEnabledAsWritable()
+        val shadowApp = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        shadowApp.grantPermissions(Manifest.permission.CAMERA)
+        val activity = Robolectric.buildActivity(LensCameraActivity::class.java).setup().get()
 
-        activity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_NOT_NOW)
+        activity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_ALWAYS_USE_QR_SCANNER)
+        activity.supportFragmentManager.executePendingTransactions()
 
+        verify { settings.googleLensIntegrationUserEnabled = false }
         verify(exactly = 0) { settings.hasAcceptedGoogleLensFirstRun = true }
-        assertEquals(Activity.RESULT_CANCELED, Shadows.shadowOf(activity).resultCode)
-        assertTrue(activity.isFinishing)
+        val fragment = activity.supportFragmentManager.findFragmentById(R.id.lens_fragment_container_view)
+        assertIs<LensCameraFragment>(fragment)
+        assertTrue(fragment.requireArguments().getBoolean(LensCameraFragment.ARG_QR_ONLY))
+    }
+
+    @Test
+    fun `GIVEN the camera permission is granted WHEN the opt-out sheet reports scan a QR code THEN no setting changes and a QR only camera fragment is added`() {
+        every { settings.hasAcceptedGoogleLensFirstRun } returns false
+        val shadowApp = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        shadowApp.grantPermissions(Manifest.permission.CAMERA)
+        val activity = Robolectric.buildActivity(LensCameraActivity::class.java).setup().get()
+
+        activity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_SCAN_QR_CODE)
+        activity.supportFragmentManager.executePendingTransactions()
+
+        verify(exactly = 0) { settings.googleLensIntegrationUserEnabled = any() }
+        verify(exactly = 0) { settings.hasAcceptedGoogleLensFirstRun = any() }
+        val fragment = activity.supportFragmentManager.findFragmentById(R.id.lens_fragment_container_view)
+        assertIs<LensCameraFragment>(fragment)
+        assertTrue(fragment.requireArguments().getBoolean(LensCameraFragment.ARG_QR_ONLY))
+    }
+
+    @Test
+    fun `GIVEN the user chose scan a QR code WHEN the activity is recreated THEN the opt-out sheet is not shown again`() {
+        every { settings.hasAcceptedGoogleLensFirstRun } returns false
+        val shadowApp = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        shadowApp.grantPermissions(Manifest.permission.CAMERA)
+        val controller = Robolectric.buildActivity(LensCameraActivity::class.java).setup()
+        val firstActivity = controller.get()
+        firstActivity.supportFragmentManager.executePendingTransactions()
+        val sheet = firstActivity.supportFragmentManager.findFragmentByTag(GoogleLensOptOutBottomSheetFragment.TAG)
+        assertIs<GoogleLensOptOutBottomSheetFragment>(sheet)
+        firstActivity.handleOptOutResult(GoogleLensOptOutBottomSheetFragment.ACTION_SCAN_QR_CODE)
+        sheet.dismissNow()
+        firstActivity.supportFragmentManager.executePendingTransactions()
+
+        val activity = controller.recreate().get()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        assertNull(activity.supportFragmentManager.findFragmentByTag(GoogleLensOptOutBottomSheetFragment.TAG))
+    }
+
+    @Test
+    fun `GIVEN the user turned Google Lens off WHEN the activity starts without the QR only extra THEN no opt-out sheet is shown and the camera opens QR only`() {
+        every { settings.hasAcceptedGoogleLensFirstRun } returns false
+        every { settings.googleLensIntegrationUserEnabled } returns false
+        val shadowApp = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        shadowApp.grantPermissions(Manifest.permission.CAMERA)
+        val intent = LensCameraActivity.newIntent(testContext, isPrivate = false, initialMode = CameraMode.LENS)
+
+        val activity = Robolectric.buildActivity(LensCameraActivity::class.java, intent).setup().get()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        assertNull(activity.supportFragmentManager.findFragmentByTag(GoogleLensOptOutBottomSheetFragment.TAG))
+        val fragment = activity.supportFragmentManager.findFragmentById(R.id.lens_fragment_container_view)
+        assertIs<LensCameraFragment>(fragment)
+        assertTrue(fragment.requireArguments().getBoolean(LensCameraFragment.ARG_QR_ONLY))
+        assertEquals("QR", fragment.requireArguments().getString(LensCameraFragment.ARG_INITIAL_MODE))
     }
 
     @Test
@@ -946,7 +1014,7 @@ class LensCameraActivityTest {
     @Config(sdk = [27], shadows = [ShadowBoundsReportingBitmapFactory::class])
     fun `GIVEN a decodable image WHEN the legacy decoder reads it THEN the null from the bounds pass is not a failure`() {
         val activity = Robolectric.buildActivity(LensCameraActivity::class.java).get()
-        val uri = Uri.parse("content://media/external/images/1")
+        val uri = "content://media/external/images/1".toUri()
         Shadows.shadowOf(activity.contentResolver).registerInputStreamSupplier(uri) {
             ByteArrayInputStream(ByteArray(16))
         }
@@ -955,6 +1023,12 @@ class LensCameraActivityTest {
 
         assertEquals(SHADOW_WIDTH, bitmap.width)
         assertEquals(SHADOW_HEIGHT, bitmap.height)
+    }
+
+    private fun stubGoogleLensUserEnabledAsWritable() {
+        var enabled = true
+        every { settings.googleLensIntegrationUserEnabled } answers { enabled }
+        every { settings.googleLensIntegrationUserEnabled = any() } answers { enabled = firstArg() }
     }
 
     private companion object {

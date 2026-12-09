@@ -22,13 +22,11 @@ from selenium.webdriver.support.ui import WebDriverWait
 # Markers used by migrated STARfox tests. Registering them does not change how
 # the tests run.
 MARKERS = [
-    "audio: test is reliant on audio",
     "headed: test must run in headed mode (uses desktop input automation)",
     "locale_de: tests run in DE locale versions",
     "locale_fr: tests run in FR locale versions",
     "locale_gb: tests run in GB locale versions",
     "noxvfb: tests that should not run in xvfb sessions",
-    "slow: test is clocked at more than 30s on modern machines",
 ]
 
 
@@ -98,11 +96,16 @@ def fx_location(tmpdir):
     if mozinfo.os == "mac":
         # Install dmg if in MacOS
         fx_loc = Path(fetches_dir) / "target.dmg"
-        install_loc = mozinstall.install(
-            fx_loc,
-            tmpdir / "firefox",
-        )
-        binary = mozinstall.get_binary(install_loc, "firefox")
+
+        try:
+            install_loc = tmpdir / "firefox"
+            binary = mozinstall.get_binary(install_loc, "firefox")
+        except mozinstall.InvalidBinary:
+            install_loc = mozinstall.install(
+                fx_loc,
+                tmpdir / "firefox",
+            )
+            binary = mozinstall.get_binary(install_loc, "firefox")
     elif mozinfo.os == "linux":
         binary = Path(fetches_dir) / "firefox" / "firefox"
     elif mozinfo.os == "win":
@@ -122,14 +125,39 @@ def firefox_options():
 
 
 @pytest.fixture(autouse=True)
-def driver(prefs_list, timeout, fx_location, firefox_options):
+def service_args():
+    """
+    Return a list of service_args for a selenium Service obj. Can be
+    overwritten at the suite or test level.
+    """
+    return ["--allow-system-access"]
+
+
+@pytest.fixture(autouse=True)
+def service(service_args: list) -> Service:
+    """
+    Return an instantiated Service obj for selenium automation, using the
+    fetched geckodriver if it exists.
+    """
+    fetches_dir = Path(os.environ.get("MOZ_FETCHES_DIR"))
+    if fetches_dir:
+        suffix = ".exe" if mozinfo.os == "win" else ""
+        gecko = (Path(fetches_dir) / f"geckodriver{suffix}").resolve(strict=True)
+        logging.info("Using geckodriver at " + str(gecko))
+        run([str(gecko), "--version"], check=True, timeout=15)
+        return Service(executable_path=str(gecko), service_args=service_args)
+    else:
+        return Service(service_args=service_args)
+
+
+@pytest.fixture(autouse=True)
+def driver(prefs_list, timeout, fx_location, service, firefox_options):
     """
     Return the webdriver object.
 
     """
 
     options = firefox_options
-    service_args = ["--allow-system-access"]
     options.add_argument("--headless")
     options.binary_location = fx_location
     # A beforeunload prompt (e.g. an edited PDF) stops driver.quit() from returning.
@@ -138,7 +166,6 @@ def driver(prefs_list, timeout, fx_location, firefox_options):
     for opt, value in prefs_list:
         options.set_preference(opt, value)
     try:
-        service = Service(service_args=service_args)
         driver = Firefox(service=service, options=options)
 
         driver.implicitly_wait(timeout)

@@ -542,6 +542,10 @@ menupopup[emptyplacesresult] > .hide-if-empty-places-result {
     fill: white;
     animation: none;
   }
+
+  &[data-message-id="confirmation-hint-digest-updated"] {
+    margin-block-start: calc(var(--space-medium) - var(--panel-box-shadow-margin));
+  }
 }
 
 #confirmation-hint-checkmark-animation-container {
@@ -574,7 +578,7 @@ menupopup[emptyplacesresult] > .hide-if-empty-places-result {
     }
 
     @media (prefers-reduced-motion: no-preference) {
-      animation-duration: 300ms;
+      animation-duration: var(--confirmation-hint-motion-checkmark-draw-duration);
       animation-delay: 60ms;
     }
   }
@@ -611,15 +615,15 @@ menupopup[emptyplacesresult] > .hide-if-empty-places-result {
 
 @media (prefers-reduced-motion: no-preference) {
   #confirmation-hint-message-container {
-    transform: scale(0.8);
     opacity: 0;
-    transition:
-      transform 120ms cubic-bezier(0.25, 1.27, 0.35, 1.18),
-      opacity 60ms linear;
+    transform: translateY(-6px) scale(0.96);
+    transition-property: opacity, transform;
+    transition-duration: var(--confirmation-hint-motion-duration-enter);
+    transition-timing-function: var(--confirmation-hint-motion-easing);
 
     #confirmation-hint-checkmark-animation-container[animate] + & {
-      transform: scale(1);
       opacity: 1;
+      transform: none;
     }
   }
 }
@@ -752,7 +756,7 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
       --panel-banner-item-active-bgcolor: color-mix(in srgb, var(--panel-banner-item-background-color) 70%, currentColor);
       align-items: center;
       gap: var(--space-small);
-      border: var(--promo-border-width) solid var(--promo-border-color-vibrant);
+      border: var(--promo-border-width) solid var(--promo-border-color);
       border-radius: var(--promo-border-radius);
       padding-inline: var(--promo-padding);
       padding-block: var(--space-large);
@@ -1303,9 +1307,12 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
 
 /* Firefox Account Toolbar Panel */
 
-#fxa-avatar-image {
-  width: var(--icon-size);
-  height: var(--icon-size);
+#fxa-toolbar-menu-button {
+  list-style-image: var(--avatar-image-url);
+
+  > .toolbarbutton-badge-stack > #fxa-avatar-label {
+    grid-column: 2;
+  }
 }
 
 :root {
@@ -1356,7 +1363,7 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
    * point, I'm hoping we can shift to something less gross (bug 1938106).
    */
   &[fxastatus="not_configured"][fxa-avatar-icon-variant$="-circle"] #fxa-toolbar-menu-button:not([showing-callout]) {
-    .avatar-container {
+    .toolbarbutton-icon {
       position: relative;
 
       &:-moz-locale-dir(rtl) {
@@ -1364,7 +1371,7 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
       }
     }
 
-    .avatar-container::after {
+    .toolbarbutton-icon::after {
       content: "";
       position: absolute;
       top: calc(var(--icon-size) - 6px);
@@ -1400,7 +1407,7 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
   }
 
   /* Non-signedin statuses icons are not totally round. */
-  &[fxastatus="signedin"] #fxa-avatar-image {
+  &[fxastatus="signedin"] #fxa-toolbar-menu-button .toolbarbutton-icon-image {
     border-radius: var(--border-radius-circle);
   }
 
@@ -1411,10 +1418,6 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
   &:not([fxastatus="signedin"]) #PanelUI-fxa-menu-connect-device-button {
     color: var(--text-color-disabled);
   }
-}
-
-#fxa-avatar-image {
-  list-style-image: var(--avatar-image-url);
 }
 
 #fxa-avatar-label {
@@ -1845,26 +1848,24 @@ panelview .toolbarbutton-1,
 #appMenu-zoomReduce-button2,
 #appMenu-zoomEnlarge-button2 {
   > .toolbarbutton-icon {
-    -moz-context-properties: fill, stroke;
+    -moz-context-properties: fill;
     color: var(--button-text-color);
     fill: currentColor;
-    /* the stroke color is used to fill the circle in the icon */
-    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
-    stroke: var(--button-background-color);
+    background-color: var(--button-background-color);
     border-radius: var(--border-radius-circle);
     padding: 0;
+    align-items: center;
+    justify-content: center;
   }
 
   &:not([disabled]):hover > .toolbarbutton-icon {
     color: var(--button-text-color-hover);
-    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
-    stroke: var(--button-background-color-hover);
+    background-color: var(--button-background-color-hover);
   }
 
   &:not([disabled]):active:hover > .toolbarbutton-icon {
-    color: var(--button-text-color-hover);
-    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
-    stroke: var(--button-background-color-active);
+    color: var(--button-text-color-active);
+    background-color: var(--button-background-color-active);
   }
 }
 
@@ -3170,11 +3171,6 @@ radiogroup:focus-visible > .subviewradio[focused="true"] {
   }
 }
 
-#ipprotection-header-content,
-#ipprotection-experiment-badge {
-  font-size: var(--font-size-large);
-}
-
 #ipprotection-experiment-badge {
   display: inline-block;
   color: var(--text-color-deemphasized);
@@ -3182,8 +3178,4 @@ radiogroup:focus-visible > .subviewradio[focused="true"] {
 
 #PanelUI-ipprotection-locations {
   max-height: 43em;
-}
-
-#PanelUI-ipprotection-locations-header h1 {
-  font-size: var(--font-size-large);
 }

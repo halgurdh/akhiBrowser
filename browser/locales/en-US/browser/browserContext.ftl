@@ -29,6 +29,17 @@ navbar-tooltip-back-3 =
 toolbar-button-back-3 =
     .label = Back
 
+# Used instead of main-context-menu-back-3 while the Go Back command has no
+# keyboard shortcut, for example after it was removed in about:keyboard.
+main-context-menu-back-without-shortcut =
+    .tooltiptext = Go back one page
+    .aria-label = Back
+
+# Used instead of navbar-tooltip-back-3 while the Go Back command has no
+# keyboard shortcut.
+navbar-tooltip-back-without-shortcut =
+    .value = Go back one page
+
 ## Forward
 
 # Variables
@@ -49,6 +60,17 @@ navbar-tooltip-forward-3 =
 
 toolbar-button-forward-3 =
     .label = Forward
+
+# Used instead of main-context-menu-forward-3 while the Go Forward command has
+# no keyboard shortcut, for example after it was removed in about:keyboard.
+main-context-menu-forward-without-shortcut =
+    .tooltiptext = Go forward one page
+    .aria-label = Forward
+
+# Used instead of navbar-tooltip-forward-3 while the Go Forward command has no
+# keyboard shortcut.
+navbar-tooltip-forward-without-shortcut =
+    .value = Go forward one page
 
 ## Reload
 
@@ -178,6 +200,13 @@ main-context-menu-copy-link-simple =
     .accesskey = L
 
 ##
+
+# Replaces the "Copy" command and is shown next to "Copy Link" when the
+# selected text includes a link. Copies the selected text rather than the
+# link's URL.
+main-context-menu-copy-selection =
+    .label = Copy Selection
+    .accesskey = C
 
 main-context-menu-copy-phone =
     .label = Copy Phone Number
@@ -391,6 +420,14 @@ main-context-menu-manage-passwords =
 main-context-menu-add-engine =
     .label = Add Search Engine
     .accesskey = S
+
+# Only shown on macOS. Opens the system dictionary popover for the selected
+# text. "Look Up" is the name macOS uses for this command, so it should match
+# the macOS translation of "Look Up “…”" where possible.
+# Variables
+#   $text (String) - The selected text, shortened if it is long.
+main-context-menu-look-up =
+    .label = Look Up “{ $text }”
 
 # Actions menu that appears when selecting text with actions like Ask AI, Search, or Copy.
 main-context-menu-turn-on-actions-menu =

@@ -5,6 +5,7 @@ import argparse
 import os
 import shutil
 import sys
+from pathlib import Path
 
 from mozlog.commandline import add_logging_group
 
@@ -93,8 +94,14 @@ def default_desktop_binary(app):
             ]
         elif sys.platform == "win32":
             candidates = [
-                os.path.join(
-                    os.environ[var], "Google", "Chrome", "Application", "chrome.exe"
+                str(
+                    Path(
+                        os.environ[var],
+                        "Google",
+                        "Chrome",
+                        "Application",
+                        "chrome.exe",
+                    )
                 )
                 for var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
                 if os.environ.get(var)
@@ -157,8 +164,8 @@ def create_parser(mach_interface=False):
         required=True,
         dest="test",
         help="Name of Raptor test to run (can be a top-level suite name i.e. "
-        "'--test speedometer3','--test raptor-tp6-1', or for page-load "
-        "tests a suite sub-test i.e. '--test raptor-tp6-google-firefox')",
+        "'--test speedometer3','--test browsertime-tp6', or for page-load "
+        "tests a suite sub-test i.e. '--test amazon')",
     )
     add_arg(
         "--app",
@@ -244,7 +251,7 @@ def create_parser(mach_interface=False):
         action="store_true",
         dest="gecko_profile",
         help="Profile the run and output the results in $MOZ_UPLOAD_DIR. "
-        "After talos is finished, profiler.firefox.com will be launched in Firefox "
+        "After raptor is finished, profiler.firefox.com will be launched in Firefox "
         "so you can analyze the local profiles. To disable auto-launching of "
         "profiler.firefox.com, set the DISABLE_PROFILE_LAUNCH=1 env var. "
         "Copy paste the parameters used in this profiling run directly from about:profiling in Nightly.",
@@ -779,8 +786,7 @@ class _PrintTests(_StopAction):
     def __call__(self, parser, namespace, values, option_string=None):
         from manifestparser import TestManifest
 
-        here = os.path.abspath(os.path.dirname(__file__))
-        raptor_toml = os.path.join(here, "raptor.toml")
+        raptor_toml = str(Path(__file__).absolute().parent / "raptor.toml")
 
         for _app in self.integrated_apps:
             test_manifest = TestManifest([raptor_toml], strict=False)

@@ -4,8 +4,9 @@
 
 import os
 import sys
+from pathlib import Path
 
-AWSY_PATH = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+AWSY_PATH = str(Path(os.path.realpath(__file__)).parent.parent)
 if AWSY_PATH not in sys.path:
     sys.path.append(AWSY_PATH)
 
@@ -32,8 +33,8 @@ PERF_SUITES = [
 
 class TestMemoryUsage(AwsyTestCase):
     """
-    Provides a base case test that just loads about:memory and reports the
-    memory usage of a single content process.
+    Provides a base case test that loads one about:blank page per content
+    process and reports the median memory usage of the content processes.
     """
 
     def urls(self):
@@ -97,7 +98,7 @@ class TestMemoryUsage(AwsyTestCase):
         self.marionette.set_pref("dom.ipc.processPrelaunch.enabled", enabled)
 
     def test_open_tabs(self):
-        """Marionette test entry that returns an array of checkpoint arrays.
+        """Marionette test entry that stores an array of checkpoint arrays.
 
         This will generate a set of checkpoints for each iteration requested.
         Upon successful completion the results will be stored in

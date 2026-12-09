@@ -18,7 +18,6 @@
 #include "mozilla/gfx/Logging.h"
 #include "mozilla/gfx/gfxVars.h"
 #include "mozilla/ipc/Endpoint.h"
-#include "mozilla/layers/APZCTreeManagerChild.h"
 #include "mozilla/layers/APZChild.h"
 #include "mozilla/layers/CanvasChild.h"
 #include "mozilla/layers/CompositorBridgeParent.h"
@@ -132,17 +131,15 @@ void CompositorBridgeChild::Destroy() {
   // happens.
   RefPtr<CompositorBridgeChild> selfRef = this;
 
-  if (mSectionAllocator) {
-    delete mSectionAllocator;
-    mSectionAllocator = nullptr;
-  }
-
   if (mLayerManager) {
     mLayerManager->Destroy();
     mLayerManager = nullptr;
   }
 
   if (!mCanSend) {
+    delete mSectionAllocator;
+    mSectionAllocator = nullptr;
+
     // We may have already called destroy but still have lingering references
     // or CompositorBridgeChild::ActorDestroy was called. Ensure that we do our
     // post destroy clean up no matter what. It is safe to call multiple times.
@@ -174,6 +171,11 @@ void CompositorBridgeChild::Destroy() {
       texture->Destroy();
     }
   }
+
+  // Destroying textures releases their read locks, which may lazily recreate
+  // the allocator, so it has to be deleted afterwards.
+  delete mSectionAllocator;
+  mSectionAllocator = nullptr;
 
   // The WillClose message is synchronous, so we know that after it returns
   // any messages sent by the above code will have been processed on the
@@ -489,10 +491,6 @@ void CompositorBridgeChild::NotifyNotUsed(uint64_t aTextureId,
   }
 }
 
-void CompositorBridgeChild::CancelWaitForNotifyNotUsed(uint64_t aTextureId) {
-  mTexturesWaitingNotifyNotUsed.erase(aTextureId);
-}
-
 FixedSizeSmallShmemSectionAllocator*
 CompositorBridgeChild::GetTileLockAllocator() {
   if (!IPCOpen()) {
@@ -554,11 +552,6 @@ bool CompositorBridgeChild::DeallocShmem(ipc::Shmem& aShmem) {
     return false;
   }
   return PCompositorBridgeChild::DeallocShmem(aShmem);
-}
-
-already_AddRefed<PAPZCTreeManagerChild>
-CompositorBridgeChild::AllocPAPZCTreeManagerChild(const LayersId& aLayersId) {
-  return MakeAndAddRef<APZCTreeManagerChild>();
 }
 
 already_AddRefed<PAPZChild> CompositorBridgeChild::AllocPAPZChild(

@@ -987,8 +987,8 @@ var dataProviders = {
       localeService: {
         requested: Services.locale.requestedLocales,
         available: Services.locale.availableLocales,
-        supported: Services.locale.appLocalesAsBCP47,
-        regionalPrefs: Services.locale.regionalPrefsLocales,
+        supported: Services.locale.appLocales,
+        regionalPrefs: Services.locale.regionalPrefsLocale,
         defaultLocale: Services.locale.defaultLocale,
       },
       osPrefs: {
