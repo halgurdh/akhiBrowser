@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open in AkhiBrowser</title><meta name="robots" content="noindex">
+<link rel="canonical" href="https://akhibrowser.com/">
+<style>body{font-family:system-ui,Arial,sans-serif;background:#06403f;color:#fff;margin:0;display:grid;place-items:center;min-height:100vh}main{max-width:440px;margin:24px;text-align:center}a.b{display:block;margin:12px 0;padding:14px;border-radius:12px;background:#2dd4bf;color:#06403f;font-weight:700;text-decoration:none}a.l{color:#bff3ea}</style></head>
+<body><main>
+<h1>Open in AkhiBrowser</h1>
+<p>This link opens in the AkhiBrowser app on Android. Don't have it yet? It's free.</p>
+<a class="b" href="https://play.google.com/store/apps/details?id=org.akhibrowser&amp;referrer=utm_source%3Dakhibrowser.com%26utm_medium%3Dapplink">Get AkhiBrowser on Google Play</a>
+<p id="go" hidden><a class="l" id="golink" href="#">Continue to the page in this browser</a></p>
+</main>
+<script>
+// akhibrowser.com/open/?u=https://example.com opens the target; only http(s) links are followed.
+(function(){var u=new URLSearchParams(location.search).get("u");if(!u)return;try{var x=new URL(u);if(x.protocol!=="https:"&&x.protocol!=="http:")return;var a=document.getElementById("golink");a.href=x.href;document.getElementById("go").hidden=false;if(/AkhiBrowser/i.test(navigator.userAgent))location.replace(x.href);}catch(e){}})();
+</script>
+</body></html>

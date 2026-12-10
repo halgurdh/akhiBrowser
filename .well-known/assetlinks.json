@@ -1,0 +1,26 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "org.akhibrowser",
+      "sha256_cert_fingerprints": [
+        "91:A8:11:4C:C1:72:E9:79:1C:85:63:A3:58:D4:0C:8A:B1:1A:B0:80:D4:08:89:A7:03:6E:34:45:10:15:F1:9D"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "org.tvakhi",
+      "sha256_cert_fingerprints": [
+        "62:15:F2:DD:06:23:B7:B3:3D:15:D1:87:7E:8C:86:FE:DB:BC:12:98:7B:BD:30:8E:5F:AF:C3:B3:23:27:C4:9D"
+      ]
+    }
+  }
+]
