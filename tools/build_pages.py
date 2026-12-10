@@ -179,7 +179,7 @@ SPONSORS_SCRIPT = """<script>
     return;
   }
   try {
-    const response = await fetch("https://akhi-license.akhibrowser.workers.dev/sponsors");
+    const response = await fetch("https://akhi-license.cdgbrands.com/sponsors");
     const { sponsors = [] } = response.ok ? await response.json() : {};
     const kinds = Object.fromEntries([...document.querySelectorAll('select[name="kind"] option')].map(o => [o.value, o.textContent.split(":")[0]]));
     for (const { name, kind, url } of sponsors) {

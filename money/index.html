@@ -100,7 +100,7 @@
         <ul class="sponsors"></ul>
       </div>
       <h3 class="plan-title" id="partner" data-t="mm14">Become a sponsor or partner</h3>
-      <form class="affiliate" action="https://akhi-license.akhibrowser.workers.dev/partner" method="post">
+      <form class="affiliate" action="https://akhi-license.cdgbrands.com/partner" method="post">
         <label><span data-t="mm15">Your name</span><input name="name" required maxlength="100" autocomplete="name"></label>
         <label><span data-t="mm16">Email address</span><input name="email" type="email" required maxlength="200" autocomplete="email"></label>
         <label><span data-t="mm17">Organisation</span><input name="organisation" maxlength="200" autocomplete="organization"></label>
@@ -134,7 +134,7 @@
     return;
   }
   try {
-    const response = await fetch("https://akhi-license.akhibrowser.workers.dev/sponsors");
+    const response = await fetch("https://akhi-license.cdgbrands.com/sponsors");
     const { sponsors = [] } = response.ok ? await response.json() : {};
     const kinds = Object.fromEntries([...document.querySelectorAll('select[name="kind"] option')].map(o => [o.value, o.textContent.split(":")[0]]));
     for (const { name, kind, url } of sponsors) {
