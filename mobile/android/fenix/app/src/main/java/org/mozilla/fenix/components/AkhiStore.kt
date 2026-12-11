@@ -299,7 +299,8 @@ internal class AkhiStore(context: Context) : MessageHandler, PurchasesUpdatedLis
     private fun buy(id: Int, plan: String, offer: String = "") {
         val isLifetime = plan == "lifetime"
         val isGift = plan == "gift"
-        if (!isLifetime && !isGift && plan != "monthly" && plan != "yearly" && plan != "family" && plan != "school") {
+        val isPlan = plan in setOf("monthly", "yearly", "family", "family-monthly", "school")
+        if (!isLifetime && !isGift && !isPlan) {
             replyError(id)
             return
         }
@@ -310,7 +311,7 @@ internal class AkhiStore(context: Context) : MessageHandler, PurchasesUpdatedLis
                 when (plan) {
                     "lifetime" -> LIFETIME_PRODUCT
                     "gift" -> GIFT_PRODUCT
-                    "family" -> FAMILY_PRODUCT
+                    "family", "family-monthly" -> FAMILY_PRODUCT
                     "school" -> SCHOOL_PRODUCT
                     else -> SUBSCRIPTION_PRODUCT
                 },
