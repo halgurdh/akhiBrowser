@@ -219,7 +219,7 @@
             var click = redditClick();
             if (click && navigator.sendBeacon) {
               navigator.sendBeacon(
-                "https://akhi-license.akhibrowser.workers.dev/reddit/download",
+                "https://akhi-license.cdgbrands.com/reddit/download",
                 new URLSearchParams({ rdt: click, store: STORES[i][1], id: id })
               );
             }
