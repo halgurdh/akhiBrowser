@@ -867,15 +867,15 @@ footer .powered a:hover { text-decoration: underline; }
         <p><button type="button" class="linklike" id="show-plans" data-t="andall">Membeli untuk komputer? Tunjukkan semua cara bayar</button></p>
       </div>
       <div class="plans">
-        <a class="btn ghost" href="https://akhi-license.akhibrowser.workers.dev/buy/monthly" data-t="t49">Premium bulanan<small>€3.99 sebulan</small></a>
-        <a class="btn ghost" href="https://akhi-license.akhibrowser.workers.dev/buy/yearly" data-t="t50">Premium tahunan<small>€39.00 setahun</small></a>
-        <a class="btn ghost" href="https://akhi-license.akhibrowser.workers.dev/buy/lifetime" data-t="t51">Premium seumur hidup<small>€119 sekali</small></a>
-        <a class="btn" href="https://akhi-license.akhibrowser.workers.dev/buy/family" data-t="t85">Family Premium<small>€59.99 setahun, 3 hari percuma</small></a>
-        <a class="btn ghost" href="https://akhi-license.akhibrowser.workers.dev/buy/gift" data-t="gift1">Hadiahkan Family Premium<small>€59.99 sekali: setahun untuk keluarga lain</small></a>
+        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">Premium bulanan<small>€3.99 sebulan</small></a>
+        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">Premium tahunan<small>€39.00 setahun</small></a>
+        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">Premium seumur hidup<small>€119 sekali</small></a>
+        <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>€59.99 setahun, 3 hari percuma</small></a>
+        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Hadiahkan Family Premium<small>€59.99 sekali: setahun untuk keluarga lain</small></a>
       </div>
       <p class="note vip-note" hidden data-t="vip1">Pautan VIP anda memberi diskaun 10% untuk Family Premium: €53.99 setahun dan bukan €59.99, setiap tahun anda kekal. Stripe menunjukkan harga sebelum anda membayar.</p>
       <div class="plan-school" id="school">
-        <a class="btn ghost" href="https://akhi-license.akhibrowser.workers.dev/buy/school" data-t="sm1">Sekolah / Masjid<small>€30 sebulan</small></a>
+        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">Sekolah / Masjid<small>€30 sebulan</small></a>
         <p class="note" data-t="sm2">Family Premium untuk semua kanak-kanak di sekolah atau masjid anda: satu kunci untuk sehingga 500 peranti.</p>
         <p class="note"><a href="/ms/kit/" data-t="sm3">Cara ia berfungsi untuk sekolah atau masjid anda, dengan jawapan kepada soalan anda →</a></p>
       </div>
@@ -1603,14 +1603,14 @@ footer .powered a:hover { text-decoration: underline; }
       node.setAttribute("href", lang === "en" ? href : `/${lang}${href}`);
     }
     // the license server's pages and forms in the chosen language, after the texts above, which may hold such links
-    for (const link of document.querySelectorAll('a[href^="https://akhi-license.akhibrowser.workers.dev/"]')) {
+    for (const link of document.querySelectorAll('a[href^="https://akhi-license.cdgbrands.com/"]')) {
       const url = new URL(link.href);
       if (/^\/(buy\/|school$|mosque$|redeem$)/.test(url.pathname)) {
         url.searchParams.set("lang", lang);
         link.href = url.href;
       }
     }
-    for (const form of document.querySelectorAll('form[action^="https://akhi-license.akhibrowser.workers.dev/"]')) {
+    for (const form of document.querySelectorAll('form[action^="https://akhi-license.cdgbrands.com/"]')) {
       let input = form.querySelector('input[name="lang"]');
       if (!input) {
         input = document.createElement("input");
@@ -1835,7 +1835,7 @@ footer .powered a:hover { text-decoration: underline; }
     for (const link of document.querySelectorAll('a[href^="https://play.google.com/store/apps/details?id=org.akhibrowser"]')) {
       link.href += "&referrer=" + encodeURIComponent("ref=" + ref);
     }
-    fetch("https://akhi-license.akhibrowser.workers.dev/ref?code=" + encodeURIComponent(ref))
+    fetch("https://akhi-license.cdgbrands.com/ref?code=" + encodeURIComponent(ref))
       .then(response => response.json())
       .then(({ kind }) => {
         if (kind === "vip") {
@@ -2218,7 +2218,7 @@ footer .powered a:hover { text-decoration: underline; }
           <p data-t="sc6">20% daripada setiap bayaran, selagi mereka kekal melanggan.</p>
         </div>
       </div>
-      <form class="affiliate" action="https://akhi-license.akhibrowser.workers.dev/affiliate" method="post">
+      <form class="affiliate" action="https://akhi-license.cdgbrands.com/affiliate" method="post">
         <label><span data-t="af3">Nama anda</span><input name="name" required maxlength="100" autocomplete="name"></label>
         <label><span data-t="af4">Alamat e-mel</span><input name="email" type="email" required maxlength="200" autocomplete="email"></label>
         <label><span data-t="af5">Sekolah, masjid atau organisasi</span><input name="organisation" required maxlength="200" autocomplete="organization"></label>
@@ -2229,7 +2229,7 @@ footer .powered a:hover { text-decoration: underline; }
       </form>
       <h3 class="plan-title" id="vip" data-t="afh2">Untuk pempengaruh: program VIP</h3>
       <p class="note" data-t="vip2">Pempengaruh? Program ahli gabungan VIP kami untuk Family Premium: pengikut anda mendapat diskaun 10%, dan anda mendapat 10% daripada setiap bayaran mereka, setiap tahun mereka kekal. 200 keluarga membawa anda kira-kira €900 setahun, tahun demi tahun.</p>
-      <form class="affiliate" id="vip-apply" action="https://akhi-license.akhibrowser.workers.dev/affiliate" method="post">
+      <form class="affiliate" id="vip-apply" action="https://akhi-license.cdgbrands.com/affiliate" method="post">
         <input type="hidden" name="program" value="vip">
         <label><span data-t="vipf2">Nama anda</span><input name="name" required maxlength="100" autocomplete="name"></label>
         <label><span data-t="vipf3">Alamat e-mel</span><input name="email" type="email" required maxlength="200" autocomplete="email"></label>
@@ -2260,7 +2260,7 @@ footer .powered a:hover { text-decoration: underline; }
         <ul class="sponsors"></ul>
       </div>
       <h3 class="plan-title" id="partner" data-t="mm14">Jadi penaja atau rakan kongsi</h3>
-      <form class="affiliate" action="https://akhi-license.akhibrowser.workers.dev/partner" method="post">
+      <form class="affiliate" action="https://akhi-license.cdgbrands.com/partner" method="post">
         <label><span data-t="mm15">Nama anda</span><input name="name" required maxlength="100" autocomplete="name"></label>
         <label><span data-t="mm16">Alamat e-mel</span><input name="email" type="email" required maxlength="200" autocomplete="email"></label>
         <label><span data-t="mm17">Organisasi</span><input name="organisation" maxlength="200" autocomplete="organization"></label>

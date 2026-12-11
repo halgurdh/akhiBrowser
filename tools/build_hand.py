@@ -94,7 +94,7 @@ def newsletter_page(lang, t):
     body = f"""<article class="prose">
     <h1>{t["h1"]}</h1>
     <p class="lead">{t["lead"]}</p>
-    <form class="affiliate" action="https://akhi-license.akhibrowser.workers.dev/newsletter" method="post">
+    <form class="affiliate" action="https://akhi-license.cdgbrands.com/newsletter" method="post">
       <input type="hidden" name="lang" value="{lang}">
       <label><span>{t["email"]}</span><input name="email" type="email" required maxlength="200" autocomplete="email"></label>
       <label class="check"><input type="checkbox" name="consent" value="yes" required> <span>{t["consent"]}</span></label>
