@@ -314,3 +314,41 @@ vid2	Video pendek yang menunjukkan cara menetapkan dan menggunakan AkhiBrowser: 
 vid3	Sari kata sudah dihidupkan, dalam bahasa Melayu jika ada. Bahasa lain? Ketik ikon gear dalam pemain, kemudian Sari kata, Terjemah automatik, dan pilih bahasa anda. Tiada sari kata? Ketik CC dahulu.
 nvfam	Untuk ibu bapa
 nvcmp	Percuma atau Premium
+fy1	Lindungi keluarga anda dalam talian
+fy2	AkhiBrowser ialah pelayar halal percuma untuk telefon, tablet atau komputer anak-anak anda. Ia menyekat laman haram dan iklan, mengaburkan imej sehingga diperiksa dan membuang muzik daripada video, semuanya pada peranti itu sendiri. Family Premium menambah kawalan ibu bapa: PIN, laman yang anda luluskan, waktu tidur dan had harian.
+fy3	Siap dalam empat langkah
+fy4	Pasang AkhiBrowser pada peranti anak anda: Windows atau Android. Perlindungan aktif dari halaman pertama, percuma.
+fy5	Ambil Family Premium: €59.99 setahun, 3 hari pertama percuma dengan kad. Satu kunci berfungsi pada sehingga 10 peranti, untuk seluruh keluarga.
+fy6	Tetapkan PIN ibu bapa dan peraturan anda: laman yang anda sekat atau luluskan, waktu tidur dan waktu sekolah, serta had harian.
+fy7	Lihat ringkasan tujuh hari lepas: halaman yang disekat mengikut sebab, tanpa alamat halaman. Ia kekal pada peranti anda.
+fy8	Percuma, Premium dan Family dibandingkan
+fy9	Setiap perlindungan dalam versi Percuma kekal percuma. Premium untuk seorang yang mahukan lebih kawalan; Family Premium untuk ibu bapa.
+fyh0	Apa yang anda dapat
+fyh1	Percuma
+fyh2	Premium
+fyh3	Family Premium
+fyh4	Sekolah / Masjid
+fyr1	Iklan, penjejak dan perisian hasad disekat
+fyr2	Laman dewasa dan haram disekat, SafeSearch aktif
+fyr3	Imej dikaburkan sehingga diperiksa pada peranti
+fyr4	Muzik dibuang daripada video
+fyr5	Waktu solat dan satu ayat setiap hari
+fyr6	Pilih siapa yang dikaburkan, mod ketat
+fyr7	YouTube dan web yang lebih tenang
+fyr8	PIN ibu bapa, laman yang disekat dan diluluskan
+fyr9	Waktu tidur, waktu sekolah dan had harian
+fyr10	Ringkasan aktiviti, kekal pada peranti
+fyr11	Jeda solat, semakan halal dan riba, Deen Time
+fyr12	Peranti bagi setiap kunci
+fyr13	Harga
+fyd1	Mana-mana peranti
+fyp1	€0
+fyp2	€3.99 sebulan, €39 setahun atau €119 sekali
+fyp3	€59.99 setahun, 3 hari percuma
+fyp4	€30 sebulan
+fyb1	Mulakan Family Premium, 3 hari percuma
+fyb2	Muat turun AkhiBrowser secara percuma
+fyb3	Baca panduan untuk ibu bapa
+fy10	Di Android, beli Family Premium dalam AkhiBrowser melalui Google Play: menu, Sambungan, AkhiBrowser, Premium. Di komputer, butang di atas memberi anda kunci melalui e-mel, tanpa akaun.
+fy11	Penapis boleh terlepas sesuatu dan tidak menggantikan pengawasan ibu bapa. Berbual dengan anak-anak anda tentang apa yang mereka lihat dalam talian.
+fy12	Untuk seluruh sekolah atau masjid: satu kunci untuk sehingga 500 peranti.

@@ -34,9 +34,8 @@ GTM = """<script>
 
 # the languages these pages are built in: English, Dutch, Arabic and each language with a tools/content_<lang>.py
 LANG_NAMES = {lang: NAMES[lang] for lang in LANGS}
-# /family/ (for parents, with Free, Premium and Family compared): in these languages so far; the menu links of the
-# other languages go to the English page until their texts are in index.html and tools/i18n/home/
-FAMILY_LANGS = ("en", "nl")
+# /family/ (for parents, with Free, Premium and Family compared): in every language of the site
+FAMILY_LANGS = tuple(LANGS)
 YEAR = "2026"
 # keeps the year current; a choice in the language menu opens that page and is remembered for the home page
 SCRIPT = """<script>

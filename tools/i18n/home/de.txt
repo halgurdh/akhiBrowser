@@ -314,3 +314,41 @@ vid2	Kurze Videos, die zeigen, wie du AkhiBrowser einrichtest und nutzt: die Sch
 vid3	Die Untertitel sind an, auf Deutsch, wo möglich. Andere Sprache? Tippe im Player auf das Zahnrad, dann Untertitel, Automatisch übersetzen, und wähle deine Sprache. Keine Untertitel? Tippe zuerst auf CC.
 nvfam	Für Eltern
 nvcmp	Kostenlos oder Premium
+fy1	Schütze deine Familie im Internet
+fy2	AkhiBrowser ist ein kostenloser Halal-Browser für das Handy, Tablet oder den Computer deiner Kinder. Er blockiert haram Seiten und Werbung, macht Bilder unscharf, bis sie geprüft sind, und entfernt die Musik aus Videos, alles auf dem Gerät selbst. Family Premium bringt die Elternkontrolle dazu: eine PIN, die Seiten, die du erlaubst, Schlafenszeit und ein Tageslimit.
+fy3	In vier Schritten eingerichtet
+fy4	Installiere AkhiBrowser auf dem Gerät deines Kindes: Windows oder Android. Der Schutz ist ab der ersten Seite an, kostenlos.
+fy5	Hol dir Family Premium: 59,99 € im Jahr, die ersten 3 Tage mit Karte kostenlos. Ein Schlüssel gilt für bis zu 10 Geräte, für die ganze Familie.
+fy6	Lege eine Eltern-PIN und deine Regeln fest: die Seiten, die du blockierst oder erlaubst, Schlafenszeit und Schulzeiten und ein Tageslimit.
+fy7	Sieh dir die Übersicht der letzten sieben Tage an: blockierte Seiten nach Grund, ohne Seitenadressen. Sie bleibt auf deinem Gerät.
+fy8	Kostenlos, Premium und Family im Vergleich
+fy9	Jeder Schutz in der kostenlosen Version bleibt kostenlos. Premium ist für eine Person, die mehr Kontrolle möchte; Family Premium ist für Eltern.
+fyh0	Was du bekommst
+fyh1	Kostenlos
+fyh2	Premium
+fyh3	Family Premium
+fyh4	Schule / Moschee
+fyr1	Werbung, Tracker und Malware blockiert
+fyr2	Erwachsenen- und haram Seiten blockiert, SafeSearch an
+fyr3	Bilder unscharf, bis sie auf dem Gerät geprüft sind
+fyr4	Musik aus Videos entfernt
+fyr5	Gebetszeiten und jeden Tag ein Vers
+fyr6	Wählen, wer unscharf wird, strenger Modus
+fyr7	Ein ruhigeres YouTube und Web
+fyr8	Eltern-PIN, blockierte und erlaubte Seiten
+fyr9	Schlafenszeit, Schulzeiten und ein Tageslimit
+fyr10	Aktivitätsübersicht, bleibt auf dem Gerät
+fyr11	Gebetspause, Halal- und Riba-Check, Deen Time
+fyr12	Geräte pro Schlüssel
+fyr13	Preis
+fyd1	Jedes Gerät
+fyp1	0 €
+fyp2	3,99 € im Monat, 39 € im Jahr oder 119 € einmalig
+fyp3	59,99 € im Jahr, 3 Tage kostenlos
+fyp4	30 € im Monat
+fyb1	Family Premium starten, 3 Tage kostenlos
+fyb2	AkhiBrowser kostenlos herunterladen
+fyb3	Den Ratgeber für Eltern lesen
+fy10	Unter Android kaufst du Family Premium in AkhiBrowser über Google Play: Menü, Erweiterungen, AkhiBrowser, Premium. Am Computer bekommst du mit der Schaltfläche oben einen Schlüssel per E-Mail, ohne Konto.
+fy11	Filter können etwas übersehen und ersetzen nicht die Aufsicht der Eltern. Sprich mit deinen Kindern darüber, was sie im Internet sehen.
+fy12	Für eine ganze Schule oder Moschee: ein Schlüssel für bis zu 500 Geräte.

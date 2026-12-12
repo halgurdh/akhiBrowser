@@ -314,3 +314,41 @@ vid2	AkhiBrowser'ı nasıl kuracağınızı ve kullanacağınızı gösteren kı
 vid3	Altyazılar açık, mümkünse Türkçe. Başka bir dil mi? Oynatıcıdaki dişli simgesine, sonra Altyazılar'a, Otomatik çevir'e dokunun ve dilinizi seçin. Altyazı yok mu? Önce CC'ye dokunun.
 nvfam	Ebeveynler için
 nvcmp	Ücretsiz mi Premium mu
+fy1	Aileni internette koru
+fy2	AkhiBrowser, çocuklarının telefonu, tableti veya bilgisayarı için ücretsiz, helal bir tarayıcıdır. Haram siteleri ve reklamları engeller, görselleri kontrol edilene kadar bulanıklaştırır ve videolardaki müziği kaldırır; hepsi cihazın üzerinde. Family Premium ebeveyn denetimlerini ekler: bir PIN, onayladığın siteler, yatma saati ve günlük sınır.
+fy3	Dört adımda kurulum
+fy4	AkhiBrowser'ı çocuğunun cihazına kur: Windows veya Android. Korumalar ilk sayfadan itibaren açıktır, ücretsiz.
+fy5	Family Premium'u al: yılda 59,99 €, kartla ilk 3 gün ücretsiz. Tek anahtar en fazla 10 cihazda, bütün aile için çalışır.
+fy6	Bir ebeveyn PIN'i ve kurallarını belirle: engellediğin veya onayladığın siteler, yatma saati ve okul saatleri, günlük sınır.
+fy7	Son yedi günün özetine bak: nedenine göre engellenen sayfalar, sayfa adresleri olmadan. Özet cihazında kalır.
+fy8	Ücretsiz, Premium ve Family karşılaştırması
+fy9	Ücretsiz sürümdeki her koruma ücretsiz kalır. Premium daha fazla kontrol isteyen tek kişi içindir; Family Premium ebeveynler içindir.
+fyh0	Neler var
+fyh1	Ücretsiz
+fyh2	Premium
+fyh3	Family Premium
+fyh4	Okul / Cami
+fyr1	Reklamlar, izleyiciler ve kötü amaçlı yazılımlar engellenir
+fyr2	Yetişkin ve haram siteler engellenir, SafeSearch açık
+fyr3	Görseller cihazda kontrol edilene kadar bulanık
+fyr4	Videolardaki müzik kaldırılır
+fyr5	Namaz vakitleri ve her gün bir ayet
+fyr6	Kimin bulanık olacağını seç, sıkı mod
+fyr7	Daha sakin bir YouTube ve web
+fyr8	Ebeveyn PIN'i, engellenen ve onaylanan siteler
+fyr9	Yatma saati, okul saatleri ve günlük sınır
+fyr10	Etkinlik özeti, cihazda kalır
+fyr11	Namaz molası, helal ve faiz kontrolü, Deen Time
+fyr12	Anahtar başına cihaz
+fyr13	Fiyat
+fyd1	Her cihaz
+fyp1	0 €
+fyp2	ayda 3,99 €, yılda 39 € veya bir kez 119 €
+fyp3	yılda 59,99 €, 3 gün ücretsiz
+fyp4	ayda 30 €
+fyb1	Family Premium'u başlat, 3 gün ücretsiz
+fyb2	AkhiBrowser'ı ücretsiz indir
+fyb3	Ebeveyn rehberini oku
+fy10	Android'de Family Premium'u AkhiBrowser içinde Google Play üzerinden satın al: menü, Uzantılar, AkhiBrowser, Premium. Bilgisayarda yukarıdaki düğme sana hesap açmadan e-postayla bir anahtar verir.
+fy11	Filtreler bazı şeyleri kaçırabilir ve ebeveyn gözetiminin yerini tutmaz. Çocuklarınla internette ne gördükleri hakkında konuş.
+fy12	Bütün bir okul veya cami için: en fazla 500 cihaza tek anahtar.
