@@ -312,3 +312,43 @@ nvvid	Video panduan
 vid1	Video panduan
 vid2	Video singkat yang menunjukkan cara mengatur dan memakai AkhiBrowser: perlindungan, PIN orang tua, daftar keluarga, dan lainnya.
 vid3	Subtitel sudah aktif, dalam bahasa Indonesia jika tersedia. Bahasa lain? Ketuk ikon roda gigi di pemutar, lalu Subtitel, Terjemahkan otomatis, dan pilih bahasa Anda. Tidak ada subtitel? Ketuk CC dulu.
+nvfam	Untuk orang tua
+nvcmp	Gratis atau Premium
+fy1	Lindungi keluarga Anda saat online
+fy2	AkhiBrowser adalah browser halal gratis untuk ponsel, tablet, atau komputer anak-anak Anda. Browser ini memblokir situs haram dan iklan, memburamkan gambar sampai diperiksa, dan menghapus musik dari video, semuanya di perangkat itu sendiri. Family Premium menambahkan kontrol orang tua: PIN, situs yang Anda setujui, jam tidur, dan batas harian.
+fy3	Siap dalam empat langkah
+fy4	Pasang AkhiBrowser di perangkat anak Anda: Windows atau Android. Perlindungan aktif sejak halaman pertama, gratis.
+fy5	Ambil Family Premium: €59,99 per tahun, 3 hari pertama gratis dengan kartu. Satu kunci berlaku di hingga 10 perangkat, untuk seluruh keluarga.
+fy6	Atur PIN orang tua dan aturan Anda: situs yang Anda blokir atau setujui, jam tidur dan jam sekolah, serta batas harian.
+fy7	Lihat ringkasan tujuh hari terakhir: halaman yang diblokir menurut alasannya, tanpa alamat halaman. Ringkasan tetap di perangkat Anda.
+fy8	Gratis, Premium, dan Family dibandingkan
+fy9	Semua perlindungan di versi Gratis tetap gratis. Premium untuk satu orang yang ingin kontrol lebih; Family Premium untuk orang tua.
+fyh0	Yang Anda dapatkan
+fyh1	Gratis
+fyh2	Premium
+fyh3	Family Premium
+fyh4	Sekolah / Masjid
+fyr1	Iklan, pelacak, dan malware diblokir
+fyr2	Situs dewasa dan haram diblokir, SafeSearch aktif
+fyr3	Gambar diburamkan sampai diperiksa di perangkat
+fyr4	Musik dihapus dari video
+fyr5	Waktu salat dan satu ayat setiap hari
+fyr6	Pilih siapa yang diburamkan, mode ketat
+fyr7	YouTube dan web yang lebih tenang
+fyr8	PIN orang tua, situs yang diblokir dan disetujui
+fyr9	Jam tidur, jam sekolah, dan batas harian
+fyr10	Ringkasan aktivitas, tetap di perangkat
+fyr11	Jeda salat, cek halal dan riba, Deen Time
+fyr12	Perangkat per kunci
+fyr13	Harga
+fyd1	Perangkat apa saja
+fyp1	€0
+fyp2	€3,99 per bulan, €39 per tahun, atau €119 sekali
+fyp3	€59,99 per tahun, 3 hari gratis
+fyp4	€30 per bulan
+fyb1	Mulai Family Premium, 3 hari gratis
+fyb2	Unduh AkhiBrowser gratis
+fyb3	Baca panduan untuk orang tua
+fy10	Di Android, beli Family Premium di AkhiBrowser lewat Google Play: menu, Ekstensi, AkhiBrowser, Premium. Di komputer, tombol di atas memberi Anda kunci lewat email, tanpa akun.
+fy11	Filter bisa melewatkan sesuatu dan tidak menggantikan pengawasan orang tua. Bicaralah dengan anak-anak Anda tentang apa yang mereka lihat online.
+fy12	Untuk seluruh sekolah atau masjid: satu kunci untuk hingga 500 perangkat.

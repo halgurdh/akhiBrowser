@@ -312,3 +312,43 @@ nvvid	Vidéos explicatives
 vid1	Vidéos explicatives
 vid2	De courtes vidéos qui montrent comment configurer et utiliser AkhiBrowser : les protections, le code PIN parental, les listes de la famille et plus encore.
 vid3	Les sous-titres sont activés, en français quand c'est possible. Une autre langue ? Touchez la roue dentée dans le lecteur, puis Sous-titres, Traduire automatiquement, et choisissez votre langue. Pas de sous-titres ? Touchez d'abord CC.
+nvfam	Pour les parents
+nvcmp	Gratuit ou Premium
+fy1	Protégez votre famille en ligne
+fy2	AkhiBrowser est un navigateur halal gratuit pour le téléphone, la tablette ou l'ordinateur de vos enfants. Il bloque les sites haram et les publicités, floute les images jusqu'à ce qu'elles soient vérifiées et retire la musique des vidéos, le tout sur l'appareil. Family Premium ajoute le contrôle parental : un code PIN, les sites que vous autorisez, l'heure du coucher et une limite quotidienne.
+fy3	Prêt en quatre étapes
+fy4	Installez AkhiBrowser sur l'appareil de votre enfant : Windows ou Android. Les protections sont actives dès la première page, gratuitement.
+fy5	Prenez Family Premium : 59,99 € par an, les 3 premiers jours gratuits par carte. Une seule clé fonctionne sur 10 appareils maximum, pour toute la famille.
+fy6	Définissez un code PIN parent et vos règles : les sites que vous bloquez ou autorisez, l'heure du coucher et les heures d'école, et une limite quotidienne.
+fy7	Consultez le résumé des sept derniers jours : les pages bloquées par motif, sans les adresses des pages. Il reste sur votre appareil.
+fy8	Gratuit, Premium et Family comparés
+fy9	Toute protection de la version gratuite reste gratuite. Premium est pour une personne qui veut plus de contrôle ; Family Premium est pour les parents.
+fyh0	Ce que vous obtenez
+fyh1	Gratuit
+fyh2	Premium
+fyh3	Family Premium
+fyh4	École / Mosquée
+fyr1	Publicités, traqueurs et logiciels malveillants bloqués
+fyr2	Sites pour adultes et haram bloqués, SafeSearch activé
+fyr3	Images floutées jusqu'à leur vérification sur l'appareil
+fyr4	Musique retirée des vidéos
+fyr5	Heures de prière et un verset par jour
+fyr6	Choisir qui flouter, mode strict
+fyr7	Un YouTube et un web plus calmes
+fyr8	Code PIN parent, sites bloqués et autorisés
+fyr9	Heure du coucher, heures d'école et limite quotidienne
+fyr10	Résumé d'activité, conservé sur l'appareil
+fyr11	Pause prière, vérification halal et riba, Deen Time
+fyr12	Appareils par clé
+fyr13	Prix
+fyd1	Tout appareil
+fyp1	0 €
+fyp2	3,99 € par mois, 39 € par an ou 119 € une fois
+fyp3	59,99 € par an, 3 jours gratuits
+fyp4	30 € par mois
+fyb1	Commencer Family Premium, 3 jours gratuits
+fyb2	Télécharger AkhiBrowser gratuitement
+fyb3	Lire le guide pour les parents
+fy10	Sur Android, achetez Family Premium dans AkhiBrowser via Google Play : menu, Extensions, AkhiBrowser, Premium. Sur un ordinateur, le bouton ci-dessus vous donne une clé par e-mail, sans compte.
+fy11	Les filtres peuvent laisser passer des choses et ne remplacent pas la surveillance des parents. Parlez avec vos enfants de ce qu'ils voient en ligne.
+fy12	Pour toute une école ou une mosquée : une clé pour 500 appareils maximum.
