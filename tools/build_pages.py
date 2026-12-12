@@ -34,6 +34,9 @@ GTM = """<script>
 
 # the languages these pages are built in: English, Dutch, Arabic and each language with a tools/content_<lang>.py
 LANG_NAMES = {lang: NAMES[lang] for lang in LANGS}
+# /family/ (for parents, with Free, Premium and Family compared): in these languages so far; the menu links of the
+# other languages go to the English page until their texts are in index.html and tools/i18n/home/
+FAMILY_LANGS = ("en", "nl")
 YEAR = "2026"
 # keeps the year current; a choice in the language menu opens that page and is remembered for the home page
 SCRIPT = """<script>
@@ -287,7 +290,7 @@ def menu_of(lang):
     markup = translated(HOME_MENU, lang)
     # the home page's sections, on the home page in this language
     markup = re.sub(r'href="#', 'href="%s#' % url_of(lang, ""), markup)
-    markup = re.sub(r'href="/((?:blog|compare|affiliate|money|privacy|setup|videos|kit|faq|newsletter|delete-account)/[^"]*)"', lambda m: f'href="{url_of(lang, m.group(1))}"', markup)
+    markup = re.sub(r'href="/((?:blog|compare|affiliate|money|privacy|setup|videos|kit|family|faq|newsletter|delete-account)/[^"]*)"', lambda m: f'href="{url_of(lang, m.group(1))}"', markup)
     return markup
 
 
@@ -541,6 +544,7 @@ def main():
             home_page(lang, "setup", "setup/", scripts=TURNSTILE),
             home_page(lang, "videos", "videos/", scripts=VIDEO_LANG_SCRIPT if lang == "en" else ""),
             home_page(lang, "kit", "kit/", scripts=KIT_SCRIPT),
+        ] + ([home_page(lang, "family", "family/", scripts="")] if lang in FAMILY_LANGS else []) + [
             compare_page(lang, COMPARE_BROWSERS, "compare/browsers/"),
             compare_page(lang, COMPARE, "compare/kahf-browser/"),
         ] + [article_page(lang, a) for a in ARTICLES]

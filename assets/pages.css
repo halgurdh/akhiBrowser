@@ -204,3 +204,10 @@ nav { position: relative; }
 .home .video-list { margin: 28px 0 0; }
 .home .video-list iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; background: #000; }
 .home .video-subs { margin: 16px 0 0; font-size: .95rem; opacity: .85; }
+/* /family/: the buttons and the steps for parents */
+.family-cta { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 8px; }
+.btn.ghost { background: transparent; color: var(--gold); box-shadow: inset 0 0 0 1.5px var(--gold); }
+.btn.ghost:hover { background: rgba(244, 190, 52, .12); color: var(--gold); }
+ol.steps li { margin: 6px 0; }
+#compare + p + .table td { text-align: center; }
+#compare + p + .table th[scope="col"]:not(:first-child) { text-align: center; }
