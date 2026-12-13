@@ -300,7 +300,7 @@
   // Reddit ad click when there is one, go with the form, so the license server sends it to Reddit. An application is
   // also the pixel's Lead with the same id, so Reddit counts it once. A sign-up counts only once the address is
   // confirmed: the confirm link leads back to the newsletter page with the id (confirmedSignUp).
-  var FORMS = /akhi-license\.akhibrowser\.workers\.dev\/(newsletter|affiliate|partner)$/;
+  var FORMS = /akhi-license\.(?:akhibrowser\.workers\.dev|cdgbrands\.com)\/(newsletter|affiliate|partner)$/;
   function hidden(form, name, value) {
     var input = form.querySelector('input[type="hidden"][name="' + name + '"]');
     if (!input) {
@@ -311,6 +311,16 @@
     }
     input.value = value;
   }
+  // a newsletter sign-up or an application as a Google Analytics event (newsletter_signup / generate_lead)
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    var match = form && FORMS.exec(form.action || "");
+    if (match && !event.defaultPrevented && !form.dataset.ga) {
+      form.dataset.ga = "1";
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({ event: match[1] === "newsletter" ? "newsletter_signup" : "generate_lead", form: match[1], page_language: (document.documentElement.lang || "en").split("-")[0] });
+    }
+  }, true);
   document.addEventListener("submit", function (event) {
     var form = event.target;
     var match = form && FORMS.exec(form.action || "");

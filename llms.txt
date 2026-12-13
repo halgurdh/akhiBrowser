@@ -23,7 +23,7 @@
 
 ## Articles
 - [The 10 best apps for a safe, halal online life in 2027](https://akhibrowser.com/blog/best-apps-safe-halal-online-life/): Ten apps that cover what a browser can't: private email, passwords, halal investing, Islamic books and clothing, and learning together.
-- [The best halal browsers in 2026, compared](https://akhibrowser.com/blog/best-halal-browsers/): An honest comparison of the halal browsers you can use in 2026: AkhiBrowser, Kahf Browser and Tahir Browser, plus what happened to SalamWeb. Platforms, price and features.
+- [Best halal browsers in 2026: AkhiBrowser, Kahf and Tahir compared](https://akhibrowser.com/blog/best-halal-browsers/): An honest comparison of the halal browsers you can use in 2026: AkhiBrowser, Kahf Browser and Tahir Browser, plus what happened to SalamWeb. Platforms, price and features.
 - [What is a halal browser, and do you need one?](https://akhibrowser.com/blog/what-is-a-halal-browser/): What a halal browser does, what it can't do, and how to choose one: site blocking, SafeSearch, image blurring and privacy explained.
 - [How to block haram content on your phone and computer](https://akhibrowser.com/blog/block-haram-content/): A step-by-step way to block adult, gambling and alcohol content: browser filters, SafeSearch, family DNS and device controls, and what each one misses.
 - [How to remove background music from videos in your browser](https://akhibrowser.com/blog/remove-background-music-from-videos/): How on-device voice separation takes background music out of online videos and keeps the speech, where it works well, and where it struggles.

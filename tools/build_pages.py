@@ -240,6 +240,7 @@ KIT_SCRIPT = """<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-gener
     d.message = d.message || "School / Mosque question";
     ask.querySelector("button").disabled = true;
     try { await fetch("https://akhi-leads.akhibrowser.workers.dev/lead", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) }); } catch (err) {}
+    (window.dataLayer = window.dataLayer || []).push({ event: "generate_lead", form: "school_mosque", page_language: document.documentElement.lang || "en" });
     for (const el of ask.querySelectorAll("label, input, textarea, .kit-actions")) el.hidden = true;
     $("ka-ok").hidden = false;
   });

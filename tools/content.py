@@ -317,7 +317,7 @@ ARTICLES = [
         "date": "2026-11-10",
         "modified": "2026-11-14",
         "en": {
-            "title": "The best halal browsers in {YEAR}, compared",
+            "title": "Best halal browsers in {YEAR}: AkhiBrowser, Kahf and Tahir compared",
             "description": "An honest comparison of the halal browsers you can use in {YEAR}: AkhiBrowser, Kahf Browser and Tahir Browser, plus what happened to SalamWeb. Platforms, price and features.",
             "body": """<p>A halal browser blocks haram sites, forces SafeSearch and keeps unwanted images off your screen. In {YEAR} there are three active options worth knowing. We make one of them, AkhiBrowser, so this page sticks to what each browser states on its own pages, and says plainly where each one fits best.</p>
 <h2>The short answer</h2>
@@ -558,7 +558,7 @@ COMPARE_BROWSERS = {
         ("Google Family Link", "https://families.google/familylink/"),
     ],
     "en": {
-        "seo_title": "Halal browser comparison: AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome",
+        "seo_title": "Best Muslim browser? AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome compared",
         "title": "AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome compared",
         "description": "Which browser filters haram content, blurs images, removes background music and has parent controls? AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome side by side.",
         "lead": "What each browser does out of the box, without extra extensions, as each one describes it on its own pages, as of 9 November 2026, and 15 November 2026 for AkhiBrowser. We haven't tested Kahf Browser ourselves; see <a href=\"/compare/kahf-browser/\">the detailed comparison with Kahf Browser</a>.",
