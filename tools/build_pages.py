@@ -17,7 +17,7 @@ import json
 import re
 from pathlib import Path
 
-from content import ARTICLES, COMPARE, COMPARE_BROWSERS, LANGS, UI
+from content import ARTICLES, COMPARE, COMPARE_BROWSERS, COMPARE_HARAMBLUR, LANGS, UI
 from langs import EXTRA, FORMS, LABEL as LANG_LABEL, NAMES, direction, home_texts
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -417,7 +417,9 @@ def index_page(lang):
         f"""<li><a href="{url_of(lang, 'blog/' + a['slug'] + '/')}"><h2>{live(a[lang]['title'])}</h2></a><p>{live(a[lang]['description'])}</p></li>"""
         for a in sorted(ARTICLES, key=lambda a: a["date"], reverse=True)
     )
-    for data, path in ((COMPARE_BROWSERS, "compare/browsers/"), (COMPARE, "compare/kahf-browser/")):
+    for data, path in ((COMPARE_BROWSERS, "compare/browsers/"), (COMPARE, "compare/kahf-browser/"), (COMPARE_HARAMBLUR, "compare/haramblur/")):
+        if lang not in data:
+            continue
         items += f"""\n<li><a href="{url_of(lang, path)}"><h2>{data[lang]['title']}</h2></a><p>{data[lang]['description']}</p></li>"""
     body = f"""<h1>{ui['blog_title']}</h1>\n<p class="lead">{ui['blog_lead']}</p>\n<ul class="posts">\n{items}\n</ul>"""
     return "blog/", page(lang, "blog/", f"{ui['blog_title']} | AkhiBrowser", ui["blog_lead"], body)
@@ -498,7 +500,7 @@ def llms_txt():
     )
     cmp = "\n".join(
         f"- [{plain(d['en']['title'])}]({SITE}/{path}): {plain(d['en']['description'])}"
-        for d, path in ((COMPARE, "compare/kahf-browser/"), (COMPARE_BROWSERS, "compare/browsers/"))
+        for d, path in ((COMPARE, "compare/kahf-browser/"), (COMPARE_BROWSERS, "compare/browsers/"), (COMPARE_HARAMBLUR, "compare/haramblur/"))
     )
     langs = ", ".join(f"[{NAMES[l]}]({SITE}/{l}/)" for l in LANGS if l != "en")
     return f"""# AkhiBrowser
@@ -546,6 +548,7 @@ def main():
         ] + ([home_page(lang, "family", "family/", scripts="")] if lang in FAMILY_LANGS else []) + [
             compare_page(lang, COMPARE_BROWSERS, "compare/browsers/"),
             compare_page(lang, COMPARE, "compare/kahf-browser/"),
+        ] + ([compare_page(lang, COMPARE_HARAMBLUR, "compare/haramblur/")] if lang in COMPARE_HARAMBLUR else []) + [
         ] + [article_page(lang, a) for a in ARTICLES]
         for path, content in builders:
             write(lang, path, content)

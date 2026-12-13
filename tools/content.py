@@ -399,7 +399,7 @@ COMPARE = {
         ("Best halal browsers", "https://kahfbrowser.com/best-halal-browsers/"),
     ],
     "en": {
-        "seo_title": "AkhiBrowser vs Kahf Browser: features, price and platforms compared",
+        "seo_title": "Kahf Browser alternative: AkhiBrowser vs Kahf Browser compared",
         "title": "AkhiBrowser and Kahf Browser compared",
         "description": "A side-by-side look at AkhiBrowser and Kahf Browser: price, platforms, filtering, images, music removal, prayer times and parental controls, from each browser's own pages.",
         "lead": "Both are browsers for Muslims. This table lists what each one states on its own website, as of 8 November 2026 for Kahf Browser and 22 November 2026 for AkhiBrowser. We haven't tested Kahf Browser ourselves. &quot;Not stated&quot; means we didn't find it on the pages we read, not that the feature doesn't exist.",
@@ -442,7 +442,7 @@ COMPARE = {
         "sources_label": "Kahf Browser's pages we read:",
     },
     "nl": {
-        "seo_title": "AkhiBrowser vs Kahf Browser: functies, prijs en platforms vergeleken",
+        "seo_title": "Alternatief voor Kahf Browser: AkhiBrowser en Kahf Browser vergeleken",
         "title": "AkhiBrowser en Kahf Browser vergeleken",
         "description": "AkhiBrowser en Kahf Browser naast elkaar: prijs, platforms, filters, afbeeldingen, muziek weghalen, gebedstijden en ouderlijk toezicht, volgens de eigen pagina's van elke browser.",
         "lead": "Beide zijn browsers voor moslims. Deze tabel laat zien wat elk op de eigen website vermeldt, op 8 november 2026 voor Kahf Browser en 22 november 2026 voor AkhiBrowser. We hebben Kahf Browser niet zelf getest. &quot;Niet vermeld&quot; betekent dat we het niet vonden op de pagina's die we lazen, niet dat de functie niet bestaat.",
@@ -483,6 +483,67 @@ COMPARE = {
 <p><strong>AkhiBrowser</strong> past als je achtergrondmuziek wilt weghalen, wilt kiezen wie wazig wordt, of ouderlijk toezicht nodig hebt zoals een pincode, tijdslimieten en een rapport per e-mail, op Windows of Android. Family Premium voegt toe wat Kahf niet vermeldt: een halal-check tijdens het winkelen, een riba-waarschuwing en een pauze na elk gebed.</p>
 <p>Beide kun je gratis proberen, dus de beste test is je eigen gebruik. AkhiBrowser is niet verbonden aan Kahf. Staat er iets verouderds? Laat het weten via <a href="mailto:support@akhibrowser.com">support@akhibrowser.com</a>, dan passen we het aan.</p>""",
         "sources_label": "De pagina's van Kahf Browser die we lazen:",
+    },
+}
+
+# /compare/haramblur/: "HaramBlur alternatives" (English and Dutch so far; other languages link to the English page)
+COMPARE_HARAMBLUR = {
+    "sources": [
+        ("Chrome Web Store", "https://chromewebstore.google.com/detail/pbcoegikffnadpahojjhgdladmmddeji"),
+        ("Firefox Add-ons", "https://addons.mozilla.org/addon/haramblur"),
+        ("GitHub", "https://github.com/alganzory/HaramBlur"),
+    ],
+    "en": {
+        "seo_title": "HaramBlur alternatives: AkhiBrowser vs HaramBlur compared",
+        "title": "HaramBlur alternatives: AkhiBrowser and HaramBlur compared",
+        "description": "Looking for a HaramBlur alternative? A side-by-side look at HaramBlur and AkhiBrowser: blurring, blocked sites, ads, music removal, prayer times, parent controls and price.",
+        "lead": "HaramBlur is a free, open-source browser extension that blurs images and videos. AkhiBrowser is a whole browser with that and more. This table lists what HaramBlur states on its store pages and GitHub, as read on 13 December 2026. We haven't tested HaramBlur ourselves. &quot;Not stated&quot; means we didn't find it on the pages we read, not that the feature doesn't exist.",
+        "head": ["", "AkhiBrowser", "HaramBlur"],
+        "rows": [
+            ["What it is", "A browser for Windows and Android, built on Firefox, plus a free extension for Chrome and Firefox", "A browser extension for Chrome and Firefox, also on Firefox for Android"],
+            ["Price", "Protections free. Optional Premium €3.99 a month, €39 a year or €119 once; Family Premium €59.99 a year", "Free; supported by donations"],
+            ["Images and videos blurred", "Yes, checked on your device", "Yes, with face and NSFW detection that runs in your browser"],
+            ["Choose who to blur (women, men)", "Premium", "Yes, a specific gender"],
+            ["Adult and haram sites blocked", "Free: adult, alcohol, drugs, vaping and gambling", _NS_EN],
+            ["SafeSearch and YouTube Restricted Mode", "Forced, free", _NS_EN],
+            ["Ads and trackers", "Blocked, with uBlock Origin and a built-in blocker", _NS_EN],
+            ["Remove background music from videos", "Free, on your device", _NS_EN],
+            ["Prayer times and a verse a day", "Free", _NS_EN],
+            ["Parent PIN, site lists, time limits", "Family Premium", _NS_EN],
+            ["Tracking", "Browsing history, pages and images stay on your device; see <a href=\"/privacy/\">what leaves your device</a>", "Does not track your browsing; processing happens in the browser"],
+            ["Source code", "Firefox changes and MPL files are public; its own extension is private", "Open source on GitHub"],
+        ],
+        "after": """<h2>Which one fits you?</h2>
+<p><strong>HaramBlur</strong> fits if you only want images and videos blurred in the browser you already use, for free and open source.</p>
+<p><strong>AkhiBrowser</strong> fits if you also want haram sites and ads blocked, music taken out of videos, prayer times, or parent controls for your children, on Windows or Android. <a href="/family/">See the plans for families</a>.</p>
+<p>Both are free to try. AkhiBrowser isn't affiliated with HaramBlur. Spotted something out of date? Tell us at <a href="mailto:support@akhibrowser.com">support@akhibrowser.com</a> and we'll correct it.</p>""",
+        "sources_label": "HaramBlur's pages we read:",
+    },
+    "nl": {
+        "seo_title": "Alternatieven voor HaramBlur: AkhiBrowser en HaramBlur vergeleken",
+        "title": "Alternatieven voor HaramBlur: AkhiBrowser en HaramBlur vergeleken",
+        "description": "Op zoek naar een alternatief voor HaramBlur? HaramBlur en AkhiBrowser naast elkaar: vervagen, geblokkeerde sites, reclame, muziek weghalen, gebedstijden, ouderlijk toezicht en prijs.",
+        "lead": "HaramBlur is een gratis, open-source browserextensie die afbeeldingen en video's wazig maakt. AkhiBrowser is een hele browser met dat en meer. Deze tabel laat zien wat HaramBlur vermeldt op de store-pagina's en GitHub, gelezen op 13 december 2026. We hebben HaramBlur niet zelf getest. &quot;Niet vermeld&quot; betekent dat we het niet vonden op de pagina's die we lazen, niet dat de functie niet bestaat.",
+        "head": ["", "AkhiBrowser", "HaramBlur"],
+        "rows": [
+            ["Wat het is", "Een browser voor Windows en Android, gebouwd op Firefox, plus een gratis extensie voor Chrome en Firefox", "Een browserextensie voor Chrome en Firefox, ook op Firefox voor Android"],
+            ["Prijs", "Bescherming gratis. Optioneel Premium €3,99 per maand, €39 per jaar of €119 eenmalig; Family Premium €59,99 per jaar", "Gratis; gesteund met donaties"],
+            ["Afbeeldingen en video's wazig", "Ja, gecontroleerd op je apparaat", "Ja, met gezichts- en NSFW-herkenning die in je browser draait"],
+            ["Kiezen wie wazig wordt (vrouwen, mannen)", "Premium", "Ja, een bepaald geslacht"],
+            ["18+- en haram sites geblokkeerd", "Gratis: 18+, alcohol, drugs, vapen en gokken", _NS_NL],
+            ["SafeSearch en beperkte modus van YouTube", "Afgedwongen, gratis", _NS_NL],
+            ["Reclame en trackers", "Geblokkeerd, met uBlock Origin en een eigen blokkering", _NS_NL],
+            ["Achtergrondmuziek uit video's halen", "Gratis, op je apparaat", _NS_NL],
+            ["Gebedstijden en elke dag een vers", "Gratis", _NS_NL],
+            ["Ouderpincode, sitelijsten, tijdslimieten", "Family Premium", _NS_NL],
+            ["Volgen", "Je browsegeschiedenis, pagina's en afbeeldingen blijven op je apparaat; zie <a href=\"/nl/privacy/\">wat je apparaat verlaat</a>", "Volgt je browsen niet; de verwerking gebeurt in de browser"],
+            ["Broncode", "Firefox-wijzigingen en MPL-bestanden zijn openbaar; de eigen extensie is privé", "Open source op GitHub"],
+        ],
+        "after": """<h2>Welke past bij jou?</h2>
+<p><strong>HaramBlur</strong> past als je alleen afbeeldingen en video's wazig wilt in de browser die je al gebruikt, gratis en open source.</p>
+<p><strong>AkhiBrowser</strong> past als je ook haram sites en reclame wilt blokkeren, muziek uit video's wilt halen, gebedstijden wilt, of ouderlijk toezicht voor je kinderen, op Windows of Android. <a href="/nl/family/">Bekijk de abonnementen voor gezinnen</a>.</p>
+<p>Beide kun je gratis proberen. AkhiBrowser is niet verbonden aan HaramBlur. Staat er iets verouderds? Laat het weten via <a href="mailto:support@akhibrowser.com">support@akhibrowser.com</a>, dan passen we het aan.</p>""",
+        "sources_label": "De pagina's van HaramBlur die we lazen:",
     },
 }
 
