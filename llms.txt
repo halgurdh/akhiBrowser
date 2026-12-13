@@ -19,6 +19,7 @@
 ## Comparisons
 - [AkhiBrowser and Kahf Browser compared](https://akhibrowser.com/compare/kahf-browser/): A side-by-side look at AkhiBrowser and Kahf Browser: price, platforms, filtering, images, music removal, prayer times and parental controls, from each browser's own pages.
 - [AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome compared](https://akhibrowser.com/compare/browsers/): Which browser filters haram content, blurs images, removes background music and has parent controls? AkhiBrowser, Kahf Browser, Brave, Firefox and Chrome side by side.
+- [HaramBlur alternatives: AkhiBrowser and HaramBlur compared](https://akhibrowser.com/compare/haramblur/): Looking for a HaramBlur alternative? A side-by-side look at HaramBlur and AkhiBrowser: blurring, blocked sites, ads, music removal, prayer times, parent controls and price.
 
 ## Articles
 - [The 10 best apps for a safe, halal online life in 2027](https://akhibrowser.com/blog/best-apps-safe-halal-online-life/): Ten apps that cover what a browser can't: private email, passwords, halal investing, Islamic books and clothing, and learning together.
