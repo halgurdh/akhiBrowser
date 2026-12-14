@@ -402,3 +402,70 @@
   s.async = true;
   document.head.appendChild(s);
 })();
+
+// Exit-intent card on blog articles: once per 14 days, a small card that points to the free download.
+(function () {
+  var m = /^\/(?:([a-z]{2,3})\/)?blog\/[^/]+\/$/.exec(location.pathname);
+  if (!m) return;
+  var KEY = "akhi_exit_v1";
+  try {
+    var seen = Number(localStorage.getItem(KEY) || 0);
+    if (seen && Date.now() - seen < 14 * 864e5) return;
+  } catch (e) {}
+  var lang = (document.documentElement.lang || "en").split("-")[0];
+  var T = {
+    en: ["Keep your family safe online", "AkhiBrowser blocks haram sites, blurs images and removes music from videos. Free for Android and Windows.", "Download AkhiBrowser free"],
+    nl: ["Houd je gezin veilig online", "AkhiBrowser blokkeert haram sites, vervaagt afbeeldingen en haalt muziek uit video's. Gratis voor Android en Windows.", "Download AkhiBrowser gratis"],
+    ar: ["احمِ عائلتك على الإنترنت", "يحجب AkhiBrowser المواقع الحرام ويطمس الصور ويزيل الموسيقى من الفيديوهات. مجاني لأندرويد وويندوز.", "حمّل AkhiBrowser مجانًا"],
+    tr: ["Ailenizi internette koruyun", "AkhiBrowser haram siteleri engeller, görselleri bulanıklaştırır ve videolardaki müziği kaldırır. Android ve Windows için ücretsiz.", "AkhiBrowser'ı ücretsiz indir"],
+    id: ["Lindungi keluarga Anda saat online", "AkhiBrowser memblokir situs haram, memburamkan gambar, dan menghapus musik dari video. Gratis untuk Android dan Windows.", "Unduh AkhiBrowser gratis"],
+    ms: ["Lindungi keluarga anda dalam talian", "AkhiBrowser menyekat laman haram, mengaburkan imej dan membuang muzik daripada video. Percuma untuk Android dan Windows.", "Muat turun AkhiBrowser percuma"],
+    de: ["Schütze deine Familie online", "AkhiBrowser blockt Haram-Seiten, verpixelt Bilder und entfernt Musik aus Videos. Kostenlos für Android und Windows.", "AkhiBrowser kostenlos laden"],
+    fr: ["Protégez votre famille en ligne", "AkhiBrowser bloque les sites haram, floute les images et retire la musique des vidéos. Gratuit sur Android et Windows.", "Télécharger AkhiBrowser gratuitement"],
+    es: ["Protege a tu familia en internet", "AkhiBrowser bloquea sitios haram, difumina imágenes y quita la música de los vídeos. Gratis para Android y Windows.", "Descargar AkhiBrowser gratis"]
+  }[lang] || null;
+  if (!T) {
+    T = ["Keep your family safe online", "AkhiBrowser blocks haram sites, blurs images and removes music from videos. Free for Android and Windows.", "Download AkhiBrowser free"];
+  }
+  var href = (m[1] ? "/" + m[1] : "") + "/#download";
+  var shown = false, start = Date.now();
+  function show() {
+    if (shown || Date.now() - start < 8000) return;
+    shown = true;
+    try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+    var d = document.createElement("div");
+    d.setAttribute("role", "dialog");
+    d.setAttribute("aria-label", T[0]);
+    d.dir = document.documentElement.dir || "ltr";
+    d.style.cssText = "position:fixed;inset-inline-end:20px;bottom:90px;z-index:9999;max-width:360px;width:calc(100% - 40px);background:#0f3d33;color:#fff;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:20px;font:15px/1.45 system-ui,sans-serif";
+    var x = document.createElement("button");
+    x.type = "button";
+    x.setAttribute("aria-label", "Close");
+    x.textContent = "×";
+    x.style.cssText = "position:absolute;top:8px;inset-inline-end:12px;background:none;border:0;color:#fff;font-size:22px;cursor:pointer";
+    x.onclick = function () { d.remove(); };
+    var h = document.createElement("strong");
+    h.textContent = T[0];
+    h.style.cssText = "display:block;font-size:18px;margin:0 24px 6px 0";
+    var p = document.createElement("p");
+    p.textContent = T[1];
+    p.style.margin = "0 0 14px";
+    var a = document.createElement("a");
+    a.href = href;
+    a.textContent = T[2];
+    a.style.cssText = "display:inline-block;background:#f5c542;color:#111;font-weight:700;padding:10px 18px;border-radius:999px;text-decoration:none";
+    a.addEventListener("click", function () {
+      (window.dataLayer = window.dataLayer || []).push({ event: "exit_popup_click", page_language: lang });
+    });
+    d.append(x, h, p, a);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") d.remove(); });
+    document.body.appendChild(d);
+  }
+  document.addEventListener("mouseout", function (e) { if (!e.relatedTarget && e.clientY <= 0) show(); });
+  var maxY = 0;
+  window.addEventListener("scroll", function () {
+    var y = window.scrollY, h = document.documentElement.scrollHeight - innerHeight;
+    if (y > maxY) maxY = y;
+    if (h > 0 && maxY / h > 0.6 && maxY - y > 400) show();
+  }, { passive: true });
+})();
