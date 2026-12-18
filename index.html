@@ -270,6 +270,14 @@ video { display: block; width: 100%; height: auto; border-radius: 14px; backgrou
 .cancel ol { margin: 14px 0 0; padding-inline-start: 1.4em; color: var(--soft); }
 .cancel li + li { margin-top: 6px; }
 .plans { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.price-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; align-items: stretch; }
+.price-cards > .plans { display: contents; margin: 0; }
+.price-card { display: flex; flex-direction: column; gap: 12px; padding: 22px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 20px; background: rgba(255, 255, 255, .04); }
+.price-card h3 { margin: 0 0 4px; color: var(--gold); font-size: 1.1rem; }
+.price-card .btn { display: block; text-align: center; }
+.price-card .note { margin: 0; }
+.price-card-main { border-color: var(--gold); }
+@media (max-width: 860px) { .price-cards { grid-template-columns: 1fr; } }
 .android-buy { margin-top: 28px; }
 .android-buy .store { display: inline-block; margin: 20px 17px 12px; line-height: 0; }
 .android-buy .store img { width: 252px; height: auto; margin: -17px; }
@@ -868,19 +876,27 @@ footer .powered a:hover { text-decoration: underline; }
         <a class="store store-play" href="https://play.google.com/store/apps/details?id=org.akhibrowser"><img src="/assets/google-play-badge.png" width="646" height="250" loading="lazy" alt="Get it on Google Play" data-a="alt:aPlay"></a>
         <p><button type="button" class="linklike" id="show-plans" data-t="andall">Buying for a computer? Show all ways to pay</button></p>
       </div>
-      <div class="plans">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">Premium monthly<small>€3.99 a month</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">Premium yearly<small>€39.00 a year</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">Lifetime Premium<small>€119 once</small></a>
-        <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>€59.99 a year, 3 days free</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Give Family Premium<small>€59.99 once: a year for another family</small></a>
+      <div class="price-cards">
+        <div class="plans">
+          <div class="price-card">
+            <h3 data-t="t82">Premium, for you</h3>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">Premium monthly<small>€3.99 a month</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">Premium yearly<small>€39.00 a year</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">Lifetime Premium<small>€119 once</small></a>
+          </div>
+          <div class="price-card price-card-main">
+            <h3 data-t="t83">Family Premium, for parents</h3>
+            <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>€59.99 a year, 3 days free</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Give Family Premium<small>€59.99 once: a year for another family</small></a>
+          </div>
+        </div>
+        <div class="plan-school price-card" id="school">
+          <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">School / Mosque<small>€30 a month</small></a>
+          <p class="note" data-t="sm2">Family Premium for all the children of your school or mosque: one key for up to 500 devices.</p>
+          <p class="note"><a href="/kit/" data-t="sm3">How it works for your school or mosque, with questions answered →</a></p>
+        </div>
       </div>
       <p class="note vip-note" hidden data-t="vip1">Your VIP link gives you 10% off Family Premium: €53.99 a year instead of €59.99, every year you stay. Stripe shows the price before you pay.</p>
-      <div class="plan-school" id="school">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">School / Mosque<small>€30 a month</small></a>
-        <p class="note" data-t="sm2">Family Premium for all the children of your school or mosque: one key for up to 500 devices.</p>
-        <p class="note"><a href="/kit/" data-t="sm3">How it works for your school or mosque, with questions answered →</a></p>
-      </div>
       <p class="note" data-t="t52">In AkhiBrowser from Google Play, buy Premium through Google Play or paste a key from this website. In other builds, Stripe shows the price before you pay; you get a license key without creating an account. A Premium key works on up to three devices at a time, a Family key on up to ten, a School / Mosque key on up to 500. Bought Premium or Lifetime before version 1.2.1? You keep the parent controls you had. Monthly, yearly and Family: pay by card as a subscription, or once by iDEAL or PayPal for a month or a year at the same price, without renewal. A Family subscription by card starts with 3 days free. A gift of Family Premium is mailed to the person you give it to.</p>
       <p class="note" data-t="lp1">On Android, Google Play shows the price in your own currency. In many countries it is lower than the prices above.</p>
       <div class="rate">
