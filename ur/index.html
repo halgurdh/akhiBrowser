@@ -270,6 +270,14 @@ video { display: block; width: 100%; height: auto; border-radius: 14px; backgrou
 .cancel ol { margin: 14px 0 0; padding-inline-start: 1.4em; color: var(--soft); }
 .cancel li + li { margin-top: 6px; }
 .plans { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.price-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; align-items: stretch; }
+.price-cards > .plans { display: contents; margin: 0; }
+.price-card { display: flex; flex-direction: column; gap: 12px; padding: 22px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 20px; background: rgba(255, 255, 255, .04); }
+.price-card h3 { margin: 0 0 4px; color: var(--gold); font-size: 1.1rem; }
+.price-card .btn { display: block; text-align: center; }
+.price-card .note { margin: 0; }
+.price-card-main { border-color: var(--gold); }
+@media (max-width: 860px) { .price-cards { grid-template-columns: 1fr; } }
 .android-buy { margin-top: 28px; }
 .android-buy .store { display: inline-block; margin: 20px 17px 12px; line-height: 0; }
 .android-buy .store img { width: 252px; height: auto; margin: -17px; }
@@ -868,19 +876,27 @@ footer .powered a:hover { text-decoration: underline; }
         <a class="store store-play" href="https://play.google.com/store/apps/details?id=org.akhibrowser"><img src="/assets/google-play-badge.png" width="646" height="250" loading="lazy" alt="Google Play پر حاصل کریں" data-a="alt:aPlay"></a>
         <p><button type="button" class="linklike" id="show-plans" data-t="andall">کمپیوٹر کے لیے خرید رہے ہیں؟ ادائیگی کے تمام طریقے دکھائیں</button></p>
       </div>
-      <div class="plans">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">ماہانہ Premium<small>€3.99 ماہانہ</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">سالانہ Premium<small>€39.00 سالانہ</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">تاحیات Premium<small>€119 ایک بار</small></a>
-        <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>€59.99 سالانہ، 3 دن مفت</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Family Premium تحفے میں دیں<small>€59.99 ایک بار: دوسرے خاندان کے لیے ایک سال</small></a>
+      <div class="price-cards">
+        <div class="plans">
+          <div class="price-card">
+            <h3 data-t="t82">Premium، آپ کے لیے</h3>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">ماہانہ Premium<small>€3.99 ماہانہ</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">سالانہ Premium<small>€39.00 سالانہ</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">تاحیات Premium<small>€119 ایک بار</small></a>
+          </div>
+          <div class="price-card price-card-main">
+            <h3 data-t="t83">Family Premium، والدین کے لیے</h3>
+            <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>€59.99 سالانہ، 3 دن مفت</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Family Premium تحفے میں دیں<small>€59.99 ایک بار: دوسرے خاندان کے لیے ایک سال</small></a>
+          </div>
+        </div>
+        <div class="plan-school price-card" id="school">
+          <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">اسکول / مسجد<small>€30 ماہانہ</small></a>
+          <p class="note" data-t="sm2">آپ کے اسکول یا مسجد کے تمام بچوں کے لیے Family Premium: 500 آلات تک ایک کلید۔</p>
+          <p class="note"><a href="/ur/kit/" data-t="sm3">آپ کے اسکول یا مسجد کے لیے یہ کیسے کام کرتا ہے، آپ کے سوالات کے جوابات کے ساتھ ←</a></p>
+        </div>
       </div>
       <p class="note vip-note" hidden data-t="vip1">آپ کا VIP لنک آپ کو Family Premium پر 10% رعایت دیتا ہے: €59.99 کے بجائے €53.99 سالانہ، جب تک آپ رہیں ہر سال۔ Stripe ادائیگی سے پہلے قیمت دکھاتا ہے۔</p>
-      <div class="plan-school" id="school">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">اسکول / مسجد<small>€30 ماہانہ</small></a>
-        <p class="note" data-t="sm2">آپ کے اسکول یا مسجد کے تمام بچوں کے لیے Family Premium: 500 آلات تک ایک کلید۔</p>
-        <p class="note"><a href="/ur/kit/" data-t="sm3">آپ کے اسکول یا مسجد کے لیے یہ کیسے کام کرتا ہے، آپ کے سوالات کے جوابات کے ساتھ ←</a></p>
-      </div>
       <p class="note" data-t="t52">Google Play والے AkhiBrowser میں Premium، Google Play کے ذریعے خریدیں یا اس ویب سائٹ کی کلید پیسٹ کریں۔ دیگر ورژنز میں Stripe ادائیگی سے پہلے قیمت دکھاتا ہے؛ آپ کو اکاؤنٹ بنائے بغیر لائسنس کلید ملتی ہے۔ Premium کلید ایک وقت میں تین آلات تک، Family کلید دس تک، اور اسکول / مسجد کلید 500 تک کام کرتی ہے۔ ورژن 1.2.1 سے پہلے Premium یا تاحیات خریدا تھا؟ آپ کے والدین کے کنٹرول برقرار رہیں گے۔ ماہانہ، سالانہ اور Family: کارڈ سے سبسکرپشن کے طور پر ادا کریں، یا iDEAL یا PayPal سے ایک مہینے یا ایک سال کے لیے اسی قیمت پر ایک بار، بغیر تجدید کے۔ کارڈ سے Family سبسکرپشن 3 مفت دنوں سے شروع ہوتی ہے۔ تحفے میں دیا گیا Family Premium اس شخص کو ای میل کیا جاتا ہے جسے آپ دیتے ہیں۔</p>
       <p class="note" data-t="lp1">Android پر Google Play قیمت آپ کی اپنی کرنسی میں دکھاتا ہے۔ کئی ممالک میں یہ اوپر کی قیمتوں سے کم ہوتی ہے۔</p>
       <div class="rate">

@@ -270,6 +270,14 @@ video { display: block; width: 100%; height: auto; border-radius: 14px; backgrou
 .cancel ol { margin: 14px 0 0; padding-inline-start: 1.4em; color: var(--soft); }
 .cancel li + li { margin-top: 6px; }
 .plans { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.price-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; align-items: stretch; }
+.price-cards > .plans { display: contents; margin: 0; }
+.price-card { display: flex; flex-direction: column; gap: 12px; padding: 22px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 20px; background: rgba(255, 255, 255, .04); }
+.price-card h3 { margin: 0 0 4px; color: var(--gold); font-size: 1.1rem; }
+.price-card .btn { display: block; text-align: center; }
+.price-card .note { margin: 0; }
+.price-card-main { border-color: var(--gold); }
+@media (max-width: 860px) { .price-cards { grid-template-columns: 1fr; } }
 .android-buy { margin-top: 28px; }
 .android-buy .store { display: inline-block; margin: 20px 17px 12px; line-height: 0; }
 .android-buy .store img { width: 252px; height: auto; margin: -17px; }
@@ -868,19 +876,27 @@ footer .powered a:hover { text-decoration: underline; }
         <a class="store store-play" href="https://play.google.com/store/apps/details?id=org.akhibrowser"><img src="/assets/google-play-badge.png" width="646" height="250" loading="lazy" alt="وەرگرتن لە Google Play" data-a="alt:aPlay"></a>
         <p><button type="button" class="linklike" id="show-plans" data-t="andall">بۆ کۆمپیوتەر دەکڕیت؟ هەموو ڕێگاکانی پارەدان پیشان بدە</button></p>
       </div>
-      <div class="plans">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">Premium ی مانگانە<small>€3.99 لە مانگێکدا</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">Premium ی ساڵانە<small>€39.00 لە ساڵێکدا</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">Premium ی هەتاهەتایی<small>€119 یەکجار</small></a>
-        <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>€59.99 لە ساڵێکدا، 3 ڕۆژ بەخۆڕایی</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Family Premium ببەخشە<small>€59.99 یەکجار: ساڵێک بۆ خێزانێکی تر</small></a>
+      <div class="price-cards">
+        <div class="plans">
+          <div class="price-card">
+            <h3 data-t="t82">Premium، بۆ تۆ</h3>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">Premium ی مانگانە<small>€3.99 لە مانگێکدا</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">Premium ی ساڵانە<small>€39.00 لە ساڵێکدا</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">Premium ی هەتاهەتایی<small>€119 یەکجار</small></a>
+          </div>
+          <div class="price-card price-card-main">
+            <h3 data-t="t83">Family Premium، بۆ دایک و باوکان</h3>
+            <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>€59.99 لە ساڵێکدا، 3 ڕۆژ بەخۆڕایی</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Family Premium ببەخشە<small>€59.99 یەکجار: ساڵێک بۆ خێزانێکی تر</small></a>
+          </div>
+        </div>
+        <div class="plan-school price-card" id="school">
+          <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">قوتابخانە / مزگەوت<small>€30 لە مانگێکدا</small></a>
+          <p class="note" data-t="sm2">Family Premium بۆ هەموو منداڵانی قوتابخانە یان مزگەوتەکەت: یەک کلیل بۆ تا 500 ئامێر.</p>
+          <p class="note"><a href="/ckb/kit/" data-t="sm3">چۆن بۆ قوتابخانە یان مزگەوتەکەت کار دەکات، لەگەڵ وەڵامی پرسیارەکانت ←</a></p>
+        </div>
       </div>
       <p class="note vip-note" hidden data-t="vip1">بەستەری VIP ەکەت 10% داشکاندنت لەسەر Family Premium پێدەدات: €53.99 لە ساڵێکدا لە جیاتی €59.99، هەموو ساڵێک کە دەمێنیتەوە. Stripe نرخەکە پێش پارەدان پیشان دەدات.</p>
-      <div class="plan-school" id="school">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">قوتابخانە / مزگەوت<small>€30 لە مانگێکدا</small></a>
-        <p class="note" data-t="sm2">Family Premium بۆ هەموو منداڵانی قوتابخانە یان مزگەوتەکەت: یەک کلیل بۆ تا 500 ئامێر.</p>
-        <p class="note"><a href="/ckb/kit/" data-t="sm3">چۆن بۆ قوتابخانە یان مزگەوتەکەت کار دەکات، لەگەڵ وەڵامی پرسیارەکانت ←</a></p>
-      </div>
       <p class="note" data-t="t52">لە AkhiBrowser ی Google Play دا، Premium لە ڕێگەی Google Play بکڕە یان کلیلێک لەم ماڵپەڕە بلکێنە. لە وەشانەکانی تردا، Stripe نرخەکە پێش پارەدان پیشان دەدات؛ کلیلی مۆڵەت بێ دروستکردنی ئەکاونت وەردەگریت. کلیلی Premium لە یەک کاتدا لەسەر تا سێ ئامێر کار دەکات، کلیلی Family لەسەر تا دە، کلیلی قوتابخانە / مزگەوت لەسەر تا 500. Premium یان هەتاهەتاییت پێش وەشانی 1.2.1 کڕیوە؟ کۆنترۆڵی دایک و باوکی هەتبوو دەمێنێتەوە. مانگانە، ساڵانە و Family: بە کارت وەک بەشداربوون بیدە، یان یەکجار بە iDEAL یان PayPal بۆ مانگێک یان ساڵێک بە هەمان نرخ، بێ نوێکردنەوە. بەشداربوونی Family بە کارت بە 3 ڕۆژی بەخۆڕایی دەست پێدەکات. Family Premium ی بەخشراو بە ئیمەیڵ بۆ ئەو کەسە دەنێردرێت کە دەیبەخشیتێ.</p>
       <p class="note" data-t="lp1">لەسەر Android، Google Play نرخەکە بە دراوی خۆت پیشان دەدات. لە زۆر وڵاتدا لە نرخەکانی سەرەوە کەمترە.</p>
       <div class="rate">

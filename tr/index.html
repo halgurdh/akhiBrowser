@@ -270,6 +270,14 @@ video { display: block; width: 100%; height: auto; border-radius: 14px; backgrou
 .cancel ol { margin: 14px 0 0; padding-inline-start: 1.4em; color: var(--soft); }
 .cancel li + li { margin-top: 6px; }
 .plans { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.price-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; align-items: stretch; }
+.price-cards > .plans { display: contents; margin: 0; }
+.price-card { display: flex; flex-direction: column; gap: 12px; padding: 22px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 20px; background: rgba(255, 255, 255, .04); }
+.price-card h3 { margin: 0 0 4px; color: var(--gold); font-size: 1.1rem; }
+.price-card .btn { display: block; text-align: center; }
+.price-card .note { margin: 0; }
+.price-card-main { border-color: var(--gold); }
+@media (max-width: 860px) { .price-cards { grid-template-columns: 1fr; } }
 .android-buy { margin-top: 28px; }
 .android-buy .store { display: inline-block; margin: 20px 17px 12px; line-height: 0; }
 .android-buy .store img { width: 252px; height: auto; margin: -17px; }
@@ -868,19 +876,27 @@ footer .powered a:hover { text-decoration: underline; }
         <a class="store store-play" href="https://play.google.com/store/apps/details?id=org.akhibrowser"><img src="/assets/google-play-badge.png" width="646" height="250" loading="lazy" alt="Google Play&#x27;den alın" data-a="alt:aPlay"></a>
         <p><button type="button" class="linklike" id="show-plans" data-t="andall">Bilgisayar için mi alıyorsun? Tüm ödeme yollarını göster</button></p>
       </div>
-      <div class="plans">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">Aylık Premium<small>ayda 3,99 €</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">Yıllık Premium<small>yılda 39,00 €</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">Ömür boyu Premium<small>bir kez 119 €</small></a>
-        <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>yılda 59,99 €, 3 gün ücretsiz</small></a>
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Family Premium hediye et<small>bir kez 59,99 €: başka bir aile için bir yıl</small></a>
+      <div class="price-cards">
+        <div class="plans">
+          <div class="price-card">
+            <h3 data-t="t82">Senin için Premium</h3>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/monthly" data-t="t49">Aylık Premium<small>ayda 3,99 €</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/yearly" data-t="t50">Yıllık Premium<small>yılda 39,00 €</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/lifetime" data-t="t51">Ömür boyu Premium<small>bir kez 119 €</small></a>
+          </div>
+          <div class="price-card price-card-main">
+            <h3 data-t="t83">Ebeveynler için Family Premium</h3>
+            <a class="btn" href="https://akhi-license.cdgbrands.com/buy/family" data-t="t85">Family Premium<small>yılda 59,99 €, 3 gün ücretsiz</small></a>
+            <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/gift" data-t="gift1">Family Premium hediye et<small>bir kez 59,99 €: başka bir aile için bir yıl</small></a>
+          </div>
+        </div>
+        <div class="plan-school price-card" id="school">
+          <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">Okul / Cami<small>ayda 30 €</small></a>
+          <p class="note" data-t="sm2">Okulunun veya caminin tüm çocukları için Family Premium: en fazla 500 cihaz için tek anahtar.</p>
+          <p class="note"><a href="/tr/kit/" data-t="sm3">Okulunuz veya caminiz için nasıl çalışır, sorularınızın yanıtlarıyla →</a></p>
+        </div>
       </div>
       <p class="note vip-note" hidden data-t="vip1">VIP bağlantın Family Premium'da %10 indirim sağlar: kaldığın her yıl 59,99 € yerine yılda 53,99 €. Stripe, ödemeden önce fiyatı gösterir.</p>
-      <div class="plan-school" id="school">
-        <a class="btn ghost" href="https://akhi-license.cdgbrands.com/buy/school" data-t="sm1">Okul / Cami<small>ayda 30 €</small></a>
-        <p class="note" data-t="sm2">Okulunun veya caminin tüm çocukları için Family Premium: en fazla 500 cihaz için tek anahtar.</p>
-        <p class="note"><a href="/tr/kit/" data-t="sm3">Okulunuz veya caminiz için nasıl çalışır, sorularınızın yanıtlarıyla →</a></p>
-      </div>
       <p class="note" data-t="t52">Google Play'den indirilen AkhiBrowser'da Premium'u Google Play üzerinden al veya bu siteden bir anahtar yapıştır. Diğer sürümlerde Stripe, ödemeden önce fiyatı gösterir; hesap oluşturmadan bir lisans anahtarı alırsın. Bir Premium anahtarı aynı anda en fazla üç cihazda, bir Family anahtarı en fazla onda, bir Okul / Cami anahtarı en fazla 500 cihazda çalışır. Premium'u veya ömür boyu Premium'u 1.2.1 sürümünden önce mi aldın? Sahip olduğun ebeveyn denetimlerini korursun. Aylık, yıllık ve Family: kartla abonelik olarak öde veya iDEAL ya da PayPal ile bir ay veya bir yıl için aynı fiyata tek seferlik, yenilenmeden öde. Kartla Family aboneliği 3 gün ücretsiz başlar. Hediye edilen Family Premium, hediye ettiğin kişiye e-postayla gönderilir.</p>
       <p class="note" data-t="lp1">Android'de Google Play fiyatı kendi para biriminde gösterir. Birçok ülkede yukarıdaki fiyatlardan daha düşüktür.</p>
       <div class="rate">
