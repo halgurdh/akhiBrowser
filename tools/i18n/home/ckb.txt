@@ -145,6 +145,7 @@ t49	Premium ی مانگانە<small>€3.99 لە مانگێکدا</small>
 t50	Premium ی ساڵانە<small>€39.00 لە ساڵێکدا</small>
 t51	Premium ی هەتاهەتایی<small>€119 یەکجار</small>
 t85	Family Premium<small>€59.99 لە ساڵێکدا، 3 ڕۆژ بەخۆڕایی</small>
+fm1	Family Premium ی مانگانە<small>€5.49 لە مانگێکدا</small>
 gift1	Family Premium ببەخشە<small>€59.99 یەکجار: ساڵێک بۆ خێزانێکی تر</small>
 vip1	بەستەری VIP ەکەت 10% داشکاندنت لەسەر Family Premium پێدەدات: €53.99 لە ساڵێکدا لە جیاتی €59.99، هەموو ساڵێک کە دەمێنیتەوە. Stripe نرخەکە پێش پارەدان پیشان دەدات.
 sm1	قوتابخانە / مزگەوت<small>€30 لە مانگێکدا</small>

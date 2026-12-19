@@ -145,6 +145,7 @@ t49	ماہانہ Premium<small>€3.99 ماہانہ</small>
 t50	سالانہ Premium<small>€39.00 سالانہ</small>
 t51	تاحیات Premium<small>€119 ایک بار</small>
 t85	Family Premium<small>€59.99 سالانہ، 3 دن مفت</small>
+fm1	ماہانہ Family Premium<small>€5.49 ماہانہ</small>
 gift1	Family Premium تحفے میں دیں<small>€59.99 ایک بار: دوسرے خاندان کے لیے ایک سال</small>
 vip1	آپ کا VIP لنک آپ کو Family Premium پر 10% رعایت دیتا ہے: €59.99 کے بجائے €53.99 سالانہ، جب تک آپ رہیں ہر سال۔ Stripe ادائیگی سے پہلے قیمت دکھاتا ہے۔
 sm1	اسکول / مسجد<small>€30 ماہانہ</small>
