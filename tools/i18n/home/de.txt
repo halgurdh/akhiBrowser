@@ -174,7 +174,7 @@ faqf	Häufige Fragen
 nlb	Newsletter: jede Woche ein Vers
 t54	Quellcode auf GitHub
 rv0	Zufrieden mit AkhiBrowser? Eine Bewertung hilft anderen Familien, ihn zu finden:
-loc	Almere, Niederlande
+loc	Rezgari Tech
 p0	Ermöglicht von
 kt1	Paket für Schulen und Moscheen
 kt2	Mit dem Plan Schule / Moschee bekommen alle Kinder deiner Schule oder Moschee Family Premium kostenlos: ein Schlüssel für bis zu 500 Geräte. Diese Seite schreibt die Nachricht und das Plakat für dich.

@@ -174,7 +174,7 @@ faqf	Sık sorulan sorular
 nlb	Bülten: her hafta bir ayet
 t54	GitHub'da kaynak kodu
 rv0	AkhiBrowser'dan memnun musun? Bir yorum, başka ailelerin onu bulmasına yardım eder:
-loc	Almere, Hollanda
+loc	Rezgari Tech
 p0	Destekleyen
 kt1	Okullar ve camiler için kit
 kt2	Okul / Cami planıyla okulunun veya caminin tüm çocukları Family Premium'u ücretsiz alır: en fazla 500 cihaz için tek anahtar. Bu sayfa mesajı ve afişi senin için hazırlar.

@@ -174,7 +174,7 @@ faqf	Soalan lazim
 nlb	Surat berita: satu ayat setiap minggu
 t54	Kod sumber di GitHub
 rv0	Puas hati dengan AkhiBrowser? Ulasan membantu keluarga lain menemuinya:
-loc	Almere, Belanda
+loc	Rezgari Tech
 p0	Dikuasakan oleh
 kt1	Kit untuk sekolah dan masjid
 kt2	Dengan pelan Sekolah / Masjid, semua kanak-kanak di sekolah atau masjid anda mendapat Family Premium secara percuma: satu kunci untuk sehingga 500 peranti. Halaman ini menulis mesej dan poster untuk anda.

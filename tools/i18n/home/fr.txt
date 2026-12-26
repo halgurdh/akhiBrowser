@@ -174,7 +174,7 @@ faqf	Questions fréquentes
 nlb	Newsletter : un verset chaque semaine
 t54	Code source sur GitHub
 rv0	Content d'AkhiBrowser ? Un avis aide d'autres familles à le trouver :
-loc	Almere, Pays-Bas
+loc	Rezgari Tech
 p0	Propulsé par
 kt1	Kit pour écoles et mosquées
 kt2	Avec la formule École / Mosquée, tous les enfants de ton école ou de ta mosquée reçoivent Family Premium gratuitement : une clé pour jusqu'à 500 appareils. Cette page rédige le message et l'affiche pour toi.

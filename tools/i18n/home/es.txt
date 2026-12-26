@@ -174,7 +174,7 @@ faqf	Preguntas frecuentes
 nlb	Boletín: un versículo cada semana
 t54	Código fuente en GitHub
 rv0	¿Contento con AkhiBrowser? Una reseña ayuda a otras familias a encontrarlo:
-loc	Almere, Países Bajos
+loc	Rezgari Tech
 p0	Con la tecnología de
 kt1	Kit para escuelas y mezquitas
 kt2	Con el plan Escuela / Mezquita, todos los niños de tu escuela o mezquita reciben Family Premium gratis: una clave para hasta 500 dispositivos. Esta página redacta el mensaje y el cartel por ti.
